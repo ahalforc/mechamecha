@@ -1,0 +1,16 @@
+{
+  "name": "mechamecha",
+  "private": true,
+  "description": "Experimental monorepo for mecha game ideation. Every package under packages/ is standalone.",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "mecha": "npm run dev -w models-mecha",
+    "dreadnought": "npm run dev -w models-dreadnought",
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces",
+    "engine:check": "node scripts/sync-engine.mjs",
+    "engine:sync": "node scripts/sync-engine.mjs --write"
+  }
+}

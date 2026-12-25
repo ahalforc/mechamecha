@@ -1,0 +1,204 @@
+# Adding parts to models-mecha
+
+Drop a file in `src/parts/<folder>/`, export a `definePart(...)`, save. The part registers itself, gets a catalogue
+thumbnail, sliders, joints and stats, and joins the randomiser. No other file needs to change, unless you invent a new kind.
+
+```ts
+import { definePart, range, strip, toggle } from '#engine';
+
+export const halberd = definePart({
+  id: 'weapon.halberd',            // kind.name, never change it once shared: blueprints store it
+  kind: 'weapon',                  // fits every socket that accepts 'weapon'
+  name: 'HALBERD',
+  blurb: 'Long reach, slow recovery.',
+  tags: ['oni', 'blade'],          // style family, plus free words to filter by
+  stats: { mass: 5, firepower: 38 },
+  params: { length: range('Haft', 2, 6, 4, 0.05), lit: toggle('Energised', true) },
+  build(b, p) {
+    b.cyl(0.05, p.length, { axis: 'z', mat: 'dark' });
+    b.blade([[0, -0.1, 0.4, 0.1], [1, 0, 0.05, 0.01]], { at: [0, 0, p.length / 2], rot: [90, 0, 0], mat: 'steel' });
+    strip(b, [0.6, 0.03], { at: [0, 0.06, 0.4], rot: [0, 90, 0] });   // details are functions that take the builder
+    if (p.lit) b.flare({ at: [0, 0, p.length / 2], r: 0.3 });
+  },
+});
+```
+
+Check it with `npm run dev` and `http://localhost:5181/?solo=weapon.halberd`, then `npm test`, which checks the types and
+builds every part at every slider extreme. It rejects misspelled names, NaNs, broken sockets and missing joints. A part that fails to build
+shows up in the browser as a striped crate, with the reason in a message.
+
+## Space
+
+- +Y up, **+Z forward**, +X is the unit's **left**. A mech is about 9 units tall.
+- Limbs are written once for the **+X side**. The assembler reflects them for the other side.
+- Rotations are degrees. `rot: [x, y, z]` applies X, then Y, then Z.
+- `at`/`rot`/`scale`/`mat`/`bias`/`circuit`/`panel`/`crease` work on every shape. `bevel` works on `box`, `prism` and `cyl`.
+- A `range` slider moves in whole numbers when min, max and default are all whole and the ends are 2 to 24 apart,
+  otherwise in hundredths. Pass a step to choose: `range('Tilt', 0, 90, 18, 1)`.
+
+## Kinds, sockets and origins
+
+A part's origin is the point where it is bolted on. Keep to these and everything fits everything.
+
+| kind | mounted on | origin and direction | rough size |
+| --- | --- | --- | --- |
+| `torso` | root | centre of the chest; waist about 1.55 below, neck 1.24 above | 2.2 wide, 1.3 deep |
+| `head` | torso `head` | base of the neck, build up +Y | 0.7 wide, 0.95 tall |
+| `crest` | head `crest.L/R` | side of the skull, build up and out | 1.2 tall |
+| `core` | torso `core` | centre of the reactor, faces +Z | radius 0.3 |
+| `arm` | torso `arm.L/R` | shoulder ball; hangs down -Y | 1.5 upper, 1.6 fore, 0.5 hand |
+| `pauldron` | arm `pauldron` | shoulder ball; build out +X and over the top | 1.5 to 3 wide, 1.1 deep |
+| `forearm` | arm `forearm` | outer face of the forearm (+X out, -Y toward the hand) | 0.4 wide, 1.2 long |
+| `weapon` | arm `hand` | centre of the grip; business end toward **+Z**, up is +Y | 2 to 7 long |
+| `mount` | torso `mount.L/R` | top of the shoulder girdle; build up +Y, aim +Z | 0.8 wide, up to 3 long |
+| `backpack` | torso `back` | contact face on the back; build toward **-Z** | 1.2 wide, 1.7 or more tall |
+| `wing` | backpack `wing.L/R` | wing root; spread out +X, stay behind z = 0 | up to 4 out |
+| `pelvis` | torso `waist` | waist joint; build down -Y | hips at x ±0.62, y -0.52 |
+| `leg` | pelvis `leg.L/R` | hip ball; hangs down -Y | 2.05 thigh, 2.35 shin, foot |
+| `knee` | leg `knee` | front of the knee cap, faces +Z | 0.4 |
+| `calf` | leg `calf` | back of the calf; build toward -Z | 1.3 to 2.2 tall |
+| `hip` | pelvis `hip.L/R` | side of the hip; hang down and out +X | 1 to 2 long |
+| `tail` | pelvis `tail` | base of the spine; build toward -Z | 2 to 4 long |
+
+The editor works out by itself what a part does (gun, beam, homing, missile, pulse, melee, shield) from its muzzles and
+shields, and uses that for card labels and filters.
+
+New kinds are free: put a socket on any part that `accepts` your kind, and name it in `kinds` in `src/main.ts`.
+
+The style families are `seraph` `bastion` `oni` `relic` `vulture`. The randomiser picks a torso and prefers parts that share
+its family, so give every part at least one. A new family exists once a torso carries its tag and `styles` in `src/main.ts`
+lists it.
+
+`b.mirror((s) => b.socket(`arm.${s}`, ...))` makes a linked left/right pair. A socket on the centre line has a plain id.
+Sockets that belong together take a `group`, which gives the editor a "copy to all" button. `handed: true` lets the
+randomiser fill the left and right of the unit differently: use it on a hand, or on a mirrored pair itself.
+`room: [2.8, 5, 3.8]` (width, height, length) tells it to skip parts bigger than that. People can still mount them by hand.
+`trails: true` is for tails: what hangs there swings up instead of going through the deck.
+
+## Joints
+
+`b.joint(channel, options, () => { ...everything inside moves... })`. Joints nest, like a puppet.
+
+Poses speak in channel names, so use the standard ones and your limb can already walk, aim and kneel:
+
+- pelvis: `waistYaw` `waistPitch`, both from `waist` in `pelvises/_waist.ts`. A torso must not add them, or the turn counts twice
+- head: `neckYaw` (with `aim: 'yaw'`) `neckPitch` (`aim: 'pitch'`)
+- arm: `shoulderPitch` `shoulderRoll` `armTwist` `elbow` `wristTwist` `wrist` `grip` `weaponPitch`
+- leg: `hipPitch` `hipRoll` `hipTwist` `knee` `ankle`
+
+Signs: **negative pitch swings a limb forward**, `elbow` bends 0 to -145, `knee` bends 0 to +145, positive roll moves a
+limb away from the body.
+
+Files starting with `_` are shared helpers, not parts. Look there first:
+
+- `arms/_rig.ts` `armRig(b, { up, upper, fore })`: the whole arm joint chain, you draw only the looks
+- `arms/_hand.ts` `hand(b)`: fingers, `grip` and the weapon socket
+- `heads/_neck.ts` `neck`, `pelvises/_waist.ts` `waist`, `mounts/_turret.ts` `swivel`, `forearms/_saddle.ts` `saddle`:
+  ready-made joints and mounts
+- `weapons/_kit.ts`: `edge` (curved blades), `horn`, `grip`, `gunLoop`, `slash` (makes FIRE swing the weapon)
+- `torsos/_shapes.ts`: `sweep`, `shell`, `lames`, `rope`, `spine`
+
+Legs nest `hipPitch` (x, -120..60) > `hipRoll` (z, -20..80) > `hipTwist` (y, -45..60) > `knee` (x, -5..145) > `ankle`
+(x, -70..70).
+
+| option | effect |
+| --- | --- |
+| `axis` + `min`/`max`/`rest` | hinge in degrees |
+| `slide` + `min`/`max`/`rest` | sliding joint in units |
+| `deploy: value` | goes there in COMBAT mode: unfolding cannons, opening binders |
+| `aim: 'yaw'` / `'pitch'` | follows the cursor in TRACK mode |
+| `spin: deg/s` | always turning: gyros, radar |
+| `fireSpin: deg/s` | turns while firing: gatling barrels |
+| `recoil: amount` | kicks back on every shot (use a `slide: 'z'` joint and a negative value) |
+| `sway: [amplitude, hz, phase]` | idle motion |
+| `follow: [channel, ratio]` | geared to another joint of the same part |
+| `hidden: true` | no slider in the RIG tab, no dot in PUPPET |
+
+Channels must be unique inside a part. In a loop or a `mirror`, add the index or side: `` `flap${i}` ``.
+
+## Shapes
+
+`box` `loft` `prism` `cyl` `pipe` `lathe` `sphere` `torus` `tube` `blade` `mesh` (any BufferGeometry, for example from
+glTF) on the builder, plus `group` `mirror` `radial` `row` for layout.
+
+Mechanical detail is ready-made too, as functions that you import and pass the builder to, like
+`vent(b, [0.4, 0.3], { at: [0, 1, 0.5] })`: `vent` `bolts` `piston` `hose` `bellows` `nozzle` `strip` `plate` `hatch`
+`greeble` `windows` `antenna` `hub` `barrel` `lens`. Doc comments in `src/engine/model/builder.ts`, `solids.ts` and `details.ts` give every parameter.
+
+`loft` is the workhorse. Skin a profile (`squircle(2.6, 14)` for organic limbs, `PROFILE.plate` for armour) through
+stations `[t, width, depth, offsetX, offsetZ]`. With `axis: 'z'` a station is `[z, width, height, offsetX, offsetY]`.
+`prism` with `axis: 'x'` extrudes a side silhouette `(z, y)`: the quickest way to a good armour plate.
+
+## Colour
+
+Never pick a colour, pick a slot: `primary` `secondary` `tertiary` `trim` `frame` `joint` `steel` `dark` `gold` `glass`
+`hazard` `white`, and the emissive `glow` `energy` `heat` `light`. `circuit: 1` runs light traces over a surface,
+`bias: 0.5` nudges it up the ramp, `panel: 0` removes panel lines (do that on anything small).
+
+## Effects
+
+`b.flame` `b.orb` `b.beam` `b.halo` `b.flare` `b.arc` `b.shield` `b.motes`, and `b.muzzle({ shot, rate, delay, size })`
+on anything that should respond to FIRE:
+
+| `shot` | looks like |
+| --- | --- |
+| `beam` | a sustained lance of light |
+| `bolt` `shell` | a quick bright streak, a slow heavy one |
+| `missile` `homing` | flies out with a smoke trail, or as a laser that curves round and forward |
+| `pulse` | an expanding ring across the line of fire |
+| `slash` | the arm swings the weapon, which leaves a trail and throws a crescent. `len` is how far the blade reaches along +Z |
+
+FIRE also unfolds the unit, and a muzzle in a part with a `deploy` joint waits until it is open. Any effect except `flame`
+takes `deployed: true` to show only in combat mode.
+
+A new kind of effect is one `registerFx` call, for example at the top of the part file that uses it:
+
+```ts
+import * as THREE from 'three';
+import { BILLBOARD_VERT, FX_QUAD, registerFx } from '#engine';
+
+registerFx('ping', (h) => ({
+  object: new THREE.Mesh(FX_QUAD, h.material(
+    `void main() {
+      depthTest(0.);                                  // hide behind armour
+      float d = abs(length(vUv) - fract(uTime));      // vUv is -1..1
+      float i = smoothstep(.12, 0., d);
+      if (i < .07) discard;
+      o = vec4(heat(i), 1.);                          // banded light in the part's colour
+    }`,
+    { uR: { value: Number(h.def.r) } }, BILLBOARD_VERT)),
+}));
+// and in build():  b.fx('ping', { r: 0.6, color: 'glow' }, { at: [0, 1, 0] });
+```
+
+`BILLBOARD_VERT` faces the camera with half-size `uR`. `AXIAL_VERT` stretches along +Z and also needs `uLen` and `uBack`.
+A new backdrop is one entry in `src/content/backdrops.ts`, next to the one already there. Its GLSL function must be called
+`bg_` plus its key. A GLSL mistake in any backdrop hides the whole unit. A message on the page then shows the line that is wrong.
+
+## Liveries, poses and factory builds
+
+These live in `src/content/`, one entry each:
+
+- `liveries.ts`: `make(name, { primary, secondary, tertiary, white, trim, glow, energy, heat }, { pattern, circuit, wear })`.
+  Slots you leave out use the defaults. It appears in PAINT and in the randomiser.
+- `poses.ts`: joint angles by channel. `L.` or `R.` in front addresses one side. Angles replace the joint's rest value and
+  `loop(t)` is added on top. `view` is the camera angle that suits the pose, `throttle` the engine setting, `suits` the kinds
+  and tags a random unit needs to be given it (`[]` for any unit, leave it out for never). `grounded: true` stands on the
+  deck, otherwise `height` is how far the lowest foot hovers above it. A weapon that hangs lower than that lifts the whole
+  mech. `plant` is for lunges and only moves two-legged mechs: with more legs, the legs stand still and the body leans.
+- `swings` in the same file: what FIRE does with a blade, as evenly spaced joint angles. `hit` is when the blade comes through.
+- `presets.ts`: a tree of socket ids and part ids. Emblems: serpent, star, delta, eclipse, cross, skull, wings, hex.
+- `crew.ts`: the people on the deck. Written like a part, passed to `startLab` as `scenery`. Whatever sits in a joint called
+  `reach` is pushed out by the width of the feet, so nobody gets stepped on.
+
+`npm test` checks every part, socket, slider, joint, slot and emblem named in them.
+
+## Making it look right
+
+The whole mech is about 250 pixels tall, so silhouette beats detail.
+
+1. **Shape first.** Tapered, asymmetric, overlapping plates. Avoid plain boxes and even spacing.
+2. **Three layers.** Dark `frame` inside, coloured armour over it, small bright accents on top.
+3. **Break up big faces** with a second plate in another slot, a vent, a strip, a stencil (`b.decal`).
+4. **Give it something that moves or glows**, but keep glow small. One bright spot reads better than ten.
+5. **Offer 3 to 6 parameters** that change the silhouette, not just the scale.
