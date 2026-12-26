@@ -1,15 +1,18 @@
 import type { Blueprint } from '#engine';
 import { h } from '../engine/ui/dom.ts';
 import type { Game } from '../game/game.ts';
-import { catalogues, randomBuild, readBuild, type Craft } from '../roster.ts';
+import { CRAFTS, catalogues, randomBuild, readBuild, type Craft } from '../roster.ts';
 import { keep, recall } from './store.ts';
 
 interface Guest { craft: Craft; bp: Blueprint }
 
 export const KEYS: Record<Craft, readonly (readonly [string, string])[]> = {
-  mecha: [['W A S D', 'move'], ['MOUSE', 'aim'], ['LEFT CLICK', 'main guns'], ['RIGHT CLICK', 'missiles'], ['E', 'blade or ram'], ['SHIFT', 'dash, hold to boost'], ['SPACE', 'jump, hold to fly'], ['C', 'drop'], ['Q', 'overdrive'], ['B', 'change machine'], ['TAB', 'scores'], ['ESC', 'menu']],
+  mecha: [['W A S D', 'move'], ['MOUSE', 'aim'], ['LEFT CLICK', 'main guns'], ['RIGHT CLICK', 'missiles'], ['E', 'blade, hold to chain'], ['SHIFT', 'dash, hold to boost'], ['SPACE', 'jump, hold to fly'], ['C', 'drop'], ['Q', 'overdrive'], ['B', 'change machine'], ['TAB', 'scores'], ['ESC', 'menu']],
   dreadnought: [['W S', 'throttle'], ['A D', 'turn'], ['MOUSE', 'aim'], ['LEFT CLICK', 'batteries'], ['RIGHT CLICK', 'missiles'], ['E', 'prow or broadside'], ['SHIFT', 'afterburner'], ['SPACE C', 'climb, dive'], ['Q', 'overdrive'], ['B', 'change machine'], ['TAB', 'scores'], ['ESC', 'menu']],
+  swarm: [['W S', 'throttle'], ['A D', 'turn'], ['MOUSE', 'aim'], ['LEFT CLICK', 'send the swarm, let go to call it back'], ['RIGHT CLICK', 'martyrs: some dive in and blow up'], ['E', 'formation'], ['SHIFT', 'afterburner'], ['SPACE C', 'climb, dive'], ['Q', 'overdrive'], ['B', 'change machine'], ['TAB', 'scores'], ['ESC', 'menu']],
 };
+/** Full bars in the hangar. */
+const BEST: Record<Craft, { hp: number; damage: number; speed: number }> = { mecha: { hp: 1980, damage: 296, speed: 15 }, dreadnought: { hp: 7700, damage: 320, speed: 30 }, swarm: { hp: 1750, damage: 308, speed: 34 } };
 
 /** Picks a machine. It stands on its pad behind this the whole time, and behind that the battle goes on. */
 export class Hangar {
@@ -71,19 +74,12 @@ export class Hangar {
     const load = () => { if (field.value.trim()) void this.take(field.value); };
     field.onkeydown = (e) => { if (e.key === 'Enter') load(); };
     const mine = this.guests.filter((g) => g.craft === craft);
-    const { tuning, size } = game.pilot, { guns, names } = game.arsenal, ship = craft === 'dreadnought';
+    const { tuning, size } = game.pilot, { sheet, ready } = game.arsenal, best = BEST[craft];
     const stat = (label: string, v: number, of: number, text = String(Math.round(v))) => h('div', { class: 'stat' }, h('span', {}, label), h('div', { class: 'meter', style: `--v:${Math.min(1, v / of).toFixed(3)}` }), h('b', {}, text));
-    const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-    const arms: [string, string][] = [
-      ...(guns.main.length ? [['MAIN', count(guns.main.length, 'gun')] as [string, string]] : []),
-      ...(game.arsenal.hasSalvo ? [[names.salvo, !guns.salvo.length ? 'from the blade' : names.salvo === 'FIGHTERS' ? `${guns.salvo.length} on call` : count(guns.salvo.length, 'tube')] as [string, string]] : []),
-      [names.special, ship ? (guns.prow.length ? 'one very big shot' : 'all batteries at once') : guns.blade.length ? count(guns.blade.length, 'edge') : 'shoulder first'],
-      ...(guns.flak.length ? [['FLAK', `${count(guns.flak.length, 'barrel')}, automatic`] as [string, string]] : []),
-    ];
     this.el.replaceChildren(
       h('div', { class: 'brand' }, 'PLAYGROUND', h('span', {}, '試験場')), this.field,
       h('section', { class: 'side l panel', 'aria-label': 'Builds' },
-        h('div', { class: 'tabs' }, (['mecha', 'dreadnought'] as const).map((k) => h('button', { class: k === craft ? 'on' : '', onclick: () => { this.say(''); if (k !== craft) this.pick(k, catalogues[k].presets[0]!); } }, k === 'mecha' ? 'MECHA' : 'DREADNOUGHT'))),
+        h('div', { class: 'tabs' }, CRAFTS.map((k) => h('button', { class: k === craft ? 'on' : '', onclick: () => { this.say(''); if (k !== craft) this.pick(k, catalogues[k].presets[0]!); } }, k.toUpperCase()))),
         h('div', { class: 'builds' },
           mine.length > 0 && h('h3', {}, 'YOURS'),
           mine.map((g) => h('div', { class: 'row' }, row(g.bp, g.bp === bp), h('button', { class: 'x', title: 'Remove', 'aria-label': `Remove ${g.bp.name}`, onclick: () => { this.guests = this.guests.filter((x) => x !== g); keep('guests', this.guests); this.draw(); } }, '×'))),
@@ -93,15 +89,15 @@ export class Hangar {
         h('div', { class: 'import' },
           h('button', { class: 'btn', onclick: () => { this.say(''); this.pick(craft, randomBuild(craft)); } }, 'RANDOM BUILD'),
           h('div', { class: 'line' }, field, h('button', { class: 'btn', onclick: load }, 'LOAD')),
-          h('p', { class: this.bad ? 'bad' : '' }, this.note || `Bring your own from the ${ship ? 'dreadnought' : 'mecha'} editor: press SHARE there, paste it here.`),
+          h('p', { class: this.bad ? 'bad' : '' }, this.note || `Bring your own from the ${craft} editor: press SHARE there, paste it here.`),
         ),
       ),
       h('section', { class: 'side r panel', 'aria-label': 'Sortie' },
         h('div', { class: 'title' }, h('i', {}, bp.number || '--'), h('span', {}, bp.name || 'UNNAMED')),
         h('div', { class: 'body' },
-          stat('INTEGRITY', tuning.hp, ship ? 7700 : 1980), stat('DAMAGE', tuning.damage, ship ? 320 : 296), stat('SPEED', tuning.speed, ship ? 30 : 15), stat('RECHARGE', tuning.recharge, 52),
-          h('div', { class: 'stat' }, h('span', {}, ship ? 'LENGTH' : 'HEIGHT'), h('span'), h('b', {}, (ship ? size.z : size.y).toFixed(1))),
-          h('h3', {}, 'WEAPONS'), h('dl', { class: 'keys' }, arms.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
+          stat(craft === 'swarm' ? 'CORE' : 'INTEGRITY', tuning.hp, best.hp), stat('DAMAGE', tuning.damage, best.damage), stat('SPEED', tuning.speed, best.speed), stat('RECHARGE', tuning.recharge, 52),
+          h('div', { class: 'stat' }, h('span', {}, { mecha: 'HEIGHT', dreadnought: 'LENGTH', swarm: 'DRONES' }[craft]), h('span'), h('b', {}, craft === 'swarm' ? String(ready[1]) : (craft === 'mecha' ? size.y : size.z).toFixed(1))),
+          h('h3', {}, 'WEAPONS'), h('dl', { class: 'keys' }, sheet.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
           h('h3', {}, 'CONTROLS'), h('dl', { class: 'keys' }, KEYS[craft].map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
         ),
         h('button', { class: 'launch', onclick: this.launch }, 'LAUNCH'),
@@ -115,7 +111,7 @@ export class Hangar {
   /** Who is fighting, and against what. */
   watch() {
     const { wave, foes, members, me, view } = this.game, out = [...members.values()].filter((m) => m.machine && m.id !== me), boss = foes.boss;
-    const text = [view.sector.name, wave.level ? `WAVE ${wave.level}` : 'STAND BY', boss ? `${boss.kind.name} IS HERE` : wave.next ? `KAIJU IN ${wave.next} WAVE${wave.next > 1 ? 'S' : ''}` : 'KAIJU', out.length ? `${out.length} FIGHTING: ${out.slice(0, 5).map((m) => m.name).join(', ')}${out.length > 5 ? ' ...' : ''}` : 'NOBODY OUT THERE'].join('  /  ');
+    const text = [view.sector.name, wave.level ? `WAVE ${wave.level}` : 'STAND BY', boss ? (foes.bosses.length > 1 ? `${foes.bosses.length} KAIJU ARE HERE` : `${boss.kind.name} IS HERE`) : wave.next ? `${wave.kaiju > 1 ? `${wave.kaiju} ` : ''}KAIJU IN ${wave.next} WAVE${wave.next > 1 ? 'S' : ''}` : 'KAIJU', out.length ? `${out.length} FIGHTING: ${out.slice(0, 5).map((m) => m.name).join(', ')}${out.length > 5 ? ' ...' : ''}` : 'NOBODY OUT THERE'].join('  /  ');
     if (this.field.textContent !== text) this.field.textContent = text;
   }
 }

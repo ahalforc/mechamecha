@@ -107,7 +107,7 @@ export class Unit {
   swings: readonly Swing[] = [];
   private strokes = 0;
   /** Cuts in progress, by limb. */
-  private cuts = new Map<Instance, { swing: Swing; age: number; side: Instance['side'] }>();
+  private cuts = new Map<Instance, { swing: Swing; age: number; side: Instance['side']; flows: boolean }>();
 
   constructor(private registry: PartRegistry) {
     this.object.matrixAutoUpdate = false;
@@ -343,14 +343,15 @@ export class Unit {
     }
     const cut = this.cutOf(j);
     if (cut) {
-      const { swing: { time, limb, body }, age } = cut, own = !!j.inst.limb;
+      const { swing: { time, limb, body }, age, flows } = cut, own = !!j.inst.limb;
       const keys = (own ? limb : body)?.[d.channel];
       if (keys) {
         const k = age / time, at = k * (keys.length - 1), i = Math.min(keys.length - 2, Math.floor(at));
         const flip = !own && cut.side === 'L' && !d.axis[0] ? -1 : 1;
         const want = (keys[i]! + (keys[i + 1]! - keys[i]!) * (at - i)) * flip;
-        target += (want - target) * Math.min(1, k * 8, (1 - k) * 5);
-        rate = Math.max(ease, 34);
+        // A cut that follows another one starts from wherever that one left the arm.
+        target += (want - target) * Math.min(1, flows ? 1 : k * 8, (1 - k) * 5);
+        rate = Math.max(ease, 34, 24 / time);
       }
     }
     target += loop?.[`${j.inst.side}.${d.channel}`] ?? loop?.[d.channel] ?? 0;
@@ -381,14 +382,14 @@ export class Unit {
     return this.cuts.size ? (j.inst.limb ? this.cuts.get(j.inst.limb) : [...this.cuts.values()].at(-1)) : undefined;
   }
 
-  /** Swings the limb that holds a blade. Returns the seconds until the blade comes through. */
-  strike(blade: FxMount) {
+  /** Swings the limb that holds a blade. Returns the seconds until the blade comes through. Cuts are taken in turn, unless `nth` asks for a certain one. */
+  strike(blade: FxMount, nth = this.strokes) {
     const { limb, side } = blade.inst;
-    const swing = this.swings[this.strokes % this.swings.length];
+    const swing = this.swings[nth % this.swings.length];
     if (!limb || !swing) return 0;
-    this.strokes++;
-    this.cuts.delete(limb); // so that the newest cut is last
-    this.cuts.set(limb, { swing, age: 0, side });
+    this.strokes = nth + 1;
+    const flows = this.cuts.delete(limb); // so that the newest cut is last
+    this.cuts.set(limb, { swing, age: 0, side, flows });
     return swing.time * swing.hit;
   }
 

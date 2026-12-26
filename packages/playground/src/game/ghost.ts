@@ -3,10 +3,11 @@ import type { Blueprint } from '#engine';
 import { mix, mixTurn } from '../net/link.ts';
 import { FLAG, type Member, type PlayerState } from '../net/protocol.ts';
 import { catalogues } from '../roster.ts';
-import { Arsenal, addVulcans, type Shooter } from './arsenal.ts';
+import { addVulcans, type Shooter, type Weapons } from './arsenal.ts';
 import type { Foe } from './foes.ts';
 import type { Game } from './game.ts';
 import { board, type MechPilot, type ShipPilot } from './pilot.ts';
+import { arm } from './swarm.ts';
 
 const v = new THREE.Vector3();
 
@@ -17,7 +18,7 @@ const v = new THREE.Vector3();
 export class Ghost implements Shooter {
   readonly mine = false;
   readonly pilot: MechPilot | ShipPilot;
-  readonly arsenal: Arsenal;
+  readonly arsenal: Weapons;
   readonly aim = new THREE.Vector3();
   lock: Foe | null = null;
   /** Has been heard of since it launched. */
@@ -33,7 +34,7 @@ export class Ghost implements Shooter {
     // Their catalogue may be newer than ours. Then we see something else, but we see it where they are.
     try { pilot = make(m.bp); } catch { pilot = make(catalogues[m.craft].presets[0]!); }
     this.pilot = pilot;
-    this.arsenal = new Arsenal(g, pilot, this);
+    this.arsenal = arm(g, pilot, this);
     this.hide();
   }
 
@@ -56,6 +57,7 @@ export class Ghost implements Shooter {
     if (salvo) this.arsenal.salvo = 1;
     if (melee) this.arsenal.special = 1;
     this.arsenal.update(dt, { main: !!(b.flags & FLAG.fire), salvo, melee }, aim);
+    this.arsenal.match?.(b.swarm, dt);
     g.wash(pilot, dt);
   }
 

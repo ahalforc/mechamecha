@@ -9,6 +9,7 @@ npm run mecha         # http://localhost:5181
 npm run dreadnought   # http://localhost:5182
 npm run playground    # http://localhost:5183
 npm run kaiju         # http://localhost:5184
+npm run swarm         # http://localhost:5185
 ```
 
 Or everything at once, built for production, in Docker:
@@ -23,6 +24,7 @@ docker compose up --build -d
 | http://localhost:6002 | mecha editor |
 | http://localhost:6003 | dreadnought editor |
 | http://localhost:6004 | kaiju editor |
+| http://localhost:6005 | swarm editor |
 
 Others on the same network join at port 6001 of your address. Port 6000 itself stays empty, because browsers refuse to
 open it (it belongs to X11).
@@ -32,9 +34,10 @@ open it (it belongs to X11).
 | [models-mecha](packages/models-mecha) | Build, paint, pose and fire a humanoid mech |
 | [models-dreadnought](packages/models-dreadnought) | Build, paint and fire a capital ship |
 | [models-kaiju](packages/models-kaiju) | Breed, paint, pose and unleash a kaiju |
-| [playground](packages/playground) | Multiplayer: pilot the mechs and ships in one shared battle against monsters and kaiju |
+| [models-swarm](packages/models-swarm) | Build and paint a flying core and the swarm of drones around it |
+| [playground](packages/playground) | Multiplayer: pilot the mechs, ships and swarms in one shared battle against monsters and kaiju, from city to city |
 
-`npm test` type-checks every package, builds every part of all three catalogues at every slider extreme, and checks the
+`npm test` type-checks every package, builds every part of all four catalogues at every slider extreme, and checks the
 playground's rules. `npm run build` type-checks and bundles all of them.
 
 ## The engine is copied, on purpose

@@ -114,4 +114,4 @@ export function gunLoop(b: PartBuilder, o: { drop?: number; z0?: number; z1?: nu
 }
 
 /** Makes FIRE swing this weapon. `tip` is how far it reaches along +Z from the hand. */
-export const slash = (b: PartBuilder, tip: number, color: Slot = 'energy') => b.muzzle({ at: [0, 0, 0.5], shot: 'slash', len: tip - 0.5, rate: 0.95, color });
+export const slash = (b: PartBuilder, tip: number, color: Slot = 'energy') => b.muzzle({ at: [0, 0, 0.5], shot: 'slash', len: tip - 0.5, rate: 2.6, color });

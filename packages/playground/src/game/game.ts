@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import type { Blueprint } from '#engine';
 import type { Craft } from '../roster.ts';
 import { sectors } from '../content/sectors.ts';
+import { LAST_WAVE, MOST_KAIJU, kaijuIn } from '../content/waves.ts';
 import { Link } from '../net/link.ts';
 import { FLAG, type Cue, type Front, type Member, type PlayerState, type Score, type ToPlayer, type WaveInfo } from '../net/protocol.ts';
-import { Arsenal, addVulcans, type Shooter } from './arsenal.ts';
+import { addVulcans, type Shooter, type Weapons } from './arsenal.ts';
 import { Cues } from './cues.ts';
 import { Debris } from './debris.ts';
-import { Effects, scatter } from './effects.ts';
+import { Effects, WHITE, scatter } from './effects.ts';
 import { Foes, type Foe } from './foes.ts';
 import { Ghost } from './ghost.ts';
 import { sweepAll } from './hit.ts';
@@ -16,6 +17,7 @@ import { board, type Controls, type MechPilot, type ShipPilot } from './pilot.ts
 import { Rig } from './rig.ts';
 import { Shots } from './shots.ts';
 import { Sound } from './sound.ts';
+import { arm } from './swarm.ts';
 import { ROW, View } from './view.ts';
 import { World } from './world.ts';
 
@@ -25,6 +27,12 @@ export type Mode = 'join' | 'hangar' | 'fight' | 'menu' | 'down';
 export interface Tag { p: THREE.Vector3; text: string; age: number; kind: 'hit' | 'weak' | 'heal'; drift: number }
 interface Cell { p: THREE.Vector3; v: THREE.Vector3; age: number }
 type Late = { t: number } & ({ cues: readonly Cue[] } | { wound: Extract<ToPlayer, { k: 'wound' }> });
+
+/** How hard a hit lands. A ship cannot dodge and has the hull for it, a core has neither. */
+const TENDER: Record<Craft, number> = { mecha: 1.2, dreadnought: 2.1, swarm: 1.5 };
+/** What the scenery feels of their guns. */
+const WRECKER: Record<Craft, number> = { mecha: 1, dreadnought: 3, swarm: 1.4 };
+const CALL: Record<Craft, string> = { mecha: '出撃 // SORTIE', dreadnought: '抜錨 // WEIGH ANCHOR', swarm: '群飛 // SWARM OUT' };
 
 const STILL: Controls = { x: 0, z: 0, up: false, down: false, boost: false, dash: false, yaw: 0 };
 const HEAL = new THREE.Vector3(0.3, 1, 0.6), LAMP = new THREE.Vector3(0.62, 0.64, 0.7);
@@ -45,7 +53,7 @@ export class Game implements Shooter {
   readonly debris: Debris;
   readonly link: Link;
   pilot!: MechPilot | ShipPilot;
-  arsenal!: Arsenal;
+  arsenal!: Weapons;
   mode: Mode = 'join';
 
   /** Number the server gave us. */
@@ -54,7 +62,7 @@ export class Game implements Shooter {
   readonly members = new Map<number, Member>();
   readonly ghosts = new Map<number, Ghost>();
   readonly scores = new Map<number, Score>();
-  wave: WaveInfo = { level: 0, left: 0, next: 5, rest: true };
+  wave: WaveInfo = { level: 0, left: 0, next: 5, kaiju: 1, rest: true };
   front: Front = { n: 1, sector: sectors[0]!.id, seed: sectors[0]!.id };
 
   combo = 0;
@@ -111,7 +119,7 @@ export class Game implements Shooter {
       if (at.distanceTo(this.pilot.pos) < 70) this.rig.shake(0.16);
     };
     // A ship is up against the same towers with a third of the guns per ton. It should still feel like a ship.
-    this.world.report = (p, amount, from) => this.link.break(p.n, amount * (this.pilot.craft === 'mecha' ? 1 : 3), from.x, from.z);
+    this.world.report = (p, amount, from) => this.link.break(p.n, amount * WRECKER[this.pilot.craft], from.x, from.z);
     this.input.onRelease = () => this.toMenu();
     this.link.onMessage = (m) => this.hear(m);
     this.link.onLost = (why) => { this.onLine(false, why); };
@@ -148,7 +156,7 @@ export class Game implements Shooter {
         this.wave = m.wave;
         for (const x of m.members) this.meet(x);
         this.tally(m.scores);
-        if (m.threat) this.foes.expect(m.threat);
+        m.threats.forEach((t, i) => this.foes.expect(i, m.wave.kaiju, t));
         // Back after the line broke: carry on as if nothing had happened.
         if (this.name) this.link.say({ k: 'name', name: this.name });
         if (this.out) this.link.say({ k: 'launch', machine: this.pilot.machine });
@@ -164,11 +172,12 @@ export class Game implements Shooter {
       case 'left': { const o = this.members.get(m.id); if (o) this.onNews(`${o.name} left`); this.members.delete(m.id); this.scores.delete(m.id); this.dismiss(m.id); break; }
       case 'scores': this.tally(m.scores); break;
       case 'wave': this.wave = m.wave; break;
-      case 'threat': this.foes.expect(m.threat); break;
+      case 'threat': this.foes.expect(m.nth, m.of, m.threat); break;
       case 'front': this.march(m.front); break;
       case 'begin': this.begin(m.count, m.level, m.heavy); break;
       case 'clear':
-        this.onBanner(`WAVE ${m.level} CLEAR`, `+${m.bonus}`, 'good');
+        if (m.level >= LAST_WAVE) { this.onBanner(`ALL ${MOST_KAIJU} DOWN`, `全滅 // +${m.bonus.toLocaleString('en')} // BACK TO WAVE 1`, 'good'); this.onNews(`Wave ${m.level} is over. The count starts again at wave 1.`, 'good'); }
+        else this.onBanner(`WAVE ${m.level} CLEAR`, `+${m.bonus}`, 'good');
         if (this.pilot.alive) this.pilot.hp = Math.min(this.pilot.tuning.hp, this.pilot.hp + this.pilot.tuning.hp * 0.12);
         break;
       case 'fell': { const p = this.world.props[m.prop]; if (p) this.world.topple(p, m.tilt[0], m.tilt[1]); break; }
@@ -217,7 +226,7 @@ export class Game implements Shooter {
     this.effects.setGround(sector.ground.colors.primary!);
     this.foes.clear(); this.shots.clear(); this.cues.clear(); this.debris.clear(); this.view.sprites.clear();
     this.cells = []; this.tags = []; this.hurts = []; this.lock = null;
-    this.world.build(front.seed);
+    this.world.build(front);
     this.world.flatten(fallen);
     if (this.pilot) this.toPad();
   }
@@ -230,9 +239,10 @@ export class Game implements Shooter {
   }
 
   private begin(count: number, level: number, heavy: string | null) {
-    const k = this.foes.next;
-    this.sound.play(this.wave.next === 0 && level % 5 === 0 ? 'roar' : 'wave', null, 1.2);
-    if (level % 5 === 0 && k) this.onBanner(k.name, `怪獣 接近 // ${k.title}`, 'warn');
+    const n = kaijuIn(level), [k] = this.foes.next;
+    this.sound.play(n ? 'roar' : 'wave', null, 1.2);
+    if (n > 1) this.onBanner(`${n} KAIJU`, `怪獣${'一二三四五六七八九十'[n - 1]}体 接近 // ${this.foes.next.slice(0, 3).map((x) => x.name).join(', ')}${n > 3 ? ' ...' : ''}`, 'warn');
+    else if (n && k) this.onBanner(k.name, `怪獣 接近 // ${k.title}`, 'warn');
     else if (heavy) this.onBanner('WARNING', `巨獣 接近 // ${heavy}`, 'warn');
     else this.onBanner(`WAVE ${level}`, `第${level}波 // ${count} HOSTILES`);
   }
@@ -245,7 +255,7 @@ export class Game implements Shooter {
     this.pilot?.dispose();
     this.pilot = next;
     this.pilot.alive = false;
-    this.arsenal = new Arsenal(this, this.pilot, this);
+    this.arsenal = arm(this, this.pilot, this);
     this.toPad();
   }
 
@@ -262,20 +272,20 @@ export class Game implements Shooter {
     const { pilot, rig } = this;
     this.sound.start();
     this.tags = []; this.hurts = [];
-    Object.assign(pilot, { hp: pilot.tuning.hp, energy: 100, alive: true, overdrive: 0 });
+    Object.assign(pilot, { hp: pilot.tuning.hp, energy: 100, spent: false, alive: true, overdrive: 0 });
     if ('engine' in pilot) pilot.engine = 0.35;
-    this.arsenal = new Arsenal(this, pilot, this);
+    this.arsenal = arm(this, pilot, this);
     Object.assign(this, { combo: 0, sync: 0, safe: 3, downFor: 0 });
     this.setMode('fight');
     this.toPad();
     // Side-on to the sun, so that the machine is lit and the sky still glows.
-    rig.yaw = pilot.actor.yaw = ((this.view.sector.sun[0] - 78) * Math.PI) / 180;
+    rig.yaw = pilot.heading = pilot.actor.yaw = ((this.view.sector.sun[0] - 78) * Math.PI) / 180;
     rig.pitch = pilot.craft === 'mecha' ? 0.06 : 0.16;
     rig.snap(pilot);
     this.link.say({ k: 'launch', machine: pilot.machine });
     this.input.capture();
     this.sound.play('drive', null, 1);
-    this.onBanner(pilot.bp.name, pilot.craft === 'mecha' ? '出撃 // SORTIE' : '抜錨 // WEIGH ANCHOR', 'good');
+    this.onBanner(pilot.bp.name, CALL[pilot.craft], 'good');
   }
 
   enter(name: string) { this.name = name; this.link.say({ k: 'name', name }); this.sound.start(); if (this.mode === 'join') this.setMode('hangar'); }
@@ -296,11 +306,13 @@ export class Game implements Shooter {
     if (!this.out || !pilot.alive) return null;
     const flags = FLAG.on | (this.firing ? FLAG.fire : 0) | (pilot.boosting ? FLAG.boost : 0) | (pilot.grounded ? FLAG.ground : 0) | (pilot.overdrive > 0 ? FLAG.overdrive : 0);
     return {
-      id: this.me, flags, pos: pilot.pos.toArray(), vel: pilot.vel.toArray(), yaw: pilot.actor.yaw, aim: this.aim.toArray(), hp: pilot.hp / pilot.tuning.hp, engine: 'engine' in pilot ? pilot.engine : 0,
-      salvo: arsenal.used.salvo, special: arsenal.used.special, dash: pilot.dashes,
+      id: this.me, flags, pos: pilot.pos.toArray(), vel: pilot.vel.toArray(), yaw: pilot.heading, aim: this.aim.toArray(), hp: pilot.hp / pilot.tuning.hp, engine: 'engine' in pilot ? pilot.engine : 0,
+      salvo: arsenal.used.salvo, special: arsenal.used.special, dash: pilot.dashes, swarm: arsenal.share ?? 0,
     };
   }
   private firing = false;
+  /** Seconds that the own machine still holds its breath, because its blade went through something. */
+  private hitch = 0;
 
   /* ---- damage ---- */
 
@@ -316,6 +328,19 @@ export class Game implements Shooter {
     const near = this.tags.find((t) => t.kind !== 'heal' && t.age < 0.22 && t.p.distanceTo(at) < 2.5 + foe.kind.radius);
     if (near) { near.text = String(Number(near.text) + Math.round(dealt)); if (weak) near.kind = 'weak'; } else if (this.tags.length < 50) this.tags.push({ p: at.clone(), text: String(Math.round(dealt)), age: 0, kind: weak ? 'weak' : 'hit', drift: Math.random() - 0.5 });
     this.sound.play(weak ? 'crit' : 'hit');
+  }
+
+  /** A blade goes through a monster. The cut stays visible for a moment, and the own machine stops for a blink: that is what makes it feel heavy. */
+  bite(foe: Foe, amount: number, at: THREE.Vector3, dir: THREE.Vector3, along: THREE.Vector3, size: number, color: THREE.Vector3, heavy: boolean, mine: boolean) {
+    const { view: { sprites } } = this, long = size * (heavy ? 1.7 : 1.15);
+    for (const [wide, tint, life] of [[0.5, color, 0.2], [0.18, WHITE, 0.13]] as const) sprites.emit('beam', at.clone().addScaledVector(along, long), { size: wide * (heavy ? 1.7 : 1), color: tint, life, axis: along.clone().multiplyScalar(-2 * long) });
+    for (let i = 0; i < (heavy ? 16 : 9); i++) sprites.emit('spark', at, { size: 0.11, color, life: 0.2 + Math.random() * 0.25, vel: along.clone().multiplyScalar(-(20 + Math.random() * 45)).addScaledVector(scatter(), 9).addScaledVector(dir, 12), gravity: 30, drag: 2 });
+    sprites.emit('burst', at, { size: 1.5 + size * (heavy ? 0.5 : 0.25), color, life: 0.12 });
+    this.sound.play('bite', at, heavy ? 1.6 : 1);
+    if (!mine) return;
+    this.hitch = Math.max(this.hitch, heavy ? 0.1 : 0.05);
+    this.rig.shake(heavy ? 0.35 : 0.14);
+    this.strike(foe, amount, at, dir, false);
   }
 
   blast(at: THREE.Vector3, r: number, amount: number, except: Foe | null) {
@@ -345,7 +370,7 @@ export class Game implements Shooter {
   wound(amount: number, from: THREE.Vector3, shake: number, steady = false) {
     const { pilot } = this;
     if (!pilot.alive || this.safe > 0) return;
-    const dealt = amount * (pilot.craft === 'mecha' ? 1.2 : 2.1);
+    const meant = amount * TENDER[pilot.craft], dealt = this.arsenal.absorb?.(meant, from) ?? meant;
     pilot.hp -= dealt;
     if (!steady || Math.random() < 0.15) {
       if (this.view.time - this.reddened > 0.3) { this.reddened = this.view.time; pilot.actor.flash(0.06, ROW.hurt); }
@@ -371,10 +396,10 @@ export class Game implements Shooter {
 
   /** Blows up a machine, the own one or that of somebody else. */
   wreck(pilot: MechPilot | ShipPilot) {
-    const mech = pilot.craft === 'mecha', c = pilot.center(new THREE.Vector3());
-    this.debris.shatter(pilot.actor, pilot.vel, mech ? 15 : 24, new THREE.Vector3(1, 0.45, 0.1));
+    const big = pilot.craft === 'dreadnought', c = pilot.center(new THREE.Vector3());
+    this.debris.shatter(pilot.actor, pilot.vel, big ? 24 : 15, new THREE.Vector3(1, 0.45, 0.1));
     pilot.actor.unit.object.visible = false;
-    for (let i = 0; i < 6; i++) this.effects.explode(c.clone().addScaledVector(scatter(), pilot.size.length() * 0.22), mech ? 3.5 : 8);
+    for (let i = 0; i < 6; i++) this.effects.explode(c.clone().addScaledVector(scatter(), pilot.size.length() * 0.22), big ? 8 : 3.5);
     this.sound.boom(c, 9);
   }
 
@@ -384,14 +409,14 @@ export class Game implements Shooter {
   private drop(at: THREE.Vector3, n: number) { for (let i = 0; i < n; i++) this.cells.push({ p: at.clone(), v: scatter(0.3).multiplyScalar(n > 1 ? 14 : 7), age: 0 }); }
 
   private gatherCells(dt: number) {
-    const { pilot, world, view: { sprites } } = this, c = pilot.center(new THREE.Vector3()), pull = pilot.craft === 'mecha' ? 14 : 50;
+    const { pilot, world, view: { sprites } } = this, c = pilot.center(new THREE.Vector3()), pull = { mecha: 14, dreadnought: 50, swarm: 40 }[pilot.craft];
     this.cells = this.cells.filter((o) => {
       o.age += dt;
       const to = v.subVectors(c, o.p), d = to.length(), hover = world.height(o.p.x, o.p.z) + 2.2;
       if (d < pull && o.age > 0.5 && pilot.alive) o.v.lerp(to.normalize().multiplyScalar(46), 1 - Math.exp(-6 * dt));
       else { o.v.multiplyScalar(Math.exp(-2 * dt)); o.v.y += (hover - o.p.y) * 9 * dt - (o.p.y > hover ? 4 * dt : 0); }
       o.p.addScaledVector(o.v, dt);
-      if (d < (pilot.craft === 'mecha' ? 3.4 : 11) && o.age > 0.4 && pilot.alive) {
+      if (d < { mecha: 3.4, dreadnought: 11, swarm: 6 }[pilot.craft] && o.age > 0.4 && pilot.alive) {
         const heal = Math.round(Math.min(pilot.tuning.hp - pilot.hp, pilot.tuning.hp * 0.16));
         pilot.hp += heal; pilot.energy = 100;
         if (heal) this.tags.push({ p: c.clone(), text: `+${heal}`, age: 0, kind: 'heal', drift: 0 });
@@ -416,7 +441,7 @@ export class Game implements Shooter {
   }
 
   private takeAim() {
-    const { rig: { eye, dir }, pilot, foes, world } = this, far = world.layout.radius * 1.9, near = eye.distanceTo(pilot.center(v)) + (pilot.craft === 'mecha' ? 5 : 16);
+    const { rig: { eye, dir }, pilot, foes, world } = this, far = world.layout.radius * 1.9, near = eye.distanceTo(pilot.center(v)) + { mecha: 5, dreadnought: 16, swarm: 11 }[pilot.craft];
     let best: Foe | null = null, least = pilot.craft === 'mecha' ? 0.085 : 0.07;
     for (const f of foes.live) {
       if (!f.solid) continue;
@@ -477,7 +502,7 @@ export class Game implements Shooter {
   }
 
   private showroom(dt: number) {
-    const { pilot, view } = this, ship = pilot.craft === 'dreadnought';
+    const { pilot, view } = this, ship = pilot.craft !== 'mecha';
     this.turntable += dt * (this.mode === 'join' ? 0.05 : 0.22);
     pilot.arms.L = pilot.arms.R = 0;
     if (ship) { pilot.pos.y = this.world.height(0, 0) + 24 + Math.sin(view.time * 0.5) * 0.7; pilot.throttle = 0.35; pilot.actor.pose.attitude = [Math.sin(view.time * 0.31), 0, Math.sin(view.time * 0.23) * 1.6]; }
@@ -487,7 +512,7 @@ export class Game implements Shooter {
     pilot.actor.update(dt, view.time, { deploy: 0, aim: null, throttle: pilot.throttle, power: 1, idle: true });
     // Before somebody has a name they get to see what they are in for.
     if (this.mode === 'join') { this.rig.orbit(new THREE.Vector3(0, 16, 0), 92, this.turntable + 0.5, 34, this.world); return; }
-    const r = pilot.size.length() * 0.5, tall = pilot.pos.y + (ship ? 0 : pilot.size.y * 0.47);
+    const r = pilot.bulk, tall = pilot.pos.y + (ship ? 0 : pilot.size.y * 0.47);
     this.rig.orbit(new THREE.Vector3(0, tall, 0), r * (ship ? 2.6 : 3.1), this.turntable + 0.5, r * (ship ? 0.75 : 0.12), this.world, this.shift);
   }
 
@@ -510,10 +535,13 @@ export class Game implements Shooter {
     this.react(pilot, true);
     rig.follow(pilot, dt, world);
     this.takeAim();
-    pilot.actor.update(dt, view.time, { deploy: 1, aim: this.aim, throttle: pilot.throttle, power: pilot.overdrive > 0 ? 1.6 : 1, idle: true });
+    const still = this.hitch > 0 ? 0.12 : 1;
+    this.hitch = Math.max(0, this.hitch - dt);
+    pilot.actor.update(dt * still, view.time, { deploy: 1, aim: this.aim, throttle: pilot.throttle, power: pilot.overdrive > 0 ? 1.6 : 1, idle: true });
     pilot.placeBalls();
     this.firing = input.held('Mouse0', 'KeyJ');
-    arsenal.update(dt, { main: this.firing, salvo: input.hit('Mouse2', 'KeyR'), melee: input.hit('KeyE', 'KeyF') }, this.aim);
+    // Held down, a blade keeps cutting. The big gun of a ship wants to be asked every time.
+    arsenal.update(dt * still, { main: this.firing, salvo: input.hit('Mouse2', 'KeyR'), melee: input.hit('KeyE', 'KeyF') || (mech && input.held('KeyE', 'KeyF')) }, this.aim);
     this.wash(pilot, dt);
     sound.engine(pilot.throttle, !mech);
   }
@@ -542,7 +570,7 @@ export class Game implements Shooter {
     if (pilot.overdrive > 0 && Math.random() < dt * 40) view.sprites.emit('spark', pilot.center(new THREE.Vector3()).addScaledVector(scatter(), pilot.size.y * 0.5), { size: 0.12, color: pilot.coat.color('glow'), life: 0.5, vel: { x: 0, y: 12, z: 0 }, gravity: -10 });
     if (pilot.craft === 'mecha') {
       if ((pilot.boosting || (!pilot.grounded && pilot.throttle > 0.9)) && low < 7 && Math.random() < dt * 34) effects.puff(v.set(pilot.pos.x, h, pilot.pos.z), 1.5, 2);
-    } else if (low < 20 && Math.random() < dt * 16) effects.puff(v.set(pilot.pos.x + (Math.random() - 0.5) * 12, h, pilot.pos.z + (Math.random() - 0.5) * 20), 3, 3);
+    } else if (low < pilot.scale * 1.8 && Math.random() < dt * 16) effects.puff(v.set(pilot.pos.x + (Math.random() - 0.5) * 12, h, pilot.pos.z + (Math.random() - 0.5) * 20), 3, 3);
   }
 
   private draw(dt: number) {
@@ -553,7 +581,7 @@ export class Game implements Shooter {
     const lamp = pilot.center(new THREE.Vector3()), to = new THREE.Vector3().setFromMatrixPosition(view.camera.matrixWorld).sub(lamp).normalize();
     lights.push({ pos: lamp.addScaledVector(to, pilot.scale * 2.2).setY(lamp.y + pilot.scale * 1.3), radius: pilot.scale * 5.5, color: LAMP });
     const focus = show ? pilot.center(new THREE.Vector3()) : pilot.center(new THREE.Vector3()).addScaledVector(this.rig.dir, pilot.scale * 6);
-    const shade = mode === 'join' ? 110 : show ? pilot.size.length() * 0.75 : pilot.scale * 14;
+    const shade = mode === 'join' ? 110 : show ? pilot.bulk * 1.5 : pilot.scale * 14;
     view.render(dt, {
       lights, focus, shade, scale: pilot.scale, power: pilot.overdrive > 0 ? 1.6 : 1,
       // The outline of a target also tints it. On a kaiju that would cover the paint, and nobody loses sight of one.

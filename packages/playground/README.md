@@ -1,8 +1,12 @@
 # playground
 
-One battle that never stops, and everybody is in it. Join with a name, pick a mech from `models-mecha` or a ship from
-`models-dreadnought`, and fight. Every fifth wave brings a kaiju that nobody has seen before, rolled from the parts of
-`models-kaiju`. When it falls, the front moves to another place and the waves go on.
+One battle that never stops, and everybody is in it. Join with a name, pick a mech from `models-mecha`, a ship from
+`models-dreadnought` or a swarm from `models-swarm`, and fight.
+
+Every fifth wave brings kaiju that nobody has seen before, rolled from the parts of `models-kaiju`: one at a time up to
+wave 10, two up to wave 20, and one more after every ten waves, up to ten at once in wave 100. Whoever survives that
+starts over at wave 1. After every kaiju wave the front moves on to the next city: Tokyo, New York, Paris, San Francisco,
+Hong Kong, London, Rio de Janeiro, Cairo, and around again.
 
 ```sh
 npm install
@@ -18,7 +22,7 @@ itself and gets its score back. With nobody connected the battle sleeps.
 
 ## Bringing your own build
 
-Press SHARE in either editor and paste the link into the box in the hangar. EXPORT JSON works too, and so does putting
+Press SHARE in any of the editors and paste the link into the box in the hangar. EXPORT JSON works too, and so does putting
 the `#u=...` end of a link behind this address. Imported builds stay in the list in this browser. RANDOM BUILD rolls one
 that nobody has made.
 
@@ -30,23 +34,31 @@ What a build can do comes from its parts and stats:
 | missile racks | the salvo. A build without any throws a cutting wave from its blade, a carrier sends its fighters |
 | blades | melee. A mech without one rams |
 | prow weapon | one very big shot. A ship without one fires a broadside |
+| drones | the weapons of a swarm. They shoot from all sides, fly straight through, grind, or shield the core, depending on their part |
+| emitter | the formation of a swarm: spear, gate, nova or hammer |
+| fabricators, `guard` | how fast lost drones are replaced, and how much of a blow they take for the core |
 | flak, escorts | shoot by themselves, and stop some of what comes in |
 | `armor`, `mobility`, `mass`, `thrust` | integrity, speed, how fast energy comes back |
 
 ## Controls
 
-| mech | ship | does |
-| --- | --- | --- |
-| `W` `A` `S` `D` | `W` `S`, `A` `D` | move; throttle and turn |
-| mouse | mouse | aim |
-| left, right click | left, right click | main guns, missiles |
-| `E` | `E` | blade or ram; prow or broadside |
-| `Shift` | `Shift` | dash, hold to boost; afterburner |
-| `Space` `C` | `Space` `C` | jump, hold to fly, drop; climb, dive |
-| `Q` | `Q` | overdrive, once SYNC is full: double damage for nine seconds |
-| `B` | `B` | change machine |
-| `Tab` | `Tab` | who is here, and their scores |
-| `Esc` | `Esc` | menu, mouse speed, sound. The battle does not wait |
+| input | mech | ship | swarm |
+| --- | --- | --- | --- |
+| `W` `A` `S` `D` | move | throttle and turn | throttle and turn |
+| mouse | aim | aim | aim |
+| left click | main guns | batteries | hold to send the drones out |
+| right click | missiles or cutting wave | missiles or fighters | martyrs: seven drones dive and explode |
+| `E` | blade, hold for a string of four cuts; or ram | prow or broadside | formation |
+| `Shift` | dash, hold to boost | afterburner | afterburner |
+| `Space` `C` | jump, hold to fly, drop | climb, dive | climb, dive |
+
+`Q` is overdrive, once SYNC is full: double damage for nine seconds. `B` changes the machine, `Tab` shows who is here and
+their scores, `Esc` the menu with mouse speed and sound. The battle does not wait.
+
+Weapons keep their own time. Clicking faster than a gun can load does nothing, so hold the button.
+
+A swarm has a core with about the integrity of a mech, and only the core can be hit. Drones that are at home take part of
+every blow and are lost by it, those that are out cannot. Knowing when to call them back is what flying one is about.
 
 Glowing weak spots take double damage. Green cells repair.
 
@@ -56,9 +68,9 @@ Glowing weak spots take double damage. Green cells repair.
 src/
   main.ts       the page: loop, join screen, menu
   roster.ts     the catalogues, reading builds, random builds
-  content/      monsters, kaiju, waves, sectors: mostly numbers, the place to start tuning
+  content/      monsters, kaiju, waves, cities, sectors: mostly numbers, the place to start tuning
   monsters/     models of the small monsters, made with the same PartBuilder as the mechs
-  scenery/      towers, rocks, pylons, the landing pad
+  scenery/      houses, landmarks, bridges, trees, rocks, the landing pad
   net/
     protocol.ts what page and server say to each other. Raise VERSION when it changes
     link.ts     the page's end of the line: reconnects, and plays the battle back evenly
@@ -67,16 +79,19 @@ src/
     host.ts     sockets and clock. `npm run dev` hangs the same thing onto Vite
     battle.ts   the battle itself: players, waves, fronts, damage, scores
     brains.ts   kaiju.ts  moves.ts  beast.ts    what monsters do
+    paths.ts    the way through the streets
   game/
     game.ts     what one page shows and what its player does
     ghost.ts    the machines of the others
     pilot.ts  arsenal.ts    how machines move, and their weapons
+    swarm.ts    the drones: what each one does by itself, and the formations
+    plan.ts  ground.ts    turn the map of a city into plots, houses and land
     foes.ts  cues.ts  auras.ts    monsters and their attacks, as told by the server
     hit.ts  body.ts  hull.ts  world.ts    used on both sides
     shots.ts  effects.ts  sprites.ts  debris.ts  sound.ts  actor.ts  view.ts
   ui/           hangar and head-up display
   engine/       copy of the shared engine       } made by `npm run engine:sync` in the root,
-  models/       copies of the three catalogues  } so edit the originals instead
+  models/       copies of the four catalogues  } so edit the originals instead
 tools/bots.ts   players who are not there
 ```
 
@@ -87,6 +102,10 @@ step; it does not stop somebody who edits their page.
 
 **To add a monster**, build its model in `src/monsters`, give it an entry in `content/wildlife.ts` and a brain in
 `server/brains.ts`, and put it into `content/waves.ts`. The tests check that the joints its brain moves exist.
+
+**To add a city**, draw its water, hills, streets, districts and landmarks in `content/cities.ts` and give it a sky, light
+and colours in `content/sectors.ts`. The tests check that every house stands on dry land and that a small monster
+finds its way to the landing pad from anywhere.
 
 **To add a kaiju part**, add it in `models-kaiju` and run `npm run engine:sync` in the root. The moves a kaiju knows follow
 from its parts, see `content/kaiju.ts`.

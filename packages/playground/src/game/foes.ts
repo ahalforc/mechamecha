@@ -36,11 +36,11 @@ export class Foe {
   private coat: Coat | null = null;
   private was = new THREE.Vector3();
 
-  constructor(readonly g: Game, readonly kind: Species | KaijuKind, index: number) {
+  constructor(readonly g: Game, readonly kind: Species | KaijuKind, index: number, rows = 4) {
     const { view } = g;
     if (kind.id === 'kaiju') {
       const k = (this.kaiju = kind as KaijuKind);
-      this.coat = view.coat(k.bp, k.root, 4);
+      this.coat = view.coat(k.bp, k.root, rows);
       this.actor = new Actor(view, catalogue);
       this.actor.scale = k.scale;
       this.actor.groundKinds = GROUND;
@@ -129,30 +129,39 @@ export class Foes {
   /** Killed here, though the shown moment still has them. */
   private dead = new Map<number, number>();
   private made = 0;
-  private threat: { seed: string; foe: Foe } | null = null;
+  /** The next kaiju or those that are here, by their place in the pack. Each is put together when there is time, or when it is needed. */
+  private pack: { threat: Threat; kind: KaijuKind; foe: Foe | null }[] = [];
+  private built = 0;
 
   constructor(private g: Game) {}
 
   get boss() { return this.live.find((f) => f.kind.boss); }
+  get bosses() { return this.live.filter((f) => f.kind.boss); }
   get(id: number) { return this.byId.get(id); }
 
   /** Puts the next kaiju together ahead of time, so that nobody's picture stops when it arrives. */
-  expect({ seed, title, bp }: Threat) {
-    if (this.threat?.seed === seed) return;
-    if (this.threat) { const { foe } = this.threat; this.live = this.live.filter((f) => f !== foe); this.byId.delete(foe.id); foe.dispose(); }
-    this.threat = { seed, foe: new Foe(this.g, kaijuKind(bp, title), 99) };
+  expect(nth: number, of: number, threat: Threat) {
+    if (this.pack[nth]?.threat.seed === threat.seed) return;
+    for (const { foe } of this.pack.splice(nth)) if (foe) { this.live = this.live.filter((f) => f !== foe); this.byId.delete(foe.id); foe.dispose(); }
+    this.pack[nth] = { threat, kind: kaijuKind(threat.bp, threat.title, nth, of), foe: null };
   }
-  /** The kaiju that comes next, or that is here. */
-  get next() { return this.threat?.foe.kaiju ?? null; }
+  /** The kaiju that come next, or that are here. */
+  get next(): readonly KaijuKind[] { return this.pack.map((p) => p.kind); }
+  private build(nth: number) {
+    const p = this.pack[nth];
+    // A pack shares the paint that is left in the palette.
+    return p ? (p.foe ??= new Foe(this.g, p.kind, 90 + nth, this.pack.length > 4 ? 2 : 4)) : null;
+  }
 
   private take(p: FoePose): Foe | null {
-    if (p.kind === KAIJU) return this.threat?.foe ?? null;
+    if (p.kind >= KAIJU) return this.build(p.kind - KAIJU);
     const kind = wildlife[p.kind];
     return kind ? this.spare.get(kind)?.pop() ?? new Foe(this.g, kind, 100 + (this.made++ % 130)) : null;
   }
 
   update(dt: number, m: Moment) {
     const seen = new Set<number>();
+    if ((this.built += dt) > 0.4) { this.built = 0; const n = this.pack.findIndex((p) => !p.foe); if (n >= 0) this.build(n); }
     for (const [a, b] of m.foes) {
       if (a.state === 'gone' || this.dead.has(a.id)) continue;
       let f = this.byId.get(a.id);

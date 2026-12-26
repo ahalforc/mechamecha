@@ -4,21 +4,24 @@ import { swings } from './models/mecha/content/poses.ts';
 import { presets as mechaPresets } from './models/mecha/content/presets.ts';
 import { liveries as shipLiveries } from './models/dreadnought/content/liveries.ts';
 import { presets as shipPresets } from './models/dreadnought/content/presets.ts';
+import { liveries as swarmLiveries } from './models/swarm/content/liveries.ts';
+import { presets as swarmPresets } from './models/swarm/content/presets.ts';
 
-/** The two things you can pilot. */
-export type Craft = 'mecha' | 'dreadnought';
+/** The things you can pilot. */
+export const CRAFTS = ['mecha', 'dreadnought', 'swarm'] as const;
+export type Craft = (typeof CRAFTS)[number];
 
 export interface Catalogue {
   craft: Craft;
   registry: PartRegistry;
-  /** Kind of the part everything else hangs from. Tells the two sorts of blueprint apart. */
+  /** Kind of the part everything else hangs from. Tells the sorts of blueprint apart. */
   rootKind: string;
   presets: readonly Blueprint[];
   liveries: readonly { name: string; livery: Livery }[];
   swings: readonly Swing[];
 }
 
-/** Part ids repeat between the two catalogues (both have a `wing.delta`), so each keeps its own registry. */
+/** Part ids repeat between the catalogues (both have a `wing.delta`), so each keeps its own registry. */
 export const catalogues: Record<Craft, Catalogue> = {
   mecha: {
     craft: 'mecha', rootKind: 'torso', presets: mechaPresets, liveries: mechaLiveries, swings,
@@ -28,9 +31,13 @@ export const catalogues: Record<Craft, Catalogue> = {
     craft: 'dreadnought', rootKind: 'hull', presets: shipPresets, liveries: shipLiveries, swings: [],
     registry: PartRegistry.fromModules(import.meta.glob('./models/dreadnought/parts/**/*.ts', { eager: true })),
   },
+  swarm: {
+    craft: 'swarm', rootKind: 'core', presets: swarmPresets, liveries: swarmLiveries, swings: [],
+    registry: PartRegistry.fromModules(import.meta.glob('./models/swarm/parts/**/*.ts', { eager: true })),
+  },
 };
 
-/** Which catalogue a blueprint was made with, or null if neither knows its root part. */
+/** Which catalogue a blueprint was made with, or null if none knows its root part. */
 export function craftOf(bp: Blueprint): Craft | null {
   for (const c of Object.values(catalogues)) if (c.registry.get(bp.root.part)?.kind === c.rootKind) return c.craft;
   return null;
@@ -38,7 +45,7 @@ export function craftOf(bp: Blueprint): Craft | null {
 
 export interface Imported { craft: Craft; bp: Blueprint; missing: string[] }
 
-/** Reads what the two editors give out: a SHARE link, the code inside one, or exported JSON. */
+/** Reads what the editors give out: a SHARE link, the code inside one, or exported JSON. */
 export async function readBuild(text: string): Promise<Imported> {
   const t = text.trim(), code = /#u=([\w-]+)/.exec(t)?.[1];
   let bp: Blueprint;
@@ -48,7 +55,7 @@ export async function readBuild(text: string): Promise<Imported> {
     throw new Error('That is not a build. Paste a SHARE link or EXPORT JSON from one of the editors.');
   }
   const craft = craftOf(bp);
-  if (!craft) throw new Error(`Neither catalogue has the part "${bp.root.part}" that this build starts from.`);
+  if (!craft) throw new Error(`No catalogue has the part "${bp.root.part}" that this build starts from.`);
   return { craft, bp, missing: missingParts(catalogues[craft].registry, bp.root) };
 }
 

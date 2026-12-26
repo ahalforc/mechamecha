@@ -51,5 +51,5 @@ describe('builds', () => {
       .toEqual({ part: 'a', joints: { elbow: 30 }, children: { x: { part: 'b' } } });
   });
 
-  it('both catalogues loaded without problems', () => { expect([...crafts.flatMap((c) => c.registry.problems), ...renderProblems]).toEqual([]); });
+  it('all catalogues loaded without problems', () => { expect([...crafts.flatMap((c) => c.registry.problems), ...renderProblems]).toEqual([]); });
 });

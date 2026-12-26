@@ -9,6 +9,7 @@
     "mecha": "npm run dev -w models-mecha",
     "dreadnought": "npm run dev -w models-dreadnought",
     "kaiju": "npm run dev -w models-kaiju",
+    "swarm": "npm run dev -w models-swarm",
     "playground": "npm run dev -w playground",
     "build": "npm run build --workspaces",
     "test": "npm run test --workspaces",

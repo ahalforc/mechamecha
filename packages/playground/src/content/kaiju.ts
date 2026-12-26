@@ -4,6 +4,7 @@ import type { FxMount, Instance, Unit } from '../engine/assembly/unit.ts';
 import { liveries } from '../models/kaiju/content/liveries.ts';
 import { kaijuName } from '../models/kaiju/content/names.ts';
 import type { Move } from '../net/protocol.ts';
+import { packShare } from './waves.ts';
 import type { Kind } from './wildlife.ts';
 
 /** The parts of `models-kaiju`. Every kaiju in the battle is put together from them on the spot. */
@@ -25,6 +26,8 @@ export interface KaijuKind extends Kind {
   scale: number;
   /** How hard it hits. 1 is ordinary. */
   fury: number;
+  /** Its place among those that come together. */
+  nth: number;
 }
 
 /** Joints that its brain moves. They are sent in this order. */
@@ -51,16 +54,17 @@ const movesOf = (root: ResolvedNode): Move[] => {
   return TAGS.filter((t) => parts.some((p) => p.tags.includes(t) && (p.armed || (t !== 'breath' && t !== 'barrage'))));
 };
 
-export function kaijuKind(bp: Blueprint, title: string): KaijuKind {
+/** `nth` of a `pack`. Those that come together are each a little smaller, and easier to bring down. */
+export function kaijuKind(bp: Blueprint, title: string, nth = 0, pack = 1): KaijuKind {
   const root = resolve(catalogue, bp.root), stats: Record<string, number> = {};
   for (const n of walk(root)) for (const [k, v] of Object.entries(catalogue.get(n.node.part)?.stats ?? {})) stats[k] = (stats[k] ?? 0) + v;
   const of = (k: string, most: number) => Math.min(1, Math.max(0, (stats[k] ?? 0) / most));
-  const scale = 1.35 + of('mass', 220) * 0.4, body = catalogue.template(root.node.part, root.node.params), box = new THREE.Box3();
+  const share = packShare(pack), scale = (1.35 + of('mass', 220) * 0.4) * (0.72 + 0.28 * share), body = catalogue.template(root.node.part, root.node.params), box = new THREE.Box3();
   for (const b of body.bones) if (b.geometry) box.union(b.geometry.boundingBox!);
   return {
-    id: 'kaiju', name: bp.name, title, jp: '怪獣', bp, root, moves: movesOf(root), scale, fury: 0.85 + of('fury', 260) * 0.4,
-    hp: Math.round(8500 + (of('vigor', 160) + of('hide', 300)) * 3200), speed: 5.5 + of('speed', 120) * 4, radius: Math.min(9, Math.max(5, (box.max.x - box.min.x) * 0.5)) * scale, middle: 15 * scale,
-    score: 12_000, drop: 1, boss: true, mass: 600,
+    id: 'kaiju', name: bp.name, title, jp: '怪獣', bp, root, moves: movesOf(root), scale, fury: (0.85 + of('fury', 260) * 0.4) * (0.4 + 0.6 * share), nth,
+    hp: Math.round((8500 + (of('vigor', 160) + of('hide', 300)) * 3200) * share), speed: 5.5 + of('speed', 120) * 4, radius: Math.min(9, Math.max(5, (box.max.x - box.min.x) * 0.5)) * scale, middle: 15 * scale,
+    score: Math.round(12_000 * Math.sqrt(share)), drop: 1, boss: true, mass: 600,
   };
 }
 

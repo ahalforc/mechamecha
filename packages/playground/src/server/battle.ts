@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { cleanBlueprint } from '#engine';
 import { kaijuKind, rollKaiju, type KaijuKind } from '../content/kaiju.ts';
 import { sectors } from '../content/sectors.ts';
-import { crewFactor, ferocity, isKaijuWave, toughness, waveOf, wavesToKaiju, type Wave } from '../content/waves.ts';
+import { crewFactor, ferocity, kaijuIn, packBites, toughness, waveAfter, waveOf, wavesToKaiju, type Wave } from '../content/waves.ts';
 import { species, type Species } from '../content/wildlife.ts';
 import { hullOf, middleOf, type Ball } from '../game/hull.ts';
 import { World } from '../game/world.ts';
@@ -10,6 +10,7 @@ import { EVERY, FLAG, MOST_PLAYERS, RATE, VERSION, cleanName, decodePlayer, enco
 import type { Craft } from '../roster.ts';
 import type { Arena } from './arena.ts';
 import { Beast, type Prey } from './beast.ts';
+import { Paths } from './paths.ts';
 import { brains } from './brains.ts';
 
 /** The line to one player. `eager` is false for what may be dropped when the line is slow. */
@@ -99,15 +100,19 @@ const CALM = 6, MARCH = 9;
  */
 export class Battle implements Arena {
   readonly world = new World(null);
+  readonly paths = new Paths(this.world);
   readonly seats = new Map<number, Seat>();
   beasts: Beast[] = [];
   time = 0;
   level = 0;
   front!: Front;
-  threat: Threat | null = null;
-  private kind: KaijuKind | null = null;
+  /** The next kaiju, or those that are here. */
+  threats: Threat[] = [];
+  private kinds: KaijuKind[] = [];
+  /** How many there will be. They are rolled one by one, because each takes a moment. */
+  private pack = 0;
   private wave: Wave | null = null;
-  private queue: { id: Species['id'] | 'kaiju' }[] = [];
+  private queue: (Species['id'] | number)[] = [];
   /** Seconds until the next wave, once this one is over. */
   private rest = 4;
   private marching = false;
@@ -169,7 +174,7 @@ export class Battle implements Arena {
         if (old) { this.inherit(seat, old); this.left.delete(key); }
         this.tell(seat, {
           k: 'welcome', v: VERSION, you: seat.id, time: this.time, front: this.front, fallen: this.world.props.filter((p) => p.falling >= 0).map((p) => p.n), members: [...this.seats.values()].filter((s) => s.name).map((s) => s.member),
-          scores: this.scores(), wave: this.waveInfo(), threat: this.threat,
+          scores: this.scores(), wave: this.waveInfo(), threats: this.threats,
         });
         break;
       }
@@ -212,7 +217,7 @@ export class Battle implements Arena {
   private meet(seat: Seat) { this.news.push({ k: 'member', member: seat.member }); this.stale.scores = true; }
   private scores() { return [...this.seats.values()].filter((s) => s.name).map((s) => s.tally); }
   private tell(seat: Seat, m: ToPlayer) { seat.line.send(JSON.stringify([m]), true); }
-  private waveInfo(): WaveInfo { return { level: this.level, left: this.queue.length + this.beasts.filter((b) => b.alive).length, next: wavesToKaiju(this.level || 1), rest: this.rest > 0 }; }
+  private waveInfo(): WaveInfo { return { level: this.level, left: this.queue.length + this.beasts.filter((b) => b.alive).length, next: wavesToKaiju(this.level || 1), kaiju: this.pack || kaijuIn(this.level + wavesToKaiju(this.level || 1)) || 1, rest: this.rest > 0 }; }
 
   get targets(): Seat[] { return this.alive; }
   private alive: Seat[] = [];
@@ -287,6 +292,7 @@ export class Battle implements Arena {
 
   get biting() { return this.beasts.filter((f) => !f.kind.boss && !f.kind.flies && (f.state === 'wind' || f.state === 'act')).length; }
   get bites() { return 3 + this.alive.length; }
+  get mayRage() { const pack = this.beasts.filter((f) => f.kaiju); return pack.filter((f) => f.state === 'wind' || f.state === 'act').length < packBites(pack.length, this.alive.length); }
 
   spawn(id: Species['id'], at: THREE.Vector3) { if (this.beasts.length < 40) this.add(species[id], at); }
 
@@ -305,8 +311,8 @@ export class Battle implements Arena {
     let best: Prey = this.lure, least = Infinity;
     const total = [...f.harm.values()].reduce((a, b) => a + b, 0) || 1;
     for (const s of this.alive) {
-      const ship = s.craft === 'dreadnought', biter = f.kind.id === 'skitter' || f.kind.id === 'brute', crowd = this.beasts.filter((o) => o !== f && o.prey === s).length;
-      const worth = f.pos.distanceTo(s.pos) * (biter && ship ? 3 : 1) * (f.kind.boss ? 1.4 - (f.harm.get(s.id) ?? 0) / total : 1) + (f.kind.boss ? 0 : crowd * 7) - (f.prey === s ? 14 : 0);
+      const ship = s.craft !== 'mecha', biter = f.kind.id === 'skitter' || f.kind.id === 'brute', crowd = this.beasts.filter((o) => o !== f && o.prey === s && !!o.kaiju === !!f.kaiju).length;
+      const worth = f.pos.distanceTo(s.pos) * (biter && ship ? 3 : 1) * (f.kind.boss ? 1.4 - (f.harm.get(s.id) ?? 0) / total : 1) + crowd * (f.kaiju ? 22 : f.kind.boss ? 0 : 7) - (f.prey === s ? 14 : 0);
       if (worth < least) { least = worth; best = s; }
     }
     f.prey = best;
@@ -317,9 +323,9 @@ export class Battle implements Arena {
   private place(kind: Species | KaijuKind): THREE.Vector3 {
     const { world, alive } = this, { radius } = world.layout, s = alive[Math.floor(Math.random() * alive.length)] ?? null, p = s?.pos ?? this.lure.pos, v = new THREE.Vector3();
     for (let i = 0; i < 30; i++) {
-      const a = (s?.state?.yaw ?? 0) + (Math.random() - 0.5) * (i < 12 ? 2.4 : 6.28), d = kind.id === 'kaiju' ? 105 : kind.boss ? 85 : (48 + Math.random() * 35) * (s?.craft === 'dreadnought' ? 1.3 : 1);
+      const a = (s?.state?.yaw ?? 0) + (Math.random() - 0.5) * (i < 12 ? 2.4 : 6.28), d = kind.id === 'kaiju' ? 105 : kind.boss ? 85 : (48 + Math.random() * 35) * (s && s.craft !== 'mecha' ? 1.3 : 1);
       v.set(p.x + Math.sin(a) * d, 0, p.z + Math.cos(a) * d);
-      if (Math.hypot(v.x, v.z) < radius * 0.92 && alive.every((o) => Math.hypot(o.pos.x - v.x, o.pos.z - v.z) > (kind.boss ? 60 : 26)) && (kind.boss || !world.near(v.x, v.z).some((o) => o.falling < 0 && Math.hypot(o.x - v.x, o.z - v.z) < o.r + kind.radius))) break;
+      if (Math.hypot(v.x, v.z) < radius * 0.92 && alive.every((o) => Math.hypot(o.pos.x - v.x, o.pos.z - v.z) > (kind.boss ? 60 : 26)) && (kind.id !== 'kaiju' || this.beasts.every((o) => !o.kaiju || Math.hypot(o.pos.x - v.x, o.pos.z - v.z) > 44)) && (kind.boss || !world.near(v.x, v.z).some((o) => o.falling < 0 && world.gap(o, v.x, v.z) < kind.radius + 0.5))) break;
     }
     const m = Math.hypot(v.x, v.z), most = radius * 0.9;
     if (m > most) v.multiplyScalar(most / m);
@@ -343,36 +349,40 @@ export class Battle implements Arena {
 
   /* ---- waves and fronts ---- */
 
-  /** The front moves on: another sector, and a town that nobody has shot at yet. */
+  /** The front moves on: another city, that nobody has shot at yet. */
   private advance(n: number) {
     const s = sectors[(n - 1) % sectors.length]!;
     this.front = { n, sector: s.id, seed: `${s.id}-${this.seed}-${n}` };
-    this.world.build(this.front.seed);
+    this.world.build(this.front);
     this.beasts = [];
     this.news.push({ k: 'front', front: this.front });
   }
 
-  /** Decides on the next kaiju. It is told a wave ahead, so that every page has time to put it together. */
-  private foresee() {
-    this.threat = rollKaiju(`${this.seed}-${this.level}-${Math.random().toString(36).slice(2, 7)}`);
-    this.kind = kaijuKind(this.threat.bp, this.threat.title);
-    this.news.push({ k: 'threat', threat: this.threat });
+  /** Decides on the kaiju of a wave to come. They are told waves ahead, so that every page has time to put them together. */
+  private foresee(wave: number) { this.pack = kaijuIn(wave); this.threats = []; this.kinds = []; this.stale.wave = true; this.roll(); }
+  private roll() {
+    const nth = this.threats.length, threat = rollKaiju(`${this.seed}-${this.level}-${nth}-${Math.random().toString(36).slice(2, 7)}`);
+    this.threats.push(threat);
+    this.kinds.push(kaijuKind(threat.bp, threat.title, nth, this.pack));
+    this.news.push({ k: 'threat', nth, of: this.pack, threat });
   }
 
   private runWaves(dt: number) {
     if (this.queue.length || this.beasts.length) {
       this.spawnIn -= dt;
       const next = this.queue[0];
-      if (next && this.spawnIn <= 0 && this.beasts.length < this.wave!.crowd) {
+      if (next !== undefined && this.spawnIn <= 0 && this.beasts.length < this.wave!.crowd) {
         this.queue.shift();
-        const kind = next.id === 'kaiju' ? this.kind! : species[next.id], b = this.add(kind, this.place(kind));
-        this.spawnIn = b.kind.boss ? 5 : 0.45;
+        const kind = typeof next === 'number' ? this.kinds[next]! : species[next], b = this.add(kind, this.place(kind));
+        // The first one gets a moment to itself. The rest of a pack follows more closely.
+        this.spawnIn = !b.kind.boss ? 0.45 : typeof next === 'number' && next > 0 ? 3 : 5;
       }
       return;
     }
     if (this.rest <= 0) {
       // Nobody is left. A moment to breathe, and a longer one after a kaiju.
       this.marching = !!this.wave?.kaiju;
+      const coming = waveAfter(this.level);
       this.rest = this.marching ? MARCH : CALM;
       this.stale.wave = true;
       if (this.level) {
@@ -381,28 +391,31 @@ export class Battle implements Arena {
         this.stale.scores = true;
         this.news.push({ k: 'clear', level: this.level, bonus });
       }
-      if (!this.threat || this.marching) this.foresee();
+      if (!this.threats.length || this.marching) this.foresee(coming + wavesToKaiju(coming));
     }
     const before = this.rest;
     this.rest -= dt;
     if (this.marching && before > CALM && this.rest <= CALM) { this.marching = false; this.advance(this.front.n + 1); }
-    if (this.rest <= 0) this.begin(this.level + 1);
+    if (this.rest <= 0) this.begin(waveAfter(this.level));
   }
 
   private begin(n: number) {
     this.rest = 0;
     this.level = n;
-    if (!this.threat) this.foresee();
-    const { alive } = this, ships = alive.filter((s) => s.craft === 'dreadnought').length;
+    if (!this.threats.length) this.foresee(n + wavesToKaiju(n));
+    const { alive } = this, ships = alive.filter((s) => s.craft !== 'mecha').length;
     this.wave = waveOf(n, { mechs: alive.length - ships, ships });
-    this.queue = [...(this.wave.kaiju ? [{ id: 'kaiju' as const }] : []), ...this.wave.list.map((id) => ({ id }))];
+    const { kaiju, list } = this.wave, each = Math.ceil(list.length / Math.max(1, kaiju));
+    if (kaiju) while (this.threats.length < kaiju) this.roll();
+    // Between two kaiju comes a share of the small ones.
+    this.queue = kaiju ? Array.from({ length: kaiju }, (_, i) => [i, ...list.slice(i * each, (i + 1) * each)]).flat() : [...list];
     this.spawnIn = 0;
     this.stale.wave = true;
     this.news.push({ k: 'begin', level: n, count: this.queue.length, heavy: this.wave.heavy && species[this.wave.heavy].name });
   }
 
   /** For tests and for the impatient: jumps to a wave. */
-  skipTo(level: number) { this.queue = []; this.beasts = []; this.level = level - 1; this.wave = null; this.rest = 0.5; this.marching = false; if (isKaijuWave(level)) this.foresee(); }
+  skipTo(level: number) { this.queue = []; this.beasts = []; this.level = level - 1; this.wave = null; this.rest = 0.5; this.marching = false; this.foresee(level + wavesToKaiju(level)); }
 
   /* ---- time ---- */
 
@@ -418,7 +431,7 @@ export class Battle implements Arena {
       s.silent += dt;
       if ((s.comboLeft -= dt) <= 0) s.combo = 0;
       // A salvo, the special and overdrive together can go well above the main guns for a few seconds.
-      if (s.machine) s.allowance = Math.min(s.machine.damage * 30, s.allowance + s.machine.damage * 9 * dt);
+      if (s.machine) s.allowance = Math.min(s.machine.damage * 44, s.allowance + s.machine.damage * 9 * dt);
     }
     this.alive = [...this.seats.values()].filter((s) => s.alive);
     this.lure.move(this.time, this.world);
@@ -437,6 +450,7 @@ export class Battle implements Arena {
     this.beasts = this.beasts.filter((f) => !f.gone);
     if (this.beasts.length !== many) this.stale.wave = true;
     this.runWaves(dt);
+    if (this.threats.length && this.threats.length < this.pack && this.ticks % 8 === 0) this.roll();
     if (++this.ticks % EVERY === 0) this.broadcast();
     if (this.ticks % (RATE * 30) === 0) for (const [key, l] of this.left) if (this.time - l.at > 900) this.left.delete(key);
   }
@@ -453,10 +467,13 @@ export class Battle implements Arena {
   }
 }
 
+/** The most integrity that the best real machines have. */
+const TOUGHEST: Record<Craft, number> = { mecha: 2100, dreadnought: 7800, swarm: 1900 };
+
 /** Checks a machine that somebody wants to bring. A made-up one can be no stronger than the best real ones. */
 function readMachine(m: unknown): Machine | null {
-  const x = (m ?? {}) as Partial<Machine>, craft: Craft = x.craft === 'dreadnought' ? 'dreadnought' : 'mecha';
+  const x = (m ?? {}) as Partial<Machine>, craft: Craft = x.craft && Object.hasOwn(TOUGHEST, x.craft) ? x.craft : 'mecha';
   if (!isVec(x.low) || !isVec(x.high)) return null;
   const box = (v: Vec): Vec => [clamp(v[0], -45, 45), clamp(v[1], -45, 45), clamp(v[2], -60, 60)], number = (v: unknown, a: number, b: number) => (Number.isFinite(v) ? clamp(v as number, a, b) : a);
-  try { return { craft, bp: cleanBlueprint(x.bp), low: box(x.low), high: box(x.high), hp: number(x.hp, 100, craft === 'mecha' ? 2100 : 7800), damage: number(x.damage, 50, 340) }; } catch { return null; }
+  try { return { craft, bp: cleanBlueprint(x.bp), low: box(x.low), high: box(x.high), hp: number(x.hp, 100, TOUGHEST[craft]), damage: number(x.damage, 50, 340) }; } catch { return null; }
 }

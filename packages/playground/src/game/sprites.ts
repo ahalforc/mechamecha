@@ -11,9 +11,9 @@ import type { RenderShared } from '../engine/render/pipeline.ts';
  * How the quad stands depends on the kind:
  *   flat to the camera     glow, burst, fire, ring, orb, smoke
  *   along `axis`           spark, bolt, beam, crescent (`axis` is the whole length, `side` is the way a crescent travels)
- *   in a plane             wave, mark, reticle, pulse (`axis` and `side` are unit vectors in that plane)
+ *   in a plane             wave, mark, reticle, pulse, sweep (`axis` and `side` are unit vectors in that plane. A sweep goes from `side` past `axis`)
  */
-export const KIND = { glow: 0, burst: 1, fire: 2, ring: 3, orb: 4, smoke: 5, spark: 6, bolt: 7, beam: 8, crescent: 9, wave: 10, mark: 11, reticle: 12, pulse: 13 } as const;
+export const KIND = { glow: 0, burst: 1, fire: 2, ring: 3, orb: 4, smoke: 5, spark: 6, bolt: 7, beam: 8, crescent: 9, wave: 10, mark: 11, reticle: 12, pulse: 13, sweep: 14 } as const;
 export type SpriteKind = keyof typeof KIND;
 /** These cover what is behind them instead of adding light, and are drawn first. */
 const COVERS = new Set<SpriteKind>(['smoke', 'mark']);
@@ -82,6 +82,14 @@ void main(){
     o = vec4(vCol * step(.62, n) * (1. - smoothstep(0., .25, t)), .72); return;
   }
   else if (kind == 12) { float a = atan(vUv.y, vUv.x) / 6.2832; i = smoothstep(.035, .01, abs(d - .96)) * step(.3, fract(a * 20. + uTime * .4)) + step(d, t * .96) * (.16 + .1 * step(.5, fract(d * 9. - uTime * 2.))) + smoothstep(.03, 0., abs(d - t * .96)) * .8; }
+  else if (kind == 14) {
+    // The blade runs ahead, and the light it leaves behind goes out from the back.
+    float a = atan(vUv.y, vUv.x), run = 1. - pow(1. - min(1., t * 1.9), 2.), head = mix(1.9, -1.9, run), behind = a - head, len = mix(2.9, .9, t);
+    if (behind < 0. || d > 1.) discard;
+    float tail = smoothstep(len, 0., behind), line = noise2(vec2(d * 26. + seed, a * 1.4)), inner = .42 + .3 * smoothstep(0., len, behind);
+    i = tail * tail * smoothstep(inner, 1., d) * (.35 + 1.1 * line) + tail * smoothstep(.9, .97, d) * smoothstep(1., .98, d) * 1.1 + smoothstep(.16, 0., behind) * smoothstep(.3, .9, d) * .9 * step(t, .55);
+    i *= 1. - smoothstep(.55, 1., t);
+  }
   else { float a = atan(vUv.y, vUv.x), n = noise2(vec2(a * 4. + seed, uTime * 9.)); i = smoothstep(.12, .02, abs(d - .86 - (n - .5) * .08)) * (.5 + n) + smoothstep(.07, .01, abs(d - .58)) * step(.45, fract(a * 2.55 + seed)) * .6; i *= 1. - t * t; }
   if (i < .07) discard;
   o = vec4(heat(i), 0.);

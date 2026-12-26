@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { FLAG, cleanName, decodePlayer, decodeSnapshot, encodePlayer, encodeSnapshot, type Hit, type Machine, type PlayerState, type Snapshot, type ToPlayer, type ToServer } from '../src/net/protocol.ts';
+import { FLAG, KAIJU, VERSION, cleanName, decodePlayer, decodeSnapshot, encodePlayer, encodeSnapshot, type Hit, type Machine, type PlayerState, type Snapshot, type ToPlayer, type ToServer } from '../src/net/protocol.ts';
 import { Battle } from '../src/server/battle.ts';
 
 const MECH: Machine = { craft: 'mecha', bp: { v: 1, name: 'TEST', number: '01', emblem: 'delta', pose: '', root: { part: 'torso.x' }, livery: { colors: {}, pattern: 'none', patternAmount: 0, circuit: 0, wear: 0, grime: 0, shadow: '#000000' } }, hp: 1000, damage: 200, low: [-3, 0, -2], high: [3, 11, 2] };
 const SHIP: Machine = { ...MECH, craft: 'dreadnought', hp: 5000, damage: 250, low: [-6, -4, -16], high: [6, 6, 16] };
-const still = (over: Partial<PlayerState> = {}): PlayerState => ({ id: 0, flags: FLAG.on | FLAG.ground, pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, aim: [0, 5, 60], hp: 1, engine: 0, salvo: 0, special: 0, dash: 0, ...over });
+const still = (over: Partial<PlayerState> = {}): PlayerState => ({ id: 0, flags: FLAG.on | FLAG.ground, pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, aim: [0, 5, 60], hp: 1, engine: 0, salvo: 0, special: 0, dash: 0, swarm: 0, ...over });
 
 /** A player without a page: remembers what it was told and can be made to say things. */
 function join(battle: Battle, name?: string, key = `key-${name}`) {
   const news: ToPlayer[] = [], snaps: Snapshot[] = [], closed: string[] = [];
   const seat = battle.join({ send: (d) => { if (typeof d === 'string') news.push(...(JSON.parse(d) as ToPlayer[])); else snaps.push(decodeSnapshot(d)); }, close: (r) => closed.push(r) })!;
   const say = (m: ToServer) => battle.hear(seat, JSON.stringify(m));
-  if (seat) { say({ k: 'hello', v: 1, key }); if (name) say({ k: 'name', name }); }
+  if (seat) { say({ k: 'hello', v: VERSION, key }); if (name) say({ k: 'name', name }); }
   return {
     seat, news, snaps, closed, say,
     move: (s: Partial<PlayerState> = {}) => battle.hear(seat, encodePlayer(still(s))),
@@ -24,7 +24,7 @@ const clear = (b: Battle, p: ReturnType<typeof join>) => run(b, 1, () => { p.mov
 
 describe('messages', () => {
   it('come out as they went in', () => {
-    const p = still({ id: 7, pos: [12.5, 3.25, -80], vel: [-14.5, 0, 9.25], yaw: 2.5, hp: 0.4, engine: -0.25, salvo: 200, special: 3, dash: 255 });
+    const p = still({ id: 7, pos: [12.5, 3.25, -80], vel: [-14.5, 0, 9.25], yaw: 2.5, hp: 0.4, engine: -0.25, salvo: 200, special: 3, dash: 255, swarm: 0.6 });
     const back = decodePlayer(encodePlayer(p));
     expect(back).toMatchObject({ id: 7, pos: p.pos, vel: p.vel, aim: p.aim, salvo: 200, special: 3, dash: 255, engine: -0.25 });
     expect(back.yaw).toBeCloseTo(2.5, 3); expect(back.hp).toBeCloseTo(0.4, 2);
@@ -66,7 +66,7 @@ describe('the battle', () => {
     one.seat.score = 500;
     b.leave(one.seat);
     const back = join(b);
-    back.say({ k: 'hello', v: 1, key: 'key-ACE' });
+    back.say({ k: 'hello', v: VERSION, key: 'key-ACE' });
     expect(back.seat.score).toBe(500);
   });
 
@@ -112,7 +112,7 @@ describe('the battle', () => {
       p.move();
       run(b, 0.25);
       const k = b.beasts.find((f) => f.kaiju);
-      if (k && !met.includes(k.kind.name + k.id)) { expect(b.level % 5).toBe(0); expect(b.threat!.bp.name).toBe(k.kind.name); met.push(k.kind.name + k.id); seeds.add(b.threat!.seed); }
+      if (k && !met.includes(k.kind.name + k.id)) { expect(b.level % 5).toBe(0); expect(b.threats[0]!.bp.name).toBe(k.kind.name); met.push(k.kind.name + k.id); seeds.add(b.threats[0]!.seed); }
       clear(b, p);
     }
     expect(met).toHaveLength(2);
@@ -120,6 +120,25 @@ describe('the battle', () => {
     expect(p.of('front').map((f) => f.front.n)).toContain(2);
     expect(p.seat.kaiju).toBeGreaterThanOrEqual(1);
     expect(p.of('burst').length).toBeGreaterThanOrEqual(1);
+  }, 60_000);
+
+  it('sends one more kaiju after every ten waves, and starts over after ten of them', () => {
+    const b = new Battle('t'), p = join(b, 'ANNA');
+    p.say({ k: 'launch', machine: MECH });
+    for (const [level, many] of [[5, 1], [10, 1], [15, 2], [30, 3], [100, 10]] as const) {
+      b.skipTo(level);
+      const met = new Set<number>(), most = { at: 0 };
+      run(b, 3 * many + 8, () => { p.move(); const pack = b.beasts.filter((f) => f.kaiju); for (const f of pack) met.add(f.pose().kind); most.at = Math.max(most.at, pack.length); });
+      expect([...met].sort((x, y) => x - y)).toEqual(Array.from({ length: many }, (_, i) => KAIJU + i));
+      expect(most.at).toBe(many);
+      expect(b.threats).toHaveLength(many); expect(new Set(b.threats.map((t) => t.seed)).size).toBe(many);
+    }
+    expect(b.level).toBe(100);
+    for (let i = 0; i < 60 && b.level === 100; i++) { clear(b, p); run(b, 1, () => p.move()); }
+    expect(b.level).toBe(1);
+    expect(p.of('clear').at(-1)!.level).toBe(100);
+    expect(p.of('wave').at(-1)!.wave).toMatchObject({ level: 1, next: 4, kaiju: 1 });
+    expect(b.beasts.some((f) => f.kaiju)).toBe(false);
   }, 60_000);
 
   it('hands out points to everybody who helped', () => {
@@ -150,6 +169,15 @@ describe('the battle', () => {
     expect(foe.max - foe.hp).toBeLessThanOrEqual(100);
     run(b, 1);
     expect(p.snaps.at(-1)!.players).toHaveLength(1);
+  });
+
+  it('knows a core from a hull, and tells the others how many drones it has left', () => {
+    const b = new Battle('t'), p = join(b, 'ANNA'), q = join(b, 'BEN');
+    p.say({ k: 'launch', machine: { ...SHIP, craft: 'swarm', hp: 7000 } }); q.say({ k: 'launch', machine: { ...SHIP, craft: 'blimp' as Machine['craft'], hp: 7000 } });
+    p.move({ swarm: 0.4 }); q.move(); run(b, 0.2);
+    expect(p.seat.machine).toMatchObject({ craft: 'swarm', hp: 1900 });
+    expect(q.seat.machine).toMatchObject({ craft: 'mecha', hp: 2100 });
+    expect(q.snaps.at(-1)!.players.find((o) => o.id === p.seat.id)!.swarm).toBeCloseTo(0.4, 2);
   });
 
   it('leaves alone who is down, silent or in the hangar', () => {

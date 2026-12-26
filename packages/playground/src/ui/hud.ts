@@ -19,7 +19,7 @@ export class Hud {
   private news = h('ul', { class: 'news', 'aria-live': 'polite' });
   private board = h('div', { class: 'board panel', hidden: true });
   private score = h('b'); private combo = h('em');
-  private bossName = h('b'); private bossBar = h('div', { class: 'gauge' }, h('i')); private boss = h('div', { class: 'corner boss', hidden: true }, this.bossName, this.bossBar);
+  private boss = h('div', { class: 'corner boss', hidden: true });
   private guns: { el: HTMLElement; name: HTMLElement; info: HTMLElement; bar: HTMLElement }[] = ['L CLICK', 'R CLICK', 'E'].map((key) => {
     const name = h('span'), info = h('em'), bar = h('div', { class: 'gauge' }, h('i'));
     return { el: h('div', { class: 'arm' }, h('kbd', {}, key), name, info, bar), name, info, bar };
@@ -78,29 +78,37 @@ export class Hud {
     fill(this.sync, over ? pilot.overdrive / 9 : game.sync / 100); this.sync.classList.toggle('full', over || full);
     put(this.syncText, over ? 'OVERDRIVE' : full ? 'PRESS Q' : `${Math.floor(game.sync)}%`);
     // Right after a kaiju wave the count is still 0, but the next one is a whole round away.
-    const { wave } = game, k = foes.next, far = wave.next === 0 && wave.rest ? 5 : wave.next;
+    const { wave } = game, [k] = foes.next, far = wave.next === 0 && wave.rest ? 5 : wave.next, pack = wave.kaiju > 1 ? `${wave.kaiju} KAIJU` : '';
     put(this.wave, wave.level ? `WAVE ${wave.level}` : 'STAND BY'); put(this.left, wave.left ? `敵影 ${wave.left}` : '敵影なし');
-    put(this.next, foes.boss?.kaiju ? foes.boss.kaiju.title : far > 1 ? `KAIJU IN ${far} WAVES` : k ? `NEXT: ${k.name}` : ''); this.next.classList.toggle('soon', far <= 1);
+    put(this.next, foes.boss?.kaiju ? (pack ? `${foes.bosses.filter((f) => f.kaiju && f.alive).length} OF ${pack}` : foes.boss.kaiju.title) : far > 1 ? `${pack || 'KAIJU'} IN ${far} WAVES` : k ? `NEXT: ${pack || k.name}` : ''); this.next.classList.toggle('soon', far <= 1);
     const show = game.input.held('Tab');
     if (show && (this.board.hidden || (this.listed += dt) > 0.5)) { this.board.replaceChildren(this.table()); this.listed = 0; }
     this.board.hidden = !show;
     this.roll();
     put(this.score, game.score.toLocaleString('en')); put(this.combo, game.combo > 1 ? `x${game.combo} CHAIN` : '');
 
-    const boss = foes.boss;
-    this.boss.hidden = !boss;
-    if (boss) { put(this.bossName, `${boss.kind.name} ${boss.kind.jp}`); fill(this.bossBar, boss.hp); }
+    // One long bar for one of them, small ones side by side for a pack.
+    const { bosses } = foes;
+    this.boss.hidden = !bosses.length;
+    this.boss.classList.toggle('many', bosses.length > 1);
+    while (this.boss.children.length > bosses.length) this.boss.lastChild!.remove();
+    bosses.sort((a, b) => a.id - b.id).forEach((f, i) => {
+      const el = (this.boss.children[i] ?? this.boss.appendChild(h('div', {}, h('b'), h('div', { class: 'gauge' }, h('i'))))) as HTMLElement;
+      put(el.firstChild as HTMLElement, bosses.length > 1 ? f.kind.name : `${f.kind.name} ${f.kind.jp}`); fill(el.lastChild as HTMLElement, f.hp);
+      el.classList.toggle('on', f === game.lock);
+    });
 
-    const { guns, names } = arsenal, ship = pilot.craft === 'dreadnought', rows: [string, string, number][] = [
-      [ship ? 'BATTERIES' : 'MAIN GUNS', `${arsenal.bearing}/${guns.main.length}`, guns.main.length ? arsenal.bearing / guns.main.length : 0],
+    const { names, ready: [some, most] } = arsenal, ship = pilot.craft !== 'mecha', rows: [string, string, number][] = [
+      [names.main, `${some}/${most}`, most ? some / most : 0],
       [names.salvo, arsenal.salvo >= 1 ? 'READY' : `${((1 - arsenal.salvo) * arsenal.pause.salvo).toFixed(1)}`, arsenal.salvo],
       [names.special, arsenal.special >= 1 ? 'READY' : `${((1 - arsenal.special) * arsenal.pause.special).toFixed(1)}`, arsenal.special],
     ];
     rows.forEach(([name, info, v], i) => {
       const g = this.guns[i]!;
       put(g.name, name); put(g.info, info); fill(g.bar, v);
-      g.el.hidden = i === 1 ? !arsenal.hasSalvo : i === 0 && !guns.main.length;
+      g.el.hidden = i === 1 ? !arsenal.hasSalvo : i === 0 && !most;
       g.el.classList.toggle('wait', v < 1 && i > 0);
+      g.el.classList.toggle('low', i === 0 && pilot.craft === 'swarm' && v < 0.4);
     });
     const now = [arsenal.salvo >= 1, arsenal.special >= 1];
     if ((now[0] && !this.ready[0] && arsenal.hasSalvo) || (ship && now[1] && !this.ready[1])) game.sound.play('ready');

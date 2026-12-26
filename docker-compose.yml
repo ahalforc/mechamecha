@@ -24,3 +24,8 @@ services:
     build: { context: ., target: viewer, args: { PACKAGE: models-kaiju } }
     ports: ["6004:80"]
     restart: unless-stopped
+
+  swarm:
+    build: { context: ., target: viewer, args: { PACKAGE: models-swarm } }
+    ports: ["6005:80"]
+    restart: unless-stopped

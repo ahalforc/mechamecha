@@ -11,7 +11,7 @@ import type { Craft } from '../roster.ts';
  */
 export const PATH = '/battle';
 /** Goes up when an older page could not follow any more. The page then asks to be reloaded. */
-export const VERSION = 1;
+export const VERSION = 2;
 /** Steps of the battle per second, and how many of them go into one snapshot. */
 export const RATE = 40, EVERY = 2;
 /** Seconds that players see the world behind the server, so that there is always a next snapshot to move toward. */
@@ -39,8 +39,8 @@ export interface Machine {
 
 export interface Score { id: number; score: number; kills: number; kaiju: number; downs: number }
 export interface Front { n: number; sector: string; seed: string }
-export interface WaveInfo { level: number; left: number; /** Waves until the next kaiju. 0 while one is here. */ next: number; rest: boolean }
-/** The next kaiju, known a wave early so that it can be built in time. */
+export interface WaveInfo { level: number; left: number; /** Waves until the next kaiju. 0 while one is here. */ next: number; /** How many there are in that wave. */ kaiju: number; rest: boolean }
+/** One of the next kaiju, known a few waves early so that it can be built in time. */
 export interface Threat { seed: string; title: string; bp: Blueprint }
 
 /** One hit or several on the same monster: id, damage, weak spot, direction. */
@@ -85,13 +85,14 @@ export type Cue =
   | readonly ['shot', what: Bullet];
 
 export type ToPlayer =
-  | { k: 'welcome'; v: number; you: number; time: number; front: Front; fallen: number[]; members: Member[]; scores: Score[]; wave: WaveInfo; threat: Threat | null }
+  | { k: 'welcome'; v: number; you: number; time: number; front: Front; fallen: number[]; members: Member[]; scores: Score[]; wave: WaveInfo; threats: Threat[] }
   | { k: 'full' }
   | { k: 'member'; member: Member }
   | { k: 'left'; id: number }
   | { k: 'scores'; scores: Score[] }
   | { k: 'wave'; wave: WaveInfo }
-  | { k: 'threat'; threat: Threat }
+  /** The `nth` of the next kaiju. Number 0 means that those of the last wave can go. */
+  | { k: 'threat'; nth: number; of: number; threat: Threat }
   | { k: 'front'; front: Front }
   /** A new wave comes, or one is over. */
   | { k: 'begin'; level: number; count: number; heavy: string | null }
@@ -126,6 +127,8 @@ export interface PlayerState {
   salvo: number;
   special: number;
   dash: number;
+  /** 0..1, how much of its swarm is left. 0 for machines that have none. */
+  swarm: number;
 }
 
 export const STATES = ['arrive', 'chase', 'wind', 'act', 'rest', 'dying', 'gone'] as const;
@@ -135,7 +138,7 @@ export type Move = (typeof MOVES)[number];
 
 export interface FoePose {
   id: number;
-  /** Place in the list of species. `KAIJU` for the ones that are made up on the spot. */
+  /** Place in the list of species. `KAIJU` and up for the ones that are made up on the spot: the first of the pack, the second, and so on. */
   kind: number;
   state: FoeState;
   move: Move;
@@ -154,7 +157,7 @@ export interface FoePose {
   /** Angles by joint, in the order that `rig` of the species has. NaN leaves a joint where it rests. */
   joints: number[];
 }
-export const KAIJU = 255;
+export const KAIJU = 240;
 
 export interface Snapshot { t: number; players: PlayerState[]; foes: FoePose[] }
 
@@ -198,10 +201,10 @@ class Reader {
 }
 
 function putPlayer(w: Writer, p: PlayerState) {
-  w.u8(p.id); w.u8(p.flags); w.vec(p.pos); for (const v of p.vel) w.i16(v * 100); w.turn(p.yaw); w.vec(p.aim); w.part(p.hp); w.i16(p.engine * 1000); w.u8(p.salvo & 255); w.u8(p.special & 255); w.u8(p.dash & 255);
+  w.u8(p.id); w.u8(p.flags); w.vec(p.pos); for (const v of p.vel) w.i16(v * 100); w.turn(p.yaw); w.vec(p.aim); w.part(p.hp); w.i16(p.engine * 1000); w.u8(p.salvo & 255); w.u8(p.special & 255); w.u8(p.dash & 255); w.part(p.swarm);
 }
 function getPlayer(r: Reader): PlayerState {
-  return { id: r.u8(), flags: r.u8(), pos: r.vec(), vel: [r.i16() / 100, r.i16() / 100, r.i16() / 100], yaw: r.turn(), aim: r.vec(), hp: r.part(), engine: r.i16() / 1000, salvo: r.u8(), special: r.u8(), dash: r.u8() };
+  return { id: r.u8(), flags: r.u8(), pos: r.vec(), vel: [r.i16() / 100, r.i16() / 100, r.i16() / 100], yaw: r.turn(), aim: r.vec(), hp: r.part(), engine: r.i16() / 1000, salvo: r.u8(), special: r.u8(), dash: r.u8(), swarm: r.part() };
 }
 
 export function encodePlayer(p: PlayerState): Uint8Array<ArrayBuffer> { const w = new Writer(); putPlayer(w, p); return w.bytes as Uint8Array<ArrayBuffer>; }

@@ -57,7 +57,7 @@ export class Link {
   /** Tries again after the server said no. */
   retry() { this.refused = null; this.wait = 0.5; if (!this.ws) this.connect(); }
 
-  say(m: ToServer) { if (this.open) this.ws!.send(JSON.stringify(m)); }
+  say(m: ToServer) { if (this.open && this.ws!.readyState === WebSocket.OPEN) this.ws!.send(JSON.stringify(m)); }
 
   private take(s: Snapshot) {
     const off = s.t - performance.now() / 1000, last = this.snaps.at(-1);
@@ -100,7 +100,7 @@ export class Link {
   break(prop: number, amount: number, x: number, z: number) { this.props.set(prop, [(this.props.get(prop)?.[0] ?? 0) + amount, x, z]); }
 
   report(dt: number, state: PlayerState | null) {
-    if ((this.since += dt) < PACE || !this.open) return;
+    if ((this.since += dt) < PACE || !this.open || this.ws!.readyState !== WebSocket.OPEN) return; // a line can be on its way out for a while before it says so
     this.since = Math.min(PACE, this.since - PACE);
     // The machine first, so that a hit never comes from somebody who is not there yet.
     if (state) this.ws!.send(encodePlayer(state));

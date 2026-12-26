@@ -37,6 +37,7 @@ export class Cues {
       case 'shot': { const { p, v: vel, color, ...rest } = c[1]; g.shots.fire({ ...rest, foe: true, mine: false, p: v(p), v: v(vel), color: v(color) }); break; }
       case 'smite': {
         const s = c[1], { pilot, world } = g, dx = pilot.pos.x - s.at[0], dz = pilot.pos.z - s.at[2], d = Math.hypot(dx, dz) || 1;
+        g.arsenal.caught?.(v(s.at), s.r, s.up);
         // A ship is long, so its own size counts too.
         const wide = pilot.craft === 'mecha' ? 1.2 : pilot.size.z * 0.3, low = pilot.pos.y + (pilot.craft === 'mecha' ? 0 : pilot.box.min.y) - world.height(pilot.pos.x, pilot.pos.z);
         if (!pilot.alive || d > s.r + wide || low > s.up) break;

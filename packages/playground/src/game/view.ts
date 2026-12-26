@@ -7,6 +7,7 @@ import { COMMON, FULLSCREEN_VERT } from '../engine/render/shaders.ts';
 import { DecalAtlas, makePanelTexture } from '../engine/render/textures.ts';
 import { hazeGlsl, sectors, type Sector } from '../content/sectors.ts';
 import { wildlife } from '../content/wildlife.ts';
+import { repaint, townMaterial } from './ground.ts';
 import { ROW } from './rows.ts';
 import { Sprites } from './sprites.ts';
 
@@ -37,6 +38,8 @@ export class View {
   readonly renderer: THREE.WebGLRenderer;
   readonly shared: RenderShared;
   readonly pipeline: PixelPipeline;
+  /** For land, water and houses. */
+  readonly town: THREE.RawShaderMaterial;
   readonly palette = new PaletteTexture();
   readonly decals = new DecalAtlas();
   readonly scene = new THREE.Scene();
@@ -61,6 +64,7 @@ export class View {
     this.shared = new RenderShared(this.renderer, makePanelTexture());
     this.pipeline = new PixelPipeline(this.shared);
     this.dress();
+    this.town = townMaterial(this.shared.hull);
     [FLASH, HURT, this.sector.ground, ...wildlife.map((w) => w.livery)].forEach((l, i) => this.palette.setRow(i, l));
     this.sprites = new Sprites(this.shared);
     this.fog = this.makeFog();
@@ -150,7 +154,11 @@ export class View {
     this.sector = s;
     Object.assign(this.look, { background: s.id, lightYaw: s.sun[0], lightPitch: s.light });
     this.palette.setRow(ROW.ground, s.ground);
+    this.palette.setRow(ROW.town, s.town);
+    this.town.uniforms.uLit!.value = s.lit;
   }
+  /** Streets, parks and beaches, as `Plan.paint` made them. */
+  setGround(paint: Uint8Array) { repaint(this.town, paint); }
 
   setFog(near: number, far: number) { this.fog.material.uniforms.uNear!.value = near; this.fog.material.uniforms.uFar!.value = far; }
 

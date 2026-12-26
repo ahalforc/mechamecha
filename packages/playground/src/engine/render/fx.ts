@@ -334,14 +334,16 @@ const SHOT_FRAG = {
   slash: /* glsl */ `uniform float uA; void main(){ depthTest(0.); float y = vUv.y, bow = (1. - y * y) * .95 - .35; float w = .34 * pow(max(0., 1. - y * y), 1.2); float d = bow - vUv.x; float i = step(0., d) * smoothstep(w, 0., d) * 1.35 + smoothstep(.05, 0., abs(d)) * smoothstep(1., .7, abs(y)) * .6 + step(0., d) * smoothstep(w * 2.6, 0., d) * noise2(vec2(y * 14. + uSeed, d * 5. + uTime * 12.)) * .45; i *= uA * smoothstep(1., .85, abs(y)); if (i < .07) discard; o = vec4(heat(i), 1.); }`,
 } as const;
 
-const TRAIL = 16;
+const TRAIL = 44;
+/** Places filled in between two frames, seconds until a trail is gone. A fast blade covers a quarter turn in one frame, which has to look round. */
+const FILL = 4, LINGER = 0.2;
 /** Muzzles are only places, except on a blade, which draws a trail whenever its tip moves fast. */
 registerFx('muzzle', (h) => {
   if (h.def.shot !== 'slash') return { object: new THREE.Object3D() };
   const pos = new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3), uv = new THREE.BufferAttribute(new Float32Array(TRAIL * 4), 2);
   const geo = new THREE.BufferGeometry().setAttribute('position', pos).setAttribute('uv', uv);
   geo.setIndex(Array.from({ length: TRAIL - 1 }, (_, i) => [0, 1, 3, 0, 3, 2].map((k) => i * 2 + k)).flat());
-  const mesh = new THREE.Mesh(geo, h.material(/* glsl */ `void main(){ depthTest(0.); float y = vUv.y, line = noise2(vec2(y * 26. + uSeed, 3.)); float i = vUv.x * vUv.x * smoothstep(.1, 1., y) * (.25 + .9 * line) + smoothstep(.93, 1., y) * vUv.x * .8; if (i < .07) discard; o = vec4(heat(i), 1.); }`, {}, TRAIL_VERT));
+  const mesh = new THREE.Mesh(geo, h.material(/* glsl */ `void main(){ depthTest(0.); float y = vUv.y, line = noise2(vec2(y * 26. + uSeed, 3.)); float x = vUv.x, i = x * x * smoothstep(.1, 1., y) * (.25 + .9 * line) + smoothstep(.93, 1., y) * x * .8 + smoothstep(.72, 1., x) * smoothstep(.2, .9, y) * .7; if (i < .07) discard; o = vec4(heat(i), 1.); }`, {}, TRAIL_VERT));
   const past: { base: THREE.Vector3; tip: THREE.Vector3; time: number; heat: number }[] = [];
   const len = num(h.def, 'len');
   return {
@@ -351,17 +353,24 @@ registerFx('muzzle', (h) => {
       const base = new THREE.Vector3(0, 0, len * 0.15).applyMatrix4(m), tip = new THREE.Vector3(0, 0, len).applyMatrix4(m), last = past[0];
       if (f.dt > 0) {
         const speed = last ? tip.distanceTo(last.tip) / f.dt : 0;
-        past.unshift({ base, tip, time: f.time, heat: Math.min(1, Math.max(0, speed / len - 8) / 6) });
-        if (past.length > TRAIL) past.pop();
+        const heat = Math.min(1, Math.max(0, speed / len - 6) / 6);
+        // The tip goes around the hand, not straight from one place to the next.
+        const fill = last && heat > 0 ? FILL : 1, reach = tip.distanceTo(base), from = last?.tip.clone().sub(last.base), to = tip.clone().sub(base);
+        for (let i = 1; i < fill; i++) {
+          const k = i / fill, b = last!.base.clone().lerp(base, k);
+          past.unshift({ base: b, tip: from!.clone().lerp(to, k).setLength(reach).add(b), time: f.time - f.dt * (1 - k), heat: last!.heat + (heat - last!.heat) * k });
+        }
+        past.unshift({ base, tip, time: f.time, heat });
+        past.length = Math.min(past.length, TRAIL);
       }
       for (let i = 0; i < TRAIL; i++) {
         const p = past[Math.min(i, past.length - 1)] ?? { base, tip, time: f.time, heat: 0 };
-        const fade = Math.max(0, 1 - (f.time - p.time) / 0.16) * p.heat;
+        const fade = Math.max(0, 1 - (f.time - p.time) / LINGER) * p.heat;
         pos.setXYZ(i * 2, p.base.x, p.base.y, p.base.z); pos.setXYZ(i * 2 + 1, p.tip.x, p.tip.y, p.tip.z);
         uv.setXY(i * 2, fade, 0); uv.setXY(i * 2 + 1, fade, 1);
       }
       pos.needsUpdate = uv.needsUpdate = true;
-      mesh.visible = past.some((p) => p.heat > 0 && f.time - p.time < 0.16);
+      mesh.visible = past.some((p) => p.heat > 0 && f.time - p.time < LINGER);
     },
   };
 });
@@ -444,7 +453,7 @@ export class FxSystem {
     let blades = 0;
     for (const m of this.muzzles) {
       // Two swords cut one after the other.
-      const delay = num(m.mount.def, 'delay', 0) + (m.mount.def.shot === 'slash' ? blades++ * 0.38 : 0);
+      const delay = num(m.mount.def, 'delay', 0) + (m.mount.def.shot === 'slash' ? blades++ * 0.17 : 0);
       if (!f.firing) { m.next = delay; continue; }
       if (m.folds && f.deploy < 0.75) { m.next = this.held + delay; continue; }
       if (this.held >= m.next && this.shots.length < 160) {

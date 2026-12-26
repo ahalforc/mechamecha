@@ -3,12 +3,15 @@ import type { Species } from '../content/wildlife.ts';
 import type { World } from '../game/world.ts';
 import type { Bullet, Smite } from '../net/protocol.ts';
 import type { Beast, Prey } from './beast.ts';
+import type { Paths } from './paths.ts';
 
 type V = THREE.Vector3;
 
 /** All that a brain can see and do. The battle implements it. */
 export interface Arena {
   readonly world: World;
+  /** Ways around the houses. */
+  readonly paths: Paths;
   /** Seconds since the battle began. */
   readonly time: number;
   readonly level: number;
@@ -18,6 +21,8 @@ export interface Arena {
   /** How many small ones are about to bite, and how many may at once. Keeps a crowd from biting together. */
   readonly biting: number;
   readonly bites: number;
+  /** Whether one more of the kaiju may start something now. A pack takes turns. */
+  readonly mayRage: boolean;
   spawn(id: Species['id'], at: V): void;
 
   /** Hurts one player. `push` is a shove in units per second. */

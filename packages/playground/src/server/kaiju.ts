@@ -74,7 +74,8 @@ export const kaiju: Brain = (f, dt, g) => {
     f.face(p.pos, 0.85 * rage, dt);
     f.set('jaw', 4);
     if (rage > 1 && !f.angry) { f.angry = true; f.go('wind', 'roar'); return; }
-    if (f.calm <= 0 && p.alive) { const m = choose(f, g, d / S, altitude(g, p) / S); if (m) { f.go('wind', m); if (m === 'breath' || m === 'barrage') g.sound('charge', f.pos, 2); else if (m === 'charge' || m === 'leap') g.sound('roar', f.pos, 1.4); } else f.calm = 0.4; }
+    if (f.calm <= 0 && p.alive && !g.mayRage) f.calm = 0.25 + random() * 0.4;
+    else if (f.calm <= 0 && p.alive) { const m = choose(f, g, d / S, altitude(g, p) / S); if (m) { f.go('wind', m); if (m === 'breath' || m === 'barrage') g.sound('charge', f.pos, 2); else if (m === 'charge' || m === 'leap') g.sound('roar', f.pos, 1.4); } else f.calm = 0.4; }
     return;
   }
 

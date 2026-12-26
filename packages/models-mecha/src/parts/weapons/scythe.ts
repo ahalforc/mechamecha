@@ -47,7 +47,7 @@ export const scythe = definePart({
 
     // Folded along the haft at rest, swings out past square when deployed.
     b.joint('bladeHinge', { at: [0, 0, H + 0.06], axis: 'x', min: -20, max: 100, rest: 74, deploy: -6, label: 'Blade hinge' }, () => {
-      b.muzzle({ rot: [90, 0, 0], shot: 'slash', len: R, rate: 0.95, color: 'glow' });
+      b.muzzle({ rot: [90, 0, 0], shot: 'slash', len: R, rate: 2.6, color: 'glow' });
       const path = (t: number): readonly [number, number] => [Math.sin(t * 2.1) * 0.42 - t * t * (0.55 + p.hook), -0.1 - R * Math.sin(t * 1.45) / Math.sin(1.45)];
       // Travelling away from the hinge, the inside of the curve is on the right.
       edge(b, sample(12, (t, i): Cut => { const [z, y] = path(t), k = Math.sqrt(Math.max(0, 1 - t * t)); return i === 12 ? [z, y, 0.005, 0.02, 0.01] : [z, y, 0.34 * k + 0.02, 0.09 * k + 0.02, 0.13 * k + 0.02]; }), { mat: 'steel', bias: 0.3, ridge: 0.8, flat: 0.1, spine: 0.5 });

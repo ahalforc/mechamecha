@@ -44,6 +44,13 @@ export function tune(craft: Craft, s: Record<string, number>): Tuning {
     speed: clamp(9.5 + stat('mobility', 60) * 0.03 - Math.max(0, stat('mass', 80) - 90) * 0.015, 8, 15),
     recharge: clamp(26 + stat('thrust', 80) * 0.09, 26, 52),
   };
+  // The core is no tougher than a mech and far easier to hit. What keeps it alive is the swarm, see `Swarm.absorb`.
+  if (craft === 'swarm') return {
+    hp: Math.round(850 + clamp(stat('armor', 80), 0, 200) * 4.5),
+    damage: 135 + clamp(stat('firepower', 250), 0, 480) * 0.36,
+    speed: clamp(18 + (stat('thrust', 150) / Math.max(60, stat('mass', 110))) * 6, 20, 34),
+    recharge: clamp(20 + stat('output', 200) * 0.05, 24, 44),
+  };
   return {
     hp: Math.round(3200 + clamp(stat('armor', 300), 0, 900) * 5),
     damage: 140 + clamp(stat('firepower', 500), 0, 1200) * 0.15,
@@ -93,6 +100,8 @@ export abstract class Pilot {
   abstract readonly craft: Craft;
   abstract readonly scale: number;
 
+  /** Where it faces, whatever its body is doing meanwhile. */
+  heading = 0;
   /** Counts dashes, so that other pages can tell one from the next. */
   dashes = 0;
 
@@ -107,11 +116,16 @@ export abstract class Pilot {
     this.coat = view.coat(bp, root, rows);
     this.actor.build(root, this.coat.rowOf, { coat: this.coat, prepare });
     this.actor.update(0.05, 0, { deploy: 0, aim: null, throttle: 0, power: 1, idle: false });
-    this.box.setFromPoints(this.actor.unit.corners());
+    // Drones come and go. The body is what is left when they are away.
+    const { unit } = this.actor;
+    this.box.setFromPoints(unit.instances.filter((i) => i.def.kind !== 'drone').flatMap((i) => unit.corners(i.path, false)));
     this.box.getSize(this.size);
     this.hull = hullOf(craft, this.box.min.toArray(), this.box.max.toArray());
     this.balls = this.hull.map(({ r }) => ({ p: new THREE.Vector3(), r }));
   }
+
+  /** Radius of everything that belongs to it, for a camera that wants it all in the picture. */
+  get bulk() { return this.size.length() * 0.5; }
 
   /** What everybody else needs to know about it. */
   get machine(): Machine { return { craft: this.craft, bp: this.bp, hp: this.tuning.hp, damage: Math.round(this.tuning.damage), low: this.box.min.toArray(), high: this.box.max.toArray() }; }
@@ -143,12 +157,17 @@ export abstract class Pilot {
   }
   private seen = false;
 
+  /** Ran dry. The thrusters come back when there is enough for a proper push, so they never stutter. */
+  spent = false;
+
   protected spend(perSecond: number, dt: number) {
     if (this.overdrive > 0) return true;
-    if (this.energy <= 0) return false;
+    if (this.spent) return false;
     this.energy = Math.max(0, this.energy - perSecond * dt);
-    return this.energy > 0;
+    if (this.energy <= 0) this.spent = true;
+    return !this.spent;
   }
+  protected regain(perSecond: number, dt: number) { this.energy = Math.min(100, this.energy + perSecond * dt); if (this.energy > 25) this.spent = false; }
 
   /** A shove, from a hit or from recoil. */
   shove(x: number, y: number, z: number) { this.vel.x += x; this.vel.y += y; this.vel.z += z; }
@@ -165,6 +184,12 @@ const RISE: Angles = { 'L.hipPitch': 12, 'R.hipPitch': -20, 'L.knee': 40, 'R.kne
 const FALL: Angles = { 'L.hipPitch': -34, 'R.hipPitch': -12, 'L.knee': 52, 'R.knee': 30, 'L.ankle': -4, 'R.ankle': 4, hipRoll: 15, hipTwist: 12 };
 
 const GRAVITY = 34;
+/** Energy that a mech burns per second to go fast, to go up, and on top of the first to do both. A dash costs its share at once. */
+const BURN = { boost: 11, lift: 8, both: 4, dash: 7 };
+/** Height above the ground at which the thrusters of a mech give out. */
+const CEILING = 66;
+/** Seconds a mech needs to spin around once. */
+const SPIN = 0.36;
 
 export class MechPilot extends Pilot {
   readonly craft = 'mecha' as const;
@@ -179,8 +204,13 @@ export class MechPilot extends Pilot {
   private lean = new THREE.Vector2();
   private raise = { L: 0, R: 0 };
   private was = new THREE.Vector3();
-  /** Seconds of a melee lunge that is still pushing forward. */
+  /** Seconds of a melee lunge that is still pushing forward, and how much of its speed is left after it. */
   lunge = 0;
+  stop = 1;
+  /** Seconds that it hangs in the air after a cut. */
+  hang = 0;
+  /** 1 starts a whole turn around itself, 0 is the end of it. */
+  spin = 0;
 
   constructor(view: View, bp: Blueprint, prepare: (unit: Unit) => void, rows: number) {
     super(view, bp, 'mecha', prepare, rows);
@@ -195,36 +225,46 @@ export class MechPilot extends Pilot {
     const l = Math.hypot(wx, wz), moving = l > 0.05;
     if (l > 1) { wx /= l; wz /= l; }
 
-    this.boosting = c.boost && (moving || !this.grounded) && this.spend(30, dt);
-    if (c.dash && this.energy > 12) {
+    this.boosting = c.boost && (moving || !this.grounded) && this.spend(BURN.boost, dt);
+    if (c.dash && this.energy > BURN.dash) {
       const dx = moving ? wx / Math.max(l, 1) : fx, dz = moving ? wz / Math.max(l, 1) : fz;
       vel.x = dx * tuning.speed * 3.1; vel.z = dz * tuning.speed * 3.1;
       this.dashing = 0.22; this.dashes++;
-      if (this.overdrive <= 0) this.energy = Math.max(0, this.energy - 12);
+      if (this.overdrive <= 0) this.energy = Math.max(0, this.energy - BURN.dash);
       this.events.push({ kind: 'dash', force: 1 });
     }
     this.dashing = Math.max(0, this.dashing - dt);
-    this.lunge = Math.max(0, this.lunge - dt);
+    if (this.lunge > 0 && (this.lunge -= dt) <= 0) { this.lunge = 0; vel.multiplyScalar(this.stop); }
+    this.hang = Math.max(0, this.hang - dt);
 
     const haste = this.overdrive > 0 ? 1.35 : 1, top = tuning.speed * haste * (this.boosting ? 2.1 : 1);
     if (!this.dashing && !this.lunge) {
-      const rate = this.grounded ? (this.boosting ? 5 : moving ? 9 : 12) : 2.4;
+      const rate = this.grounded ? (this.boosting ? 5 : moving ? 9 : 12) : moving ? 4 : 2.2;
       vel.x = damp(vel.x, wx * top, rate, dt);
       vel.z = damp(vel.z, wz * top, rate, dt);
     }
 
     // Up: a hop off the ground, then thrusters for as long as there is energy.
+    let lifting = false;
     if (c.up && this.grounded) {
       vel.y = 15; this.grounded = false; this.crouch = 0.2;
       this.events.push({ kind: 'jump', force: 1 });
-    } else if (c.up && this.spend(26, dt)) vel.y = Math.min(15, vel.y + (GRAVITY + 30) * dt);
+    } else if (c.up && !this.lunge && (lifting = this.spend(this.boosting ? BURN.both : BURN.lift, dt))) {
+      const most = 16 * clamp((world.height(pos.x, pos.z) + CEILING - pos.y) / 12, 0, 1);
+      vel.y = vel.y < most ? Math.min(most, vel.y + (GRAVITY + 34) * dt) : damp(vel.y, most, 5, dt);
+    }
     if (c.down && !this.grounded) vel.y -= 40 * dt;
-    vel.y -= GRAVITY * dt * (this.boosting && !this.grounded && vel.y < 0 ? 0.35 : 1);
+    // Under full thrust it holds its height by itself. A cut in the air holds it for a moment too.
+    const cruise = this.boosting && !this.grounded && !c.down;
+    if (cruise && !lifting && vel.y < 0) vel.y = damp(vel.y, -0.6, 6, dt);
+    vel.y -= GRAVITY * dt * (this.lunge ? 0 : cruise && vel.y <= 0 ? 0 : this.hang > 0 && vel.y < 4 ? 0.12 : 1);
+    // Out of energy, what is left in the tanks still breaks the fall.
+    if (c.up && this.spent && vel.y < -9) vel.y = damp(vel.y, -9, 5, dt);
 
     this.was.copy(pos);
     pos.addScaledVector(vel, dt);
     world.collide(pos, 1.5);
-    const ground = world.height(pos.x, pos.z), slope = ground - world.height(this.was.x, this.was.z);
+    const ground = world.floor(pos.x, pos.z, this.was.y), slope = ground - world.floor(this.was.x, this.was.z, this.was.y);
     if (pos.y <= ground || (this.grounded && vel.y <= 0 && pos.y - ground < Math.max(0.5, -slope + 0.3))) {
       if (!this.grounded && vel.y < -8) {
         const force = clamp(-vel.y / 40, 0.2, 1);
@@ -234,9 +274,8 @@ export class MechPilot extends Pilot {
       pos.y = ground; vel.y = 0; this.grounded = true;
     } else this.grounded = false;
 
-    const idle = !c.boost && !c.up;
-    if (idle) this.energy = Math.min(100, this.energy + tuning.recharge * (this.grounded ? 1 : 0.45) * dt);
-    this.throttle = damp(this.throttle, this.dashing ? 1.3 : this.boosting || (c.up && !this.grounded && this.energy > 0) ? 1.15 : moving ? 0.4 : 0.18, 12, dt);
+    if (!this.boosting && !lifting) this.regain(tuning.recharge * (this.grounded ? 1.5 : 1.1), dt);
+    this.throttle = damp(this.throttle, this.dashing ? 1.3 : this.boosting || lifting ? 1.15 : moving ? 0.4 : 0.18, 12, dt);
 
     actor.yaw = c.yaw;
     this.animate(dt, c.yaw, aim);
@@ -294,12 +333,26 @@ export class MechPilot extends Pilot {
       put('elbow', -22 - 22 * go - 10 * this.skate, -4);
       put('weaponPitch', 34, 88);
     }
+
+    // Slow to start and slow to end, or it would look like a top.
+    this.spin = Math.max(0, this.spin - dt / SPIN);
+    this.heading = yaw;
+    actor.yaw = yaw + (1 - this.spin) ** 2 * (1 + 2 * this.spin) * Math.PI * 2 * (this.spin > 0 ? 1 : 0);
   }
 }
 
+/** How something that flies handles: radians per second, how quickly it takes up a new course, metres per second upward, energy that the afterburner takes, and how far it leans. */
+interface Handling { turn: number; grip: number; rise: number; burn: number; lean: number }
+const HANDLING: Record<Flyer, Handling> = {
+  dreadnought: { turn: 0.62, grip: 1.5, rise: 15, burn: 24, lean: 1 },
+  swarm: { turn: 1.2, grip: 2.6, rise: 22, burn: 21, lean: 1.7 },
+};
+export type Flyer = 'dreadnought' | 'swarm';
+
+/** Flies like a ship: a throttle that stays where it is put, a bow that has to come around. The core of a swarm does too, only lighter. */
 export class ShipPilot extends Pilot {
-  readonly craft = 'dreadnought' as const;
-  readonly scale = 11;
+  readonly scale: number;
+  private hand: Handling;
   readonly camera: { height: number; distance: number; side: number };
   /** Set by W and S, and stays where it is. */
   engine = 0.35;
@@ -307,53 +360,72 @@ export class ShipPilot extends Pilot {
   private climb = 0;
   private surge = 0;
 
-  constructor(view: View, bp: Blueprint, prepare: (unit: Unit) => void, rows: number) {
-    super(view, bp, 'dreadnought', prepare, rows);
-    this.camera = { height: this.box.max.y + 7, distance: clamp(this.size.z * 1.75, 44, 70), side: 0 };
+  constructor(view: View, bp: Blueprint, readonly craft: Flyer, prepare: (unit: Unit) => void, rows: number) {
+    super(view, bp, craft, prepare, rows);
+    const small = craft === 'swarm';
+    this.hand = HANDLING[craft];
+    this.scale = small ? 7 : 11;
+    this.camera = small ? { height: this.box.max.y + 5, distance: 27, side: 0 } : { height: this.box.max.y + 7, distance: clamp(this.size.z * 1.75, 44, 70), side: 0 };
   }
 
+  override get bulk() { return this.craft === 'swarm' ? 9 : super.bulk; }
+
   move(dt: number, c: Controls, world: World) {
-    const { pos, vel, actor, tuning } = this;
+    const { pos, vel, actor, tuning, hand } = this;
     this.engine = clamp(this.engine + c.z * dt * 0.7, -0.25, 1);
-    this.boosting = c.boost && this.spend(24, dt);
+    this.boosting = c.boost && this.spend(hand.burn, dt);
     if (c.dash && this.energy > 5) { this.events.push({ kind: 'dash', force: 2 }); this.dashes++; }
-    if (!this.boosting) this.energy = Math.min(100, this.energy + tuning.recharge * dt * 0.7);
+    if (!this.boosting) this.regain(tuning.recharge * 0.7, dt);
     this.surge = damp(this.surge, this.boosting ? 1 : 0, 3, dt);
-    this.turn = damp(this.turn, c.x, 2.2, dt);
+    this.turn = damp(this.turn, c.x, 1.7 + hand.turn * 0.8, dt);
     this.climb = damp(this.climb, (c.up ? 1 : 0) - (c.down ? 1 : 0), 2.4, dt);
-    actor.yaw -= this.turn * dt * (0.62 + 0.2 * this.surge);
+    this.heading = actor.yaw -= this.turn * dt * (hand.turn + 0.2 * this.surge);
 
     const haste = this.overdrive > 0 ? 1.3 : 1, speed = tuning.speed * haste * (this.engine + this.surge * 0.95), fx = Math.sin(actor.yaw), fz = Math.cos(actor.yaw);
     // Heavy: it keeps drifting the way it was going for a while.
-    vel.x = damp(vel.x, fx * speed, 1.5, dt);
-    vel.z = damp(vel.z, fz * speed, 1.5, dt);
-    vel.y = damp(vel.y, this.climb * 15, 3, dt);
+    vel.x = damp(vel.x, fx * speed, hand.grip, dt);
+    vel.z = damp(vel.z, fz * speed, hand.grip, dt);
+    vel.y = damp(vel.y, this.climb * hand.rise, 3, dt);
     pos.addScaledVector(vel, dt);
     const d = Math.hypot(pos.x, pos.z), most = world.layout.radius;
     if (d > most) { pos.x *= most / d; pos.z *= most / d; }
-    const floor = world.height(pos.x, pos.z) - this.box.min.y + 5;
+    // A core is too small to go through a house. It slides along the wall, and rises until it is over the roof.
+    if (this.craft === 'dreadnought') this.plough(dt, world, fx, fz);
+    else if (world.collide(pos, 2.6)) vel.y = damp(vel.y, 14, 6, dt);
+    const floor = world.height(pos.x, pos.z) - this.box.min.y + (this.craft === 'swarm' ? 2.5 : 5);
     if (pos.y < floor) { pos.y = damp(pos.y, floor, 6, dt); vel.y = Math.max(0, vel.y); }
     if (pos.y > 78) { pos.y = 78; vel.y = Math.min(0, vel.y); }
     this.sway(dt);
+  }
+
+  /** A house in the way costs it some speed. It costs the house more. */
+  private plough(dt: number, world: World, fx: number, fz: number) {
+    const { pos, vel, box, size } = this, at = new THREE.Vector3();
+    for (const k of [0.92, 0.4, -0.3]) {
+      const o = world.solidAt(at.set(pos.x + fx * box.max.z * k, pos.y + box.min.y * 0.6, pos.z + fz * box.max.z * k), size.x * 0.22);
+      if (!o) continue;
+      world.damage(o, 1500 * dt, at.addScaledVector(vel, -0.3));
+      const drag = Math.exp(-1.6 * dt); vel.x *= drag; vel.z *= drag;
+    }
   }
 
   protected trace(dt: number, s: PlayerState, before: number) {
     const turned = ((((this.actor.yaw - before) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
     this.engine = s.engine;
     this.surge = damp(this.surge, this.boosting ? 1 : 0, 3, dt);
-    this.turn = damp(this.turn, clamp(-turned / Math.max(dt, 1e-3) / 0.62, -1, 1), 4, dt);
-    this.climb = damp(this.climb, clamp(this.vel.y / 15, -1, 1), 4, dt);
+    this.turn = damp(this.turn, clamp(-turned / Math.max(dt, 1e-3) / this.hand.turn, -1, 1), 4, dt);
+    this.climb = damp(this.climb, clamp(this.vel.y / this.hand.rise, -1, 1), 4, dt);
     this.sway(dt);
   }
 
   private sway(dt: number) {
-    const { actor } = this, t = this.view.time;
+    const { actor, hand: { lean } } = this, t = this.view.time;
     this.throttle = damp(this.throttle, 0.25 + Math.max(0, this.engine) * 0.6 + this.surge * 0.5, 5, dt);
-    actor.pose.attitude = [-this.climb * 11 - this.surge * 3 + Math.sin(t * 0.31) * 0.6, 0, this.turn * 15 + Math.sin(t * 0.23) * 1.1];
+    actor.pose.attitude = [(-this.climb * 11 + (lean - 1) * Math.max(0, this.engine) * 9) - this.surge * 3 * (2 - lean * 1.6) + Math.sin(t * 0.31) * 0.6, 0, this.turn * 15 * lean + Math.sin(t * 0.23) * 1.1];
     actor.pose.height = 0;
   }
 }
 
 /** `rows` is how many colours of its own the machine may have. */
 export const board = (view: View, craft: Craft, bp: Blueprint, prepare: (unit: Unit) => void, rows = 8): MechPilot | ShipPilot =>
-  (craft === 'mecha' ? new MechPilot(view, bp, prepare, rows) : new ShipPilot(view, bp, prepare, rows));
+  (craft === 'mecha' ? new MechPilot(view, bp, prepare, rows) : new ShipPilot(view, bp, craft, prepare, rows));

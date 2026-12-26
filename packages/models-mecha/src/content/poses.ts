@@ -65,16 +65,30 @@ export const poses: Pose[] = [
   },
 ];
 
-/** What FIRE does with a blade in the right hand. Seven keys: ready, two of wind-up, the cut, two of follow-through, back. */
+/**
+ * What FIRE does with a blade in the right hand: four cuts that run into each other, each starting about where the last
+ * one ended. Seven keys: ready, two of wind-up, the cut, two of follow-through, back. The way to the cut is short, and most
+ * of the way around happens in a single step, which is what makes it snap.
+ */
 export const swings: Swing[] = [
-  { // Down from overhead.
-    time: 0.95, hit: 0.53,
-    limb: { shoulderPitch: [-70, -160, -168, -62, -28, -24, -30], shoulderRoll: [20, 16, 14, 6, 2, 8, 14], elbow: [-50, -70, -74, -10, -8, -20, -30], weaponPitch: [0, -46, -52, 34, 62, 52, 28], wristTwist: [0, 0, 0, 0, 0, 0, 0] },
-    body: { waistYaw: [0, -14, -18, 10, 22, 16, 0], waistPitch: [0, -8, -10, 14, 18, 10, 0] },
+  { // Down from the shoulder, to the other hip.
+    time: 0.46, hit: 0.42,
+    limb: { shoulderPitch: [-90, -164, -172, -58, -20, -16, -26], shoulderRoll: [22, 26, 24, 0, -18, -16, 4], elbow: [-50, -78, -84, -6, -4, -14, -28], weaponPitch: [0, -50, -58, 40, 72, 66, 34], wristTwist: [0, 10, 14, 20, 26, 20, 0] },
+    body: { waistYaw: [0, -22, -30, 16, 36, 32, 8], waistPitch: [0, -10, -14, 16, 22, 16, 4] },
   },
-  { // Across from outside.
-    time: 0.95, hit: 0.53,
-    limb: { shoulderPitch: [-50, -72, -76, -80, -78, -60, -30], shoulderRoll: [30, 84, 92, 24, -12, 0, 14], elbow: [-40, -46, -34, -6, -12, -28, -30], weaponPitch: [30, 62, 66, 84, 80, 60, 28], wristTwist: [0, 70, 80, 70, 60, 30, 0] },
-    body: { waistYaw: [0, -26, -32, 18, 36, 22, 0], waistPitch: [0, 0, 0, 4, 4, 2, 0] },
+  { // And straight back up and out, with the back of the hand.
+    time: 0.42, hit: 0.4,
+    limb: { shoulderPitch: [-20, -30, -34, -78, -118, -122, -80], shoulderRoll: [-18, -26, -28, 24, 74, 80, 44], elbow: [-10, -34, -40, -4, -10, -24, -34], weaponPitch: [66, 70, 72, 88, 70, 48, 24], wristTwist: [26, -40, -56, -66, -60, -36, 0] },
+    body: { waistYaw: [30, 38, 40, -4, -30, -32, -14], waistPitch: [14, 16, 16, 0, -10, -10, -4] },
+  },
+  { // Flat, across from outside.
+    time: 0.44, hit: 0.41,
+    limb: { shoulderPitch: [-80, -76, -78, -84, -80, -66, -34], shoulderRoll: [60, 92, 100, 22, -26, -24, 8], elbow: [-40, -52, -44, -2, -8, -26, -30], weaponPitch: [30, 58, 62, 88, 86, 66, 30], wristTwist: [20, 74, 86, 76, 66, 40, 0] },
+    body: { waistYaw: [-14, -36, -44, 20, 46, 36, 8], waistPitch: [0, 2, 2, 6, 8, 6, 0] },
+  },
+  { // The last one: a long breath, then all of it from over the head.
+    time: 0.72, hit: 0.5,
+    limb: { shoulderPitch: [-60, -150, -178, -176, -40, -14, -26], shoulderRoll: [16, 40, 18, 12, 0, 2, 12], elbow: [-40, -70, -92, -86, -2, -4, -28], weaponPitch: [20, -40, -66, -60, 66, 78, 30], wristTwist: [0, 0, 0, 0, 0, 0, 0] },
+    body: { waistYaw: [10, -20, -26, -22, 14, 18, 0], waistPitch: [0, -14, -22, -20, 30, 34, 6] },
   },
 ];

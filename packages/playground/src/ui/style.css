@@ -90,6 +90,7 @@ html, body, #app { margin: 0; height: 100%; background: #000; overflow: hidden; 
 .arm em { font-style: normal; color: var(--dim); }
 .arm .gauge { grid-column: 2 / -1; height: 6px; margin: -4px 0 2px; padding: 1px; }
 .arm.wait span { color: var(--dim); }
+.arm.low em { color: var(--warn); }
 .status { left: 22px; top: 18px; }
 .status b { font: 16px/1 Silkscreen, monospace; color: var(--accent); }
 .status p { margin: 6px 0 0; color: var(--ink); }
@@ -119,6 +120,11 @@ html, body, #app { margin: 0; height: 100%; background: #000; overflow: hidden; 
 .boss { left: 50%; top: 18px; transform: translateX(-50%); width: min(560px, 44vw); text-align: center; }
 .boss b { font: 16px/20px Silkscreen, monospace; color: var(--warn); }
 .boss .gauge { --c: var(--warn); }
+.boss.many { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 4px 10px; }
+.boss.many[hidden] { display: none; }
+.boss.many b { display: block; font-size: 8px; line-height: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boss.many .gauge { height: 8px; padding: 1px; }
+.boss.many .on b { color: #fff; }
 .banner { position: absolute; left: 0; right: 0; top: 24%; text-align: center; opacity: 0; }
 .banner b { display: block; font: 48px/1 Silkscreen, monospace; }
 .banner span { display: inline-block; margin-top: 10px; padding: 2px 12px; background: var(--ink); color: #000; text-shadow: none; }

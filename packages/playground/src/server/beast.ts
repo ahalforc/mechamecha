@@ -120,7 +120,7 @@ export class Beast {
   pose(): FoePose {
     const { pos, spot, joints } = this, attitude = this.body.pose.attitude!;
     return {
-      id: this.id, kind: this.kaiju ? KAIJU : wildlife.indexOf(this.kind as Species), state: this.state, move: this.move, t: this.t, pos: pos.toArray(), yaw: this.yaw, pitch: attitude[0], roll: attitude[2], hp: this.hp / this.max,
+      id: this.id, kind: this.kaiju ? KAIJU + this.kaiju.nth : wildlife.indexOf(this.kind as Species), state: this.state, move: this.move, t: this.t, pos: pos.toArray(), yaw: this.yaw, pitch: attitude[0], roll: attitude[2], hp: this.hp / this.max,
       spot: spot.toArray(), joints: this.rig.map((name) => joints[name] ?? NaN),
     };
   }

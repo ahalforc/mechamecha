@@ -17,13 +17,18 @@ const { sin, cos, random } = Math;
 
 /** Walks over the land. Small ones go around what is in the way, big ones through it. Returns the speed it really has. */
 export function walk(f: Beast, dt: number, g: Arena, dx: number, dz: number, speed: number, grip = 5) {
+  // Whoever is after somebody and has a house in front of them takes the street around it.
+  if (!f.kind.boss && f.skirting <= 0 && speed > 0) {
+    const { x, z } = toPrey(f), much = Math.hypot(dx, dz), way = dx * x + dz * z > much * 0.3 ? g.paths.toward(f.pos, f.prey, g.time) : null;
+    if (way) { dx = way[0] * much; dz = way[1] * much; }
+  }
   if (f.skirting > 0) { const a = f.skirt * 1.1, x = dx * cos(a) + dz * sin(a); dz = dz * cos(a) - dx * sin(a); dx = x; }
   f.vel.x = damp(f.vel.x, dx * speed, grip, dt);
   f.vel.z = damp(f.vel.z, dz * speed, grip, dt);
   f.pos.x += f.vel.x * dt;
   f.pos.z += f.vel.z * dt;
   if (f.kind.boss) {
-    for (const o of g.world.props) if (o.r && o.falling < 0 && Math.hypot(o.x - f.pos.x, o.z - f.pos.z) < o.r + f.kind.radius * 0.8) g.world.damage(o, 1e6, f.pos);
+    for (const o of g.world.props) if (o.r && o.falling < 0 && g.world.gap(o, f.pos.x, f.pos.z) < f.kind.radius * 0.55) g.world.damage(o, 1e6, f.pos);
     const m = Math.hypot(f.pos.x, f.pos.z), most = g.world.layout.radius;
     if (m > most) { f.pos.x *= most / m; f.pos.z *= most / m; }
   } else if (g.world.collide(f.pos, f.kind.radius) && f.skirting <= 0) { f.skirt = random() < 0.5 ? 1 : -1; f.skirting = 0.7; }

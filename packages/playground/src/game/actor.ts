@@ -20,6 +20,8 @@ export class Actor extends Body {
   private rows: number[] = [];
   private tint = 0;
   private frame!: FxFrame;
+  /** Has the last word on where bones are, before the lights are put on them. A swarm sends its drones out with it. */
+  after: ((dt: number) => void) | null = null;
 
   constructor(private view: View, registry: PartRegistry, swings: readonly Swing[] = []) {
     super(registry, swings);
@@ -54,6 +56,7 @@ export class Actor extends Body {
   update(dt: number, time: number, d: Drive) {
     if (this.tint > 0 && (this.tint -= dt) <= 0) this.unit.instances.forEach((i, n) => { i.row = this.rows[n]!; });
     this.stand(dt, time, d);
+    this.after?.(dt);
     this.frame = { time, dt, throttle: d.throttle, power: d.power, deploy: this.unit.deploy, firing: false, camera: this.view.camera, aim: null };
     this.fx.update(this.frame, this.unit);
   }

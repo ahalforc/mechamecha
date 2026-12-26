@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PartRegistry, type PartDef } from '#engine';
 import { species, wildlife } from '../src/content/wildlife.ts';
-import { crewFactor, isKaijuWave, toughness, waveOf, wavesToKaiju, type Crew } from '../src/content/waves.ts';
+import { LAST_WAVE, crewFactor, isKaijuWave, toughness, waveOf, wavesToKaiju, type Crew } from '../src/content/waves.ts';
 import { KAIJU_RIG, catalogue, kaijuKind, marksOf, muzzles, rollKaiju } from '../src/content/kaiju.ts';
 import { Dummy } from '../src/game/body.ts';
 import { MOVES } from '../src/net/protocol.ts';
@@ -83,9 +83,9 @@ describe('waves', () => {
   const crews: Crew[] = [{ mechs: 1, ships: 0 }, { mechs: 0, ships: 1 }, { mechs: 1, ships: 1 }, { mechs: 12, ships: 12 }];
 
   it('bring a kaiju every fifth time and never run out', () => {
-    for (const crew of crews) for (let n = 1; n <= 60; n++) {
+    for (const crew of crews) for (let n = 1; n <= LAST_WAVE; n++) {
       const w = waveOf(n, crew);
-      expect(w.kaiju).toBe(n % 5 === 0); expect(isKaijuWave(n)).toBe(n % 5 === 0); expect(isKaijuWave(n + wavesToKaiju(n))).toBe(true);
+      expect(w.kaiju).toBe(n % 5 ? 0 : Math.ceil(n / 10)); expect(isKaijuWave(n)).toBe(n % 5 === 0); expect(isKaijuWave(n + wavesToKaiju(n))).toBe(true);
       expect(w.list.length).toBeGreaterThan(0); expect(w.list.length).toBeLessThan(260);
       if (w.heavy) { expect(species[w.heavy].boss).toBe(true); expect(w.list[0]).toBe(w.heavy); }
       expect(w.list.filter((id) => species[id].boss)).toHaveLength(w.heavy ? 1 : 0);

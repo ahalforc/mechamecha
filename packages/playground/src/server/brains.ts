@@ -58,7 +58,7 @@ const skitter: Brain = (f, dt, g) => {
 };
 
 const spitter: Brain = (f, dt, g) => {
-  const p = f.prey, ship = p.craft === 'dreadnought', { d, x, z } = toPrey(f), high = altitude(g, p) > 5 || ship;
+  const p = f.prey, ship = p.craft !== 'mecha', { d, x, z } = toPrey(f), high = altitude(g, p) > 5 || ship;
   if (f.state === 'arrive') { f.set('aim', -28); f.set('pitch', -30 * (1 - emerge(f, g, 5.5, 1))); return; }
   if (f.state === 'chase') {
     const far = ship ? 70 : 42, go = d > far ? 1 : d < 24 ? -0.8 : 0, side = f.seed % 2 < 1 ? 0.5 : -0.5;
@@ -98,7 +98,7 @@ const spitter: Brain = (f, dt, g) => {
 };
 
 const wraith: Brain = (f, dt, g) => {
-  const p = f.prey, ship = p.craft === 'dreadnought', wide = ship ? 40 : 25, at = p.center(aim), d = f.pos.distanceTo(at), way = f.seed % 2 < 1 ? 1 : -1;
+  const p = f.prey, ship = p.craft !== 'mecha', wide = ship ? 40 : 25, at = p.center(aim), d = f.pos.distanceTo(at), way = f.seed % 2 < 1 ? 1 : -1;
   let speed = f.kind.speed * (ship ? 1.25 : 1), turn = 2.1;
   if (f.state === 'arrive' || f.state === 'chase' || f.state === 'rest') {
     const a = g.time * 0.5 * way + f.seed * 6;
@@ -202,7 +202,7 @@ const brute: Brain = (f, dt, g) => {
 };
 
 const colossus: Brain = (f, dt, g) => {
-  const p = f.prey, { d, x, z } = toPrey(f), ship = p.craft === 'dreadnought', rage = f.hp < f.max * 0.45 ? 1.45 : 1;
+  const p = f.prey, { d, x, z } = toPrey(f), ship = p.craft !== 'mecha', rage = f.hp < f.max * 0.45 ? 1.45 : 1;
   const stand = () => { for (const s of ['L', 'R']) { f.set(`hip${s}`, -24); f.set(`knee${s}`, 52); f.set(`ankle${s}`, -28); f.set(`arm${s}`, -20); f.set(`elbow${s}`, -48); f.set(`out${s}`, 16); } };
   const look = () => {
     const h = f.point('neck'), a = ((((Math.atan2(p.pos.x - h.x, p.pos.z - h.z) - f.yaw) % (PI * 2)) + PI * 3) % (PI * 2)) - PI, up = Math.atan2(p.center(aim).y - h.y, max(6, flat(p.pos, h))) * DEG;
@@ -277,7 +277,7 @@ const colossus: Brain = (f, dt, g) => {
 
 const LINKS = 17, STEP = 2.3;
 const wyrm: Brain = (f, dt, g) => {
-  const p = f.prey, ship = p.craft === 'dreadnought', at = p.center(aim), rage = f.hp < f.max * 0.45 ? 1.3 : 1, wide = ship ? 62 : 44, d = f.pos.distanceTo(at);
+  const p = f.prey, ship = p.craft !== 'mecha', at = p.center(aim), rage = f.hp < f.max * 0.45 ? 1.3 : 1, wide = ship ? 62 : 44, d = f.pos.distanceTo(at);
   let speed = f.kind.speed * rage * (ship ? 1.2 : 1), turn = 1.15;
   const a = g.time * 0.34 + f.seed;
   tmp.set(at.x + sin(a) * wide, at.y + 13 + sin(a * 1.7) * 9, at.z + cos(a) * wide);
