@@ -1,12 +1,20 @@
 # playground
 
-Takes the mechs from `models-mecha` and the ships from `models-dreadnought` out of the hangar and into a fight. Pick a
-build, pick a sector, and hold out against waves of monsters. Every fifth wave is a boss.
+One battle that never stops, and everybody is in it. Join with a name, pick a mech from `models-mecha` or a ship from
+`models-dreadnought`, and fight. Every fifth wave brings a kaiju that nobody has seen before, rolled from the parts of
+`models-kaiju`. When it falls, the front moves to another place and the waves go on.
 
 ```sh
 npm install
-npm run dev     # http://localhost:5183
+npm run dev                  # http://localhost:5183, page and battle in one
+npm run bots -- 6            # six players who are not there, to see what a crowd looks like
+WAVE=5 npm run dev           # start right at the first kaiju
+npm run build && npm start   # the real thing, http://localhost:6001. PORT changes that
 ```
+
+Up to 24 people fit in. The more there are, the more monsters come and the more a kaiju can take. Its points are shared
+out by damage done. Press `B` at any time to change machines: score and battle carry on. A broken line reconnects by
+itself and gets its score back. With nobody connected the battle sleeps.
 
 ## Bringing your own build
 
@@ -36,7 +44,9 @@ What a build can do comes from its parts and stats:
 | `Shift` | `Shift` | dash, hold to boost; afterburner |
 | `Space` `C` | `Space` `C` | jump, hold to fly, drop; climb, dive |
 | `Q` | `Q` | overdrive, once SYNC is full: double damage for nine seconds |
-| `Esc` | `Esc` | pause, mouse speed, sound |
+| `B` | `B` | change machine |
+| `Tab` | `Tab` | who is here, and their scores |
+| `Esc` | `Esc` | menu, mouse speed, sound. The battle does not wait |
 
 Glowing weak spots take double damage. Green cells repair.
 
@@ -44,24 +54,41 @@ Glowing weak spots take double damage. Green cells repair.
 
 ```
 src/
-  main.ts       the loop and the pause and defeat screens
-  roster.ts     both catalogues, reading builds, random builds
-  content/      monsters, waves, sectors: mostly numbers, the place to start tuning
-  monsters/     monster models, made with the same PartBuilder as the mechs
+  main.ts       the page: loop, join screen, menu
+  roster.ts     the catalogues, reading builds, random builds
+  content/      monsters, kaiju, waves, sectors: mostly numbers, the place to start tuning
+  monsters/     models of the small monsters, made with the same PartBuilder as the mechs
   scenery/      towers, rocks, pylons, the landing pad
+  net/
+    protocol.ts what page and server say to each other. Raise VERSION when it changes
+    link.ts     the page's end of the line: reconnects, and plays the battle back evenly
+  server/
+    main.ts     the production server: page, battle and /health on one port
+    host.ts     sockets and clock. `npm run dev` hangs the same thing onto Vite
+    battle.ts   the battle itself: players, waves, fronts, damage, scores
+    brains.ts   kaiju.ts  moves.ts  beast.ts    what monsters do
   game/
-    game.ts     modes, score, damage, waves, lock-on
-    pilot.ts    how mechs walk and fly and how ships steer
-    arsenal.ts  the weapons of a build
-    brains.ts   one function per monster: arrive, chase, wind up, act, rest
-    foes.ts  shots.ts  hit.ts  world.ts  effects.ts  sprites.ts  debris.ts  sound.ts
-    actor.ts  view.ts    puts engine units anywhere in a world, and draws it
+    game.ts     what one page shows and what its player does
+    ghost.ts    the machines of the others
+    pilot.ts  arsenal.ts    how machines move, and their weapons
+    foes.ts  cues.ts  auras.ts    monsters and their attacks, as told by the server
+    hit.ts  body.ts  hull.ts  world.ts    used on both sides
+    shots.ts  effects.ts  sprites.ts  debris.ts  sound.ts  actor.ts  view.ts
   ui/           hangar and head-up display
-  engine/       copy of the shared engine      } made by `npm run engine:sync` in the root,
-  models/       copies of both catalogues      } so edit the originals instead
+  engine/       copy of the shared engine       } made by `npm run engine:sync` in the root,
+  models/       copies of the three catalogues  } so edit the originals instead
+tools/bots.ts   players who are not there
 ```
 
-**To add a monster**, build its model in `src/monsters`, give it an entry in `content/wildlife.ts` and a brain in
-`game/brains.ts`, and put it into `content/waves.ts`. The tests check that the joints its brain moves exist.
+**Who decides what.** The server owns monsters, waves, buildings and scores, 40 steps a second, and sends 20 snapshots a
+second. Each page owns its own machine: where it is, and how much it has left. That way steering and dodging feel the same
+on any line. The page reports its hits, and the server caps them at what the machine could do. It keeps honest people in
+step; it does not stop somebody who edits their page.
 
-`window.game` is there for poking around in the console: `game.pilot.hp = 1`, `game.level = 4` to meet a boss next.
+**To add a monster**, build its model in `src/monsters`, give it an entry in `content/wildlife.ts` and a brain in
+`server/brains.ts`, and put it into `content/waves.ts`. The tests check that the joints its brain moves exist.
+
+**To add a kaiju part**, add it in `models-kaiju` and run `npm run engine:sync` in the root. The moves a kaiju knows follow
+from its parts, see `content/kaiju.ts`.
+
+`window.game` is there for poking around in the console, for example `game.pilot.hp = 1`.

@@ -1,0 +1,21 @@
+import * as THREE from 'three';
+import type { Vec } from '../net/protocol.ts';
+import type { Craft } from '../roster.ts';
+
+export interface Ball { p: THREE.Vector3; r: number; weak?: boolean }
+
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+
+/**
+ * The balls that stand in for a machine when something tries to hit it, measured from its ground point: a stack for a
+ * mech, a row from bow to stern for a ship. The server bites with the same ones that the page shoots at.
+ */
+export function hullOf(craft: Craft, low: Vec, high: Vec): { at: THREE.Vector3; r: number }[] {
+  const x = high[0] - low[0], y = high[1] - low[1], z = high[2] - low[2];
+  if (craft === 'mecha') return Array.from({ length: 4 }, (_, i) => ({ at: new THREE.Vector3(0, y * (0.14 + i * 0.23), 0), r: 1.55 }));
+  const n = clamp(Math.round(z / 4.2), 3, 24), r = clamp(x * 0.24, 2.4, 4);
+  return Array.from({ length: n }, (_, i) => ({ at: new THREE.Vector3(0, 0, low[2] + r * 0.6 + ((z - r * 1.2) * i) / (n - 1)), r }));
+}
+
+/** Height of its middle above its ground point, where monsters aim. */
+export const middleOf = (craft: Craft, low: Vec, high: Vec) => (craft === 'mecha' ? (high[1] - low[1]) * 0.55 : 0);

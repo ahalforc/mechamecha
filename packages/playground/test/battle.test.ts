@@ -1,0 +1,196 @@
+import { describe, expect, it } from 'vitest';
+import { FLAG, cleanName, decodePlayer, decodeSnapshot, encodePlayer, encodeSnapshot, type Hit, type Machine, type PlayerState, type Snapshot, type ToPlayer, type ToServer } from '../src/net/protocol.ts';
+import { Battle } from '../src/server/battle.ts';
+
+const MECH: Machine = { craft: 'mecha', bp: { v: 1, name: 'TEST', number: '01', emblem: 'delta', pose: '', root: { part: 'torso.x' }, livery: { colors: {}, pattern: 'none', patternAmount: 0, circuit: 0, wear: 0, grime: 0, shadow: '#000000' } }, hp: 1000, damage: 200, low: [-3, 0, -2], high: [3, 11, 2] };
+const SHIP: Machine = { ...MECH, craft: 'dreadnought', hp: 5000, damage: 250, low: [-6, -4, -16], high: [6, 6, 16] };
+const still = (over: Partial<PlayerState> = {}): PlayerState => ({ id: 0, flags: FLAG.on | FLAG.ground, pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, aim: [0, 5, 60], hp: 1, engine: 0, salvo: 0, special: 0, dash: 0, ...over });
+
+/** A player without a page: remembers what it was told and can be made to say things. */
+function join(battle: Battle, name?: string, key = `key-${name}`) {
+  const news: ToPlayer[] = [], snaps: Snapshot[] = [], closed: string[] = [];
+  const seat = battle.join({ send: (d) => { if (typeof d === 'string') news.push(...(JSON.parse(d) as ToPlayer[])); else snaps.push(decodeSnapshot(d)); }, close: (r) => closed.push(r) })!;
+  const say = (m: ToServer) => battle.hear(seat, JSON.stringify(m));
+  if (seat) { say({ k: 'hello', v: 1, key }); if (name) say({ k: 'name', name }); }
+  return {
+    seat, news, snaps, closed, say,
+    move: (s: Partial<PlayerState> = {}) => battle.hear(seat, encodePlayer(still(s))),
+    of: <K extends ToPlayer['k']>(k: K) => news.filter((n): n is Extract<ToPlayer, { k: K }> => n.k === k),
+  };
+}
+const run = (b: Battle, seconds: number, each?: () => void) => { for (let i = 0; i < seconds * 40; i++) { each?.(); b.step(1 / 40); } };
+/** Shoots everything until the field is empty. */
+const clear = (b: Battle, p: ReturnType<typeof join>) => run(b, 1, () => { p.move(); for (const f of b.beasts) { p.seat.allowance = 1e9; p.say({ k: 'hits', hits: [[f.id, 1e7, 0, 0, 0, 1] as Hit] }); } });
+
+describe('messages', () => {
+  it('come out as they went in', () => {
+    const p = still({ id: 7, pos: [12.5, 3.25, -80], vel: [-14.5, 0, 9.25], yaw: 2.5, hp: 0.4, engine: -0.25, salvo: 200, special: 3, dash: 255 });
+    const back = decodePlayer(encodePlayer(p));
+    expect(back).toMatchObject({ id: 7, pos: p.pos, vel: p.vel, aim: p.aim, salvo: 200, special: 3, dash: 255, engine: -0.25 });
+    expect(back.yaw).toBeCloseTo(2.5, 3); expect(back.hp).toBeCloseTo(0.4, 2);
+    const foe = { id: 60_000, kind: 255, state: 'wind', move: 'breath', t: 1.25, pos: [1, 2, 3], yaw: -3, pitch: -12, roll: 58, hp: 0.5, spot: [9, 8, 7], joints: Array.from({ length: 60 }, (_, i) => (i % 3 ? i * 2.5 - 60 : NaN)) } as const;
+    const many = Array.from({ length: 40 }, (_, i) => ({ ...foe, id: i, joints: [...foe.joints] })), s = decodeSnapshot(encodeSnapshot({ t: 1234.5, players: [p, p], foes: many }));
+    expect(s.t).toBe(1234.5); expect(s.players).toHaveLength(2); expect(s.foes).toHaveLength(40);
+    expect(s.foes[39]).toMatchObject({ id: 39, state: 'wind', move: 'breath', t: 1.25, pos: [1, 2, 3], spot: [9, 8, 7] });
+    s.foes[39]!.joints.forEach((j, i) => { if (i % 3) expect(j).toBeCloseTo(foe.joints[i]!, 2); else expect(j).toBeNaN(); });
+  });
+
+  it('that are cut short throw instead of making something up', () => { expect(() => decodePlayer(encodePlayer(still()).slice(0, 20))).toThrow(); });
+
+  it('names are safe to print', () => {
+    expect(cleanName('  Ace\n\t Pilot  ')).toBe('Ace Pilot');
+    expect(cleanName('x'.repeat(99))).toHaveLength(16);
+    expect(cleanName('\u202egnorw\u0000')).toBe('gnorw');
+    expect(cleanName('機動 太郎')).toBe('機動 太郎');
+    expect(cleanName(42)).toBe('');
+  });
+});
+
+describe('the battle', () => {
+  it('is already going on when somebody joins', () => {
+    const b = new Battle('t'), a = join(b, 'ANNA');
+    run(b, 8);
+    const late = join(b, 'BEN');
+    run(b, 0.2);
+    const w = late.of('welcome')[0]!;
+    expect(w).toMatchObject({ you: 2, front: { n: 1 }, wave: { level: 1 } });
+    expect(w.members.map((m) => m.name)).toEqual(['ANNA']);
+    expect(w.time).toBeGreaterThan(7);
+    expect(late.snaps.at(-1)!.foes.length).toBeGreaterThan(0);
+    expect(a.of('member').at(-1)!.member.name).toBe('BEN');
+  });
+
+  it('gives two people with the same name two names, and scores back to those who return', () => {
+    const b = new Battle('t'), one = join(b, 'ACE'), two = join(b, 'ACE', 'other');
+    expect([one.seat.name, two.seat.name]).toEqual(['ACE', 'ACE 2']);
+    one.seat.score = 500;
+    b.leave(one.seat);
+    const back = join(b);
+    back.say({ k: 'hello', v: 1, key: 'key-ACE' });
+    expect(back.seat.score).toBe(500);
+  });
+
+  it('gives the score back even if the old line dies after the new one is there', () => {
+    const b = new Battle('t'), old = join(b, 'ACE');
+    old.seat.score = 500;
+    const back = join(b, 'ACE');
+    expect(back.seat.name).toBe('ACE'); // and not ACE 2
+    b.leave(old.seat);
+    expect(back.seat.score).toBe(500);
+    b.leave(back.seat);
+    const again = join(b, 'ACE');
+    expect(again.seat.score).toBe(500); // once, not twice
+  });
+
+  it('small monsters bite whoever stands still', () => {
+    const b = new Battle('t'), p = join(b, 'ANNA');
+    p.say({ k: 'launch', machine: MECH });
+    const y = b.world.height(60, 0);
+    run(b, 40, () => p.move({ pos: [60, y, 0] }));
+    expect(p.of('wound').length).toBeGreaterThan(3);
+    expect(p.of('wound').every((w) => w.damage > 0)).toBe(true);
+  });
+
+  it('lets people swap from a mech to a ship and back without losing anything', () => {
+    const b = new Battle('t'), p = join(b, 'ANNA');
+    p.say({ k: 'launch', machine: MECH }); p.move(); run(b, 0.2);
+    expect(b.targets.map((t) => t.craft)).toEqual(['mecha']);
+    p.seat.score = 900;
+    p.say({ k: 'hangar' }); run(b, 0.2);
+    expect(b.targets).toEqual([]);
+    p.say({ k: 'launch', machine: SHIP }); p.move({ pos: [0, 30, 0] }); run(b, 0.2);
+    expect(b.targets.map((t) => t.craft)).toEqual(['dreadnought']);
+    expect(p.seat.score).toBe(900);
+    expect(p.of('member').map((m) => m.member.machine?.craft ?? null)).toEqual([null, 'mecha', null, 'dreadnought']);
+  });
+
+  it('brings a new kaiju every fifth wave, announced ahead of time, and then moves on', () => {
+    const b = new Battle('t'), p = join(b, 'ANNA');
+    p.say({ k: 'launch', machine: MECH });
+    const met: string[] = [], seeds = new Set<string>();
+    for (let i = 0; i < 3000 && met.length < 2; i++) {
+      p.move();
+      run(b, 0.25);
+      const k = b.beasts.find((f) => f.kaiju);
+      if (k && !met.includes(k.kind.name + k.id)) { expect(b.level % 5).toBe(0); expect(b.threat!.bp.name).toBe(k.kind.name); met.push(k.kind.name + k.id); seeds.add(b.threat!.seed); }
+      clear(b, p);
+    }
+    expect(met).toHaveLength(2);
+    expect(seeds.size).toBe(2);
+    expect(p.of('front').map((f) => f.front.n)).toContain(2);
+    expect(p.seat.kaiju).toBeGreaterThanOrEqual(1);
+    expect(p.of('burst').length).toBeGreaterThanOrEqual(1);
+  }, 60_000);
+
+  it('hands out points to everybody who helped', () => {
+    const b = new Battle('t'), one = join(b, 'ONE'), two = join(b, 'TWO');
+    for (const p of [one, two]) { p.say({ k: 'launch', machine: MECH }); p.move(); }
+    run(b, 6, () => { one.move(); two.move(); });
+    const f = b.beasts.find((x) => x.alive)!;
+    one.say({ k: 'hits', hits: [[f.id, Math.ceil(f.max * 0.6), 0, 0, 0, 1]] });
+    two.say({ k: 'hits', hits: [[f.id, Math.ceil(f.max * 0.6), 0, 0, 0, 1]] });
+    expect(one.seat.score).toBeGreaterThan(0); expect(two.seat.score).toBeGreaterThan(0);
+    expect([one.seat.kills, two.seat.kills]).toEqual([0, 1]);
+    run(b, 1);
+    expect(b.beasts).not.toContain(f); // it once came back to life, and could be killed for points again and again
+  });
+
+  it('keeps going when somebody talks nonsense', () => {
+    const b = new Battle('t'), p = join(b, 'ANNA');
+    p.say({ k: 'launch', machine: MECH }); p.move(); run(b, 6, () => p.move());
+    const foe = b.beasts[0]!, hp = foe.hp, throws = (f: () => void) => { try { f(); } catch { /* the host counts these */ } };
+    for (const m of ['', '{', 'null', '[]', '7', '{"k":"hits"}', '{"k":"hits","hits":[null,[1],["x",1,1,1,1,1]]}', '{"k":"launch","machine":{"low":[1],"high":"x"}}', '{"k":"launch","machine":{"low":[0,0,0],"high":[1,1,1],"bp":{}}}', '{"k":"props","props":[[99999,5,1,1],[-1,5,1,1]]}', '{"k":"nope"}']) throws(() => b.hear(p.seat, m));
+    throws(() => b.hear(p.seat, new Uint8Array(3)));
+    p.move({ pos: [NaN, 0, 0] }); p.move({ pos: [1e9, 0, 0] });
+    p.say({ k: 'hits', hits: [[foe.id, -500, 0, 0, 0, 1], [foe.id, NaN, 0, 0, 0, 1]] });
+    expect(foe.hp).toBe(hp);
+    expect(p.seat.pos.length()).toBeLessThan(400);
+    p.seat.allowance = 100;
+    p.say({ k: 'hits', hits: [[foe.id, 1e12, 0, 0, 0, 1]] });
+    expect(foe.max - foe.hp).toBeLessThanOrEqual(100);
+    run(b, 1);
+    expect(p.snaps.at(-1)!.players).toHaveLength(1);
+  });
+
+  it('leaves alone who is down, silent or in the hangar', () => {
+    const b = new Battle('t'), p = join(b, 'ANNA');
+    p.say({ k: 'launch', machine: MECH }); p.move(); run(b, 0.1);
+    expect(b.targets).toHaveLength(1);
+    run(b, 5);
+    expect(b.targets).toHaveLength(0); // their tab went to sleep
+    p.move(); run(b, 0.1);
+    expect(b.targets).toHaveLength(1);
+    p.say({ k: 'down' }); p.move(); run(b, 0.1);
+    expect(b.targets).toHaveLength(0);
+    expect(p.of('down')).toHaveLength(1);
+  });
+
+  it('turns people away when it is full', () => {
+    const b = new Battle('t');
+    for (let i = 0; i < 24; i++) expect(b.join({ send() {}, close() {} })).not.toBeNull();
+    const p = join(b);
+    expect(p.seat).toBeNull(); expect(p.closed).toEqual(['full']); expect(p.of('full')).toHaveLength(1);
+  });
+
+  it('monsters fight, and every number they send makes sense', () => {
+    const b = new Battle('fight'), p = join(b, 'ANNA'), q = join(b, 'BEN');
+    p.say({ k: 'launch', machine: MECH }); q.say({ k: 'launch', machine: SHIP });
+    const kinds = new Set<string>(), moves = new Set<string>();
+    for (const level of [4, 8, 13, 5, 10, 15, 20]) {
+      b.skipTo(level);
+      run(b, 45, () => {
+        const a = b.time * 0.2;
+        p.move({ pos: [Math.sin(a) * 60, b.world.height(Math.sin(a) * 60, Math.cos(a) * 60), Math.cos(a) * 60], vel: [12 * Math.cos(a), 0, -12 * Math.sin(a)] });
+        q.move({ pos: [-Math.sin(a) * 80, 30, Math.cos(a) * 80], yaw: a });
+        for (const f of b.beasts) { kinds.add(f.kind.id); if (f.state === 'act') moves.add(`${f.kind.id}:${f.move}`); }
+      });
+      const { players, foes } = p.snaps.at(-1)!;
+      expect(players).toHaveLength(2); expect(foes.length).toBeGreaterThan(0);
+    }
+    for (const s of p.snaps) for (const f of s.foes) { expect([...f.pos, f.yaw, f.hp].every(Number.isFinite), `${f.kind} ${f.state} ${f.move}`).toBe(true); expect(Math.hypot(f.pos[0], f.pos[2])).toBeLessThan(400); }
+    expect([...kinds].sort()).toEqual(['brute', 'colossus', 'kaiju', 'skitter', 'spitter', 'wraith', 'wyrm']);
+    expect(p.of('wound').length + q.of('wound').length + p.of('cues').flatMap((c) => c.cues).filter((c) => c[0] === 'smite' || c[0] === 'shot').length).toBeGreaterThan(30);
+    expect(moves.size).toBeGreaterThan(8);
+    expect(JSON.stringify(p.of('cues'))).not.toContain('null'); // that is how a NaN looks in JSON
+  }, 120_000);
+});

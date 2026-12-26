@@ -8,7 +8,8 @@ import { SLOTS, type Slot } from '../model/slots.ts';
  * a limited pixel-art palette instead of a posterised 3D render.
  */
 export const RAMP_STEPS = 8;
-export const MAX_ROWS = 48;
+/** The G-buffer keeps `slot + 16 * row` in a half float, which counts in whole numbers up to 2048. More rows than this would blur together. */
+export const MAX_ROWS = 128;
 
 type Lab = [number, number, number];
 
@@ -106,6 +107,11 @@ export class PaletteTexture {
     if (this.rows >= MAX_ROWS) return 0;
     this.write(this.rows, { ...livery.colors, ...(paint as Record<string, string>) }, livery.shadow);
     return this.rows++;
+  }
+
+  /** Writes one row by its number, for a scene that hands out the rows itself. */
+  setRow(row: number, livery: Livery, paint: Partial<Record<string, string>> = {}) {
+    this.write(row, { ...livery.colors, ...(paint as Record<string, string>) }, livery.shadow);
   }
 
   private write(row: number, colors: Record<string, string>, shadow: string) {

@@ -1,55 +1,52 @@
 import type { Blueprint } from '#engine';
 import { h } from '../engine/ui/dom.ts';
-import { sectors, type Sector } from '../content/sectors.ts';
 import type { Game } from '../game/game.ts';
 import { catalogues, randomBuild, readBuild, type Craft } from '../roster.ts';
-import { best, keep, recall } from './store.ts';
+import { keep, recall } from './store.ts';
 
 interface Guest { craft: Craft; bp: Blueprint }
 
 export const KEYS: Record<Craft, readonly (readonly [string, string])[]> = {
-  mecha: [['W A S D', 'move'], ['MOUSE', 'aim'], ['LEFT CLICK', 'main guns'], ['RIGHT CLICK', 'missiles'], ['E', 'blade or ram'], ['SHIFT', 'dash, hold to boost'], ['SPACE', 'jump, hold to fly'], ['C', 'drop'], ['Q', 'overdrive'], ['ESC', 'pause']],
-  dreadnought: [['W S', 'throttle'], ['A D', 'turn'], ['MOUSE', 'aim'], ['LEFT CLICK', 'batteries'], ['RIGHT CLICK', 'missiles'], ['E', 'prow or broadside'], ['SHIFT', 'afterburner'], ['SPACE C', 'climb, dive'], ['Q', 'overdrive'], ['ESC', 'pause']],
+  mecha: [['W A S D', 'move'], ['MOUSE', 'aim'], ['LEFT CLICK', 'main guns'], ['RIGHT CLICK', 'missiles'], ['E', 'blade or ram'], ['SHIFT', 'dash, hold to boost'], ['SPACE', 'jump, hold to fly'], ['C', 'drop'], ['Q', 'overdrive'], ['B', 'change machine'], ['TAB', 'scores'], ['ESC', 'menu']],
+  dreadnought: [['W S', 'throttle'], ['A D', 'turn'], ['MOUSE', 'aim'], ['LEFT CLICK', 'batteries'], ['RIGHT CLICK', 'missiles'], ['E', 'prow or broadside'], ['SHIFT', 'afterburner'], ['SPACE C', 'climb, dive'], ['Q', 'overdrive'], ['B', 'change machine'], ['TAB', 'scores'], ['ESC', 'menu']],
 };
 
-/** Picks a build and a place. The build stands on its pad behind this the whole time. */
+/** Picks a machine. It stands on its pad behind this the whole time, and behind that the battle goes on. */
 export class Hangar {
   readonly el = h('div', { class: 'hangar' });
   private craft: Craft = 'mecha';
   private bp: Blueprint;
-  private sector: Sector = sectors[0]!;
   private guests: Guest[] = recall<Guest[]>('guests', []);
+  /** What is going on out there. Changes while the rest of this stays. */
+  private field = h('div', { class: 'field' });
   private note = '';
   private bad = false;
 
   constructor(private game: Game, private launch: () => void) {
-    const last = recall<{ craft: Craft; bp: Blueprint; sector: string } | null>('last', null);
+    const last = recall<{ craft: Craft; bp: Blueprint } | null>('last', null);
     this.craft = last && last.craft in catalogues ? last.craft : 'mecha';
     this.bp = last?.bp ?? catalogues[this.craft].presets[0]!;
-    this.sector = sectors.find((s) => s.id === last?.sector) ?? sectors[0]!;
   }
 
   /** Shows what was picked last, or the first factory build if that cannot be built any more. */
   open() {
-    try { this.game.prepare(this.craft, this.bp, this.sector); } catch (e) {
+    try { this.game.prepare(this.craft, this.bp); } catch (e) {
       console.warn(e);
       this.bp = catalogues[this.craft].presets[0]!;
-      this.game.prepare(this.craft, this.bp, this.sector);
+      this.game.prepare(this.craft, this.bp);
     }
     this.draw();
   }
 
-  pick(craft: Craft, bp: Blueprint, sector = this.sector) {
-    const before = { craft: this.craft, bp: this.bp, sector: this.sector };
+  pick(craft: Craft, bp: Blueprint) {
     try {
-      this.game.prepare(craft, bp, sector);
-      Object.assign(this, { craft, bp, sector });
-      keep('last', { craft, bp, sector: sector.id });
+      this.game.prepare(craft, bp);
+      Object.assign(this, { craft, bp });
+      keep('last', { craft, bp });
     } catch (e) {
       // A link can hold anything. Whatever cannot be built leaves things as they were.
       console.warn(e);
       this.say('This build does not work here.', true);
-      this.game.prepare(before.craft, before.bp, before.sector);
     }
     this.draw();
   }
@@ -84,7 +81,7 @@ export class Hangar {
       ...(guns.flak.length ? [['FLAK', `${count(guns.flak.length, 'barrel')}, automatic`] as [string, string]] : []),
     ];
     this.el.replaceChildren(
-      h('div', { class: 'brand' }, 'PLAYGROUND', h('span', {}, '試験場')),
+      h('div', { class: 'brand' }, 'PLAYGROUND', h('span', {}, '試験場')), this.field,
       h('section', { class: 'side l panel', 'aria-label': 'Builds' },
         h('div', { class: 'tabs' }, (['mecha', 'dreadnought'] as const).map((k) => h('button', { class: k === craft ? 'on' : '', onclick: () => { this.say(''); if (k !== craft) this.pick(k, catalogues[k].presets[0]!); } }, k === 'mecha' ? 'MECHA' : 'DREADNOUGHT'))),
         h('div', { class: 'builds' },
@@ -102,19 +99,23 @@ export class Hangar {
       h('section', { class: 'side r panel', 'aria-label': 'Sortie' },
         h('div', { class: 'title' }, h('i', {}, bp.number || '--'), h('span', {}, bp.name || 'UNNAMED')),
         h('div', { class: 'body' },
-          stat('INTEGRITY', tuning.hp, ship ? 7700 : 1980), stat('DAMAGE', tuning.damage, ship ? 960 : 296), stat('SPEED', tuning.speed, ship ? 30 : 15), stat('RECHARGE', tuning.recharge, 52),
+          stat('INTEGRITY', tuning.hp, ship ? 7700 : 1980), stat('DAMAGE', tuning.damage, ship ? 320 : 296), stat('SPEED', tuning.speed, ship ? 30 : 15), stat('RECHARGE', tuning.recharge, 52),
           h('div', { class: 'stat' }, h('span', {}, ship ? 'LENGTH' : 'HEIGHT'), h('span'), h('b', {}, (ship ? size.z : size.y).toFixed(1))),
           h('h3', {}, 'WEAPONS'), h('dl', { class: 'keys' }, arms.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
-          h('h3', {}, 'SECTOR'),
-          h('div', { class: 'sectors' }, sectors.map((s) => h('button', { class: `sector ${s === this.sector ? 'on' : ''}`, onclick: () => this.pick(craft, bp, s) }, h('u', { style: `background:linear-gradient(${s.zenith}, ${s.glow} 70%, ${s.ground.colors.primary} 70%)` }), h('span', {}, s.name), h('em', {}, s.jp)))),
           h('h3', {}, 'CONTROLS'), h('dl', { class: 'keys' }, KEYS[craft].map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
         ),
         h('button', { class: 'launch', onclick: this.launch }, 'LAUNCH'),
-        h('div', { class: 'best' }, h('span', {}, 'BEST'), h('b', {}, best(craft).score.toLocaleString('en')), h('span', {}, 'WAVE'), h('b', {}, String(best(craft).wave))),
       ),
     );
     this.el.querySelector('.builds')!.scrollTop = scroll;
   }
 
-  refresh() { this.draw(); }
+  refresh() { this.draw(); this.watch(); }
+
+  /** Who is fighting, and against what. */
+  watch() {
+    const { wave, foes, members, me, view } = this.game, out = [...members.values()].filter((m) => m.machine && m.id !== me), boss = foes.boss;
+    const text = [view.sector.name, wave.level ? `WAVE ${wave.level}` : 'STAND BY', boss ? `${boss.kind.name} IS HERE` : wave.next ? `KAIJU IN ${wave.next} WAVE${wave.next > 1 ? 'S' : ''}` : 'KAIJU', out.length ? `${out.length} FIGHTING: ${out.slice(0, 5).map((m) => m.name).join(', ')}${out.length > 5 ? ' ...' : ''}` : 'NOBODY OUT THERE'].join('  /  ');
+    if (this.field.textContent !== text) this.field.textContent = text;
+  }
 }

@@ -8,21 +8,39 @@ npm install
 npm run mecha         # http://localhost:5181
 npm run dreadnought   # http://localhost:5182
 npm run playground    # http://localhost:5183
+npm run kaiju         # http://localhost:5184
 ```
+
+Or everything at once, built for production, in Docker:
+
+```sh
+docker compose up --build -d
+```
+
+| | |
+| --- | --- |
+| http://localhost:6001 | playground: the shared battle |
+| http://localhost:6002 | mecha editor |
+| http://localhost:6003 | dreadnought editor |
+| http://localhost:6004 | kaiju editor |
+
+Others on the same network join at port 6001 of your address. Port 6000 itself stays empty, because browsers refuse to
+open it (it belongs to X11).
 
 | package | what it is |
 | --- | --- |
 | [models-mecha](packages/models-mecha) | Build, paint, pose and fire a humanoid mech |
 | [models-dreadnought](packages/models-dreadnought) | Build, paint and fire a capital ship |
-| [playground](packages/playground) | Pilot the mechs and ships from the other two and fight monsters |
+| [models-kaiju](packages/models-kaiju) | Breed, paint, pose and unleash a kaiju |
+| [playground](packages/playground) | Multiplayer: pilot the mechs and ships in one shared battle against monsters and kaiju |
 
-`npm test` type-checks every package, builds every part of both catalogues at every slider extreme, and checks the
+`npm test` type-checks every package, builds every part of all three catalogues at every slider extreme, and checks the
 playground's rules. `npm run build` type-checks and bundles all of them.
 
 ## The engine is copied, on purpose
 
 All packages use the same renderer and part system. To keep them standalone, each carries its own copy in `src/engine`.
-The copy in `models-mecha` is the reference. The playground also carries the parts and content of both model packages in
+The copy in `models-mecha` is the reference. The playground also carries the parts and content of all model packages in
 `src/models`, and there the model packages are the reference:
 
 ```sh
@@ -47,4 +65,5 @@ Make `packages/<name>` with its own `package.json` and a `dev` script. To start 
 - `src/parts` and `src/content`
 - `ROOT` and the joint lists in `test/contracts.test.ts`
 
-Run `npm install` once so that npm learns about it, and `npm run engine:sync` so that the engine copy is tracked.
+Run `npm install` once so that npm learns about it, and `npm run engine:sync` so that the engine copy is tracked. For
+Docker, add its `package.json` to the list in `Dockerfile` and a service to `docker-compose.yml`.

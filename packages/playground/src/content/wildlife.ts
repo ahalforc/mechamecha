@@ -1,4 +1,4 @@
-import type { Livery, PartDef } from '#engine';
+import { PartRegistry, resolve, type Livery, type PartDef } from '#engine';
 import { brute } from '../monsters/brute.ts';
 import { colossus } from '../monsters/colossus.ts';
 import { skitter } from '../monsters/skitter.ts';
@@ -9,12 +9,11 @@ import { wyrm } from '../monsters/wyrm.ts';
 /** A ball that can be hit. It rides on the joint `on`, `at` is measured from there. A `weak` one takes double. */
 export interface HitBall { on: string; at: readonly [number, number, number]; r: number; weak?: boolean }
 
-export interface Species {
-  id: 'skitter' | 'spitter' | 'wraith' | 'brute' | 'colossus' | 'wyrm';
+/** What the rules need to know about anything that fights the players. */
+export interface Kind {
+  id: string;
   name: string;
   jp: string;
-  part: PartDef;
-  livery: Livery;
   hp: number;
   speed: number;
   /** Room it takes up on the ground. */
@@ -28,6 +27,13 @@ export interface Species {
   boss?: boolean;
   /** How hard it is to push around. */
   mass: number;
+}
+
+/** A monster with a model of its own. The kaiju are not in here, see `kaiju.ts`. */
+export interface Species extends Kind {
+  id: 'skitter' | 'spitter' | 'wraith' | 'brute' | 'colossus' | 'wyrm';
+  part: PartDef;
+  livery: Livery;
   hits: readonly HitBall[];
 }
 
@@ -67,3 +73,8 @@ export const wildlife: readonly Species[] = [
 ];
 
 export const species = Object.fromEntries(wildlife.map((s) => [s.id, s])) as Record<Species['id'], Species>;
+
+const registry = new PartRegistry();
+for (const s of wildlife) registry.add(s.part);
+/** Everything it takes to build one. */
+export const modelOf = (s: Species) => ({ registry, root: resolve(registry, { part: s.part.id }) });

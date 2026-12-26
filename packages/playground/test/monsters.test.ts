@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { PartRegistry, type PartDef } from '#engine';
 import { species, wildlife } from '../src/content/wildlife.ts';
-import { toughness, waveOf } from '../src/content/waves.ts';
-import { brains } from '../src/game/brains.ts';
-import { Foe } from '../src/game/foes.ts';
+import { crewFactor, isKaijuWave, toughness, waveOf, wavesToKaiju, type Crew } from '../src/content/waves.ts';
+import { KAIJU_RIG, catalogue, kaijuKind, marksOf, muzzles, rollKaiju } from '../src/content/kaiju.ts';
+import { Dummy } from '../src/game/body.ts';
+import { MOVES } from '../src/net/protocol.ts';
+import { brains } from '../src/server/brains.ts';
 import * as props from '../src/scenery/props.ts';
 
 const registry = new PartRegistry();
 registry.strict = true;
 for (const p of [...wildlife.map((s) => s.part), ...(Object.values(props) as PartDef[])]) registry.add(p);
 
-const [source] = Object.values(import.meta.glob<string>('../src/game/brains.ts', { eager: true, query: '?raw', import: 'default' }));
+const [source] = Object.values(import.meta.glob<string>('../src/server/brains.ts', { eager: true, query: '?raw', import: 'default' }));
+
+const [kaijuSource] = Object.values(import.meta.glob<string>('../src/server/kaiju.ts', { eager: true, query: '?raw', import: 'default' }));
 
 /** Joints that the brain of a species moves, read from its code. `${s}` stands for a side, `${i}` for a number. */
 function moved(id: string) {
@@ -39,27 +43,61 @@ it('every prop builds', () => {
   for (const p of Object.values(props) as PartDef[]) expect(registry.template(p.id).triangles, p.id).toBeGreaterThan(0);
 });
 
-it('a monster that is gone stays gone', () => {
-  // It once went back to chasing, and could be killed for points again and again.
-  const f = Object.assign(Object.create(Foe.prototype) as Foe, { state: 'gone', t: 0, calm: 0 });
-  f.update(1 / 60);
-  expect(f.state).toBe('gone');
+describe('kaiju', () => {
+  catalogue.strict = true;
+  const kinds = Array.from({ length: 40 }, (_, i) => { const r = rollKaiju(`t${i}`); return { ...r, kind: kaijuKind(r.bp, r.title) }; });
+
+  it('come out the same for the same seed, and different for others', () => {
+    expect(rollKaiju('t3')).toEqual(rollKaiju('t3'));
+    expect(new Set(kinds.map((k) => JSON.stringify(k.bp.root))).size).toBe(40);
+    expect(new Set(kinds.map((k) => k.bp.name)).size).toBeGreaterThan(30);
+  });
+
+  it('can always reach somebody close and somebody far away', () => {
+    for (const { kind, seed } of kinds) {
+      expect(kind.moves.length, seed).toBeGreaterThanOrEqual(4);
+      expect(kind.moves.some((m) => m === 'breath' || m === 'barrage' || m === 'gale'), seed).toBe(true);
+      for (const m of kind.moves) expect(MOVES).toContain(m);
+    }
+    expect(new Set(kinds.flatMap((k) => k.kind.moves)).size).toBe(10); // every part's attack turns up somewhere
+  });
+
+  it('have weak spots, muzzles for what they shoot, and numbers that make sense', () => {
+    for (const { kind, seed } of kinds) {
+      const { unit } = new Dummy(catalogue, kind.root), marks = marksOf(unit);
+      expect(marks.some((m) => m.weak), seed).toBe(true);
+      expect(marks.length, seed).toBeGreaterThan(8);
+      for (const m of ['breath', 'barrage'] as const) if (kind.moves.includes(m)) expect(muzzles(unit, m).length, `${seed} ${m}`).toBeGreaterThan(0);
+      for (const v of [kind.hp, kind.speed, kind.radius, kind.scale, kind.fury]) expect(v > 0 && Number.isFinite(v), seed).toBe(true);
+    }
+  });
+
+  it('have every joint that their brain moves sent to the players', () => {
+    const names = [...kaijuSource!.matchAll(/(?:f\.set|both)\(['`]([^'`]+)['`]/g)].map((m) => m[1]!).filter((n) => !n.includes('${name}')).flatMap((n) => (n.includes('${s}') ? ['L', 'R'].map((s) => n.replace('${s}', s)) : n.includes('${i}') ? [n.replace('${i}', '0')] : [n]));
+    expect(names.length).toBeGreaterThan(20);
+    expect(names.filter((n) => !KAIJU_RIG.includes(n) && !KAIJU_RIG.includes(`L.${n}`))).toEqual([]);
+  });
 });
 
 describe('waves', () => {
-  it('get bigger and tougher, with a boss every fifth', () => {
-    for (const craft of ['mecha', 'dreadnought'] as const) for (let n = 1; n <= 40; n++) {
-      const w = waveOf(n, craft);
-      expect(w.list.length).toBeGreaterThan(0);
-      expect(!!w.boss).toBe(n % 5 === 0);
-      if (w.boss) { expect(species[w.boss].boss).toBe(true); expect(w.list[0]).toBe(w.boss); expect(w.list.filter((id) => species[id].boss)).toHaveLength(1); }
-      if (n > 5 && !w.boss && n % 5 !== 1) expect(w.list.length).toBeGreaterThanOrEqual(waveOf(n - 1, craft).list.length);
-      expect(waveOf(n, craft)).toEqual(w);
+  const crews: Crew[] = [{ mechs: 1, ships: 0 }, { mechs: 0, ships: 1 }, { mechs: 1, ships: 1 }, { mechs: 12, ships: 12 }];
+
+  it('bring a kaiju every fifth time and never run out', () => {
+    for (const crew of crews) for (let n = 1; n <= 60; n++) {
+      const w = waveOf(n, crew);
+      expect(w.kaiju).toBe(n % 5 === 0); expect(isKaijuWave(n)).toBe(n % 5 === 0); expect(isKaijuWave(n + wavesToKaiju(n))).toBe(true);
+      expect(w.list.length).toBeGreaterThan(0); expect(w.list.length).toBeLessThan(260);
+      if (w.heavy) { expect(species[w.heavy].boss).toBe(true); expect(w.list[0]).toBe(w.heavy); }
+      expect(w.list.filter((id) => species[id].boss)).toHaveLength(w.heavy ? 1 : 0);
+      expect(waveOf(n, crew)).toEqual(w);
       expect(toughness(n + 1)).toBeGreaterThan(toughness(n));
     }
   });
 
-  it('never send a ship something that cannot reach it', () => {
-    for (let n = 1; n <= 40; n++) expect(waveOf(n, 'dreadnought').list.filter((id) => id === 'skitter' || id === 'brute')).toEqual([]);
+  it('grow with the number of players', () => {
+    for (let n = 1; n <= 20; n++) expect(waveOf(n, { mechs: 4, ships: 0 }).list.length).toBeGreaterThanOrEqual(waveOf(n, { mechs: 1, ships: 0 }).list.length);
+    expect(crewFactor(1)).toBe(1); expect(crewFactor(4)).toBeGreaterThan(2);
   });
+
+  it('always have a brute for a mech from the fourth on', () => { for (const n of [4, 6, 7, 9]) expect(waveOf(n, { mechs: 1, ships: 1 }).list).toContain('brute'); });
 });

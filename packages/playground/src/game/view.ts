@@ -1,18 +1,31 @@
 import * as THREE from 'three';
-import { DEFAULT_LOOK, paintAt, parentPath, type Blueprint, type Livery, type Look, type ResolvedNode } from '#engine';
+import { DEFAULT_LOOK, paintAt, parentPath, type Blueprint, type Livery, type Look, type ResolvedNode, type Slot } from '#engine';
 import { LAYER } from '../engine/assembly/unit.ts';
-import { PaletteTexture } from '../engine/render/palette.ts';
-import { PixelPipeline, RenderShared, type FrameInput } from '../engine/render/pipeline.ts';
+import { MAX_ROWS, PaletteTexture } from '../engine/render/palette.ts';
+import { PATTERNS, PixelPipeline, RenderShared, type FrameInput } from '../engine/render/pipeline.ts';
 import { COMMON, FULLSCREEN_VERT } from '../engine/render/shaders.ts';
 import { DecalAtlas, makePanelTexture } from '../engine/render/textures.ts';
 import { hazeGlsl, sectors, type Sector } from '../content/sectors.ts';
 import { wildlife } from '../content/wildlife.ts';
+import { ROW } from './rows.ts';
 import { Sprites } from './sprites.ts';
+
+export { ROW };
 
 export interface Light { pos: THREE.Vector3; radius: number; color: THREE.Vector3 }
 
-/** Rows of the palette texture that are the same in every fight. The player's own paint follows them. */
-export const ROW = { player: 0, flash: 1, hurt: 2, ground: 3, wild: 4 } as const;
+/**
+ * The paint of one machine: its rows in the palette, its camouflage and its stencils. The engine expects a single unit on
+ * screen, so these are handed to the shader part by part.
+ */
+export interface Coat {
+  readonly livery: Livery;
+  readonly decals: DecalAtlas;
+  readonly rows: number[];
+  rowOf(n: ResolvedNode): number;
+  color(slot: Slot): THREE.Vector3;
+}
+export interface Coated { coat?: Coat }
 
 const RAD = Math.PI / 180;
 
@@ -35,7 +48,9 @@ export class View {
   /** Size of the canvas in CSS pixels. */
   readonly css = new THREE.Vector2(1, 1);
   private out = new THREE.Vector2(1, 1);
-  private bp!: Blueprint;
+  private spare = Array.from({ length: MAX_ROWS - ROW.free }, (_, i) => ROW.free + i);
+  /** Rows of machines that are gone. Their debris still wears them for a while. */
+  private retired: { rows: number[]; at: number }[] = [];
   private fog: THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial>;
   private temporary: (Light & { age: number; life: number })[] = [];
   private seen = new THREE.Vector3();
@@ -45,7 +60,8 @@ export class View {
     if (!this.renderer.getContext().getExtension('EXT_color_buffer_float')) throw new Error('This GPU is missing EXT_color_buffer_float, which the pixel renderer needs.');
     this.shared = new RenderShared(this.renderer, makePanelTexture());
     this.pipeline = new PixelPipeline(this.shared);
-    this.dressWildlife();
+    this.dress();
+    [FLASH, HURT, this.sector.ground, ...wildlife.map((w) => w.livery)].forEach((l, i) => this.palette.setRow(i, l));
     this.sprites = new Sprites(this.shared);
     this.fog = this.makeFog();
     this.scene.matrixWorldAutoUpdate = false;
@@ -54,16 +70,18 @@ export class View {
     this.resize();
   }
 
-  /** Camouflage and circuit traces are set once per frame for the player. Land and monsters go without. */
-  private dressWildlife() {
+  /** Every part brings its own camouflage, circuit traces and stencils. Land and small monsters go without. */
+  private dress() {
     const { hull } = this.shared, before = hull.onBeforeRender as (...a: unknown[]) => void, u = hull.uniforms;
     hull.onBeforeRender = ((...a: unknown[]) => {
       before(...a);
-      const { inst } = (a[4] as THREE.Object3D).userData as { inst?: { wild?: boolean } }, { livery } = this.bp;
-      u.uPatternAmt!.value = inst?.wild ? 0 : livery.patternAmount;
-      u.uCircuit!.value = inst?.wild ? 0.8 : livery.circuit;
-      u.uWear!.value = inst?.wild ? 0.35 : livery.wear;
-      u.uGrime!.value = inst?.wild ? 0.4 : livery.grime;
+      const coat = ((a[4] as THREE.Object3D).userData.inst as Coated | undefined)?.coat, l = coat?.livery;
+      u.uPatternAmt!.value = l?.patternAmount ?? 0;
+      u.uPattern!.value = l ? Math.max(0, PATTERNS.indexOf(l.pattern as (typeof PATTERNS)[number])) : 0;
+      u.uCircuit!.value = l?.circuit ?? 0.8;
+      u.uWear!.value = l?.wear ?? 0.35;
+      u.uGrime!.value = l?.grime ?? 0.4;
+      u.uDecal!.value = (coat?.decals ?? this.decals).texture;
     }) as typeof hull.onBeforeRender;
   }
 
@@ -93,26 +111,45 @@ export class View {
     return mesh;
   }
 
-  /** Fills the palette for a build and returns the row of each of its parts. */
-  paint(bp: Blueprint, root: ResolvedNode) {
-    this.bp = bp;
-    const { palette } = this;
-    palette.begin(bp.livery);
-    for (const l of [FLASH, HURT, this.sector.ground, ...wildlife.map((w) => w.livery)]) palette.addRow(l, {});
-    this.decals.draw(bp.number, bp.name, bp.emblem);
-    // Paint flows down: a part wears its parent's colours, with its own on top.
-    const rows = new Map<string, number>();
-    return (n: ResolvedNode) => {
-      const own = n.node.paint && Object.keys(n.node.paint).length;
-      const row = own ? palette.addRow(bp.livery, paintAt(root, n.path)) : n.path === '' ? 0 : rows.get(parentPath(n.path)) ?? 0;
-      rows.set(n.path, row);
-      return row;
+  /** Mixes the paint for a build. At most `most` rows, so that one very colourful machine leaves some for the others. */
+  coat(bp: Blueprint, root: ResolvedNode, most = 24): Coat {
+    const { palette } = this, used: number[] = [], byPath = new Map<string, number>(), decals = new DecalAtlas();
+    const row = (paint: Partial<Record<string, string>>, or: number) => {
+      const n = used.length < most ? this.takeRow() : undefined;
+      if (n === undefined) return or;
+      palette.setRow(n, bp.livery, paint);
+      used.push(n);
+      return n;
     };
+    const base = row({}, ROW.ground);
+    decals.draw(bp.number, bp.name, bp.emblem);
+    return {
+      livery: bp.livery, decals, rows: used, color: (slot) => palette.color(slot, base),
+      // Paint flows down: a part wears its parent's colours, with its own on top.
+      rowOf: (n) => {
+        const inherited = n.path === '' ? base : byPath.get(parentPath(n.path)) ?? base, own = n.node.paint && Object.keys(n.node.paint).length;
+        const r = own ? row(paintAt(root, n.path), inherited) : inherited;
+        byPath.set(n.path, r);
+        return r;
+      },
+    };
+  }
+
+  private takeRow() {
+    while (this.retired.length && (this.retired[0]!.at < this.time || !this.spare.length)) this.spare.push(...this.retired.shift()!.rows);
+    return this.spare.shift();
+  }
+
+  /** Gives the rows of a coat back once nothing wears them any more. */
+  strip(coat: Coat) {
+    this.retired.push({ rows: coat.rows.splice(0), at: this.time + 6 });
+    coat.decals.texture.dispose();
   }
 
   setSector(s: Sector) {
     this.sector = s;
     Object.assign(this.look, { background: s.id, lightYaw: s.sun[0], lightPitch: s.light });
+    this.palette.setRow(ROW.ground, s.ground);
   }
 
   setFog(near: number, far: number) { this.fog.material.uniforms.uNear!.value = near; this.fog.material.uniforms.uFar!.value = far; }
@@ -152,7 +189,7 @@ export class View {
     const lights = [...f.lights, ...this.temporary.map((l) => ({ pos: l.pos, radius: l.radius, color: l.color.clone().multiplyScalar((1 - l.age / l.life) ** 1.5) }))].sort((a, b) => worth(b) - worth(a)).slice(0, 12);
     const input: FrameInput = {
       look, time: this.time, palette: this.palette, decals: this.decals, selected: f.selected, hovered: 0, lights, bounds: this.shade(f.focus, f.shade), scale: f.scale,
-      floorY: -1e3, floorOn: 0.3, deck: { ring: 1, cell: 1 }, livery: this.bp.livery, power: f.power, panelScale: 1, viewYaw: 0,
+      floorY: -1e3, floorOn: 0.3, deck: { ring: 1, cell: 1 }, livery: this.sector.ground, power: f.power, panelScale: 1, viewYaw: 0,
     };
     this.pipeline.render(this.scene, camera, input, this.out);
   }

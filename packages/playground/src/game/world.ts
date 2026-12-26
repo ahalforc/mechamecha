@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { PartRegistry, SLOTS, seeded, type ParamValue, type PartDef } from '#engine';
-import type { Craft } from '../roster.ts';
 import * as props from '../scenery/props.ts';
 import { noise2D } from './noise.ts';
-import { ROW, type View } from './view.ts';
+import { ROW } from './rows.ts';
+import type { View } from './view.ts';
 
 export interface Prop {
-  mesh: THREE.Mesh;
+  /** Place in the list. The same on the server and on every page, since the same seed builds the same land. */
+  n: number;
+  /** Null on the server. */
+  mesh: THREE.Mesh | null;
   x: number;
   z: number;
   /** Solid cylinder. Radius 0 can be walked through. */
@@ -19,19 +22,15 @@ export interface Prop {
   base: THREE.Matrix4;
 }
 
-/** How a place is laid out for each craft. A ship sees the same land from further away, so everything on it is smaller and there is more of it. */
-export interface Layout { radius: number; cell: number; relief: number; feature: number; scale: number; towns: number; fog: readonly [number, number]; pad: number }
-export const LAYOUT: Record<Craft, Layout> = {
-  mecha: { radius: 135, cell: 3.4, relief: 3.4, feature: 34, scale: 1, towns: 7, fog: [55, 235], pad: 1 },
-  dreadnought: { radius: 250, cell: 6, relief: 9, feature: 62, scale: 0.42, towns: 15, fog: [120, 420], pad: 1.7 },
-};
+/** How a place is laid out. Mechs and ships share it: wide enough for a ship to turn, with streets a mech can hide in. */
+export const FIELD = { radius: 210, cell: 4.6, relief: 5, feature: 46, towns: 14, fog: [85, 350] as const, pad: 1.7 };
 
 const { tower, rock, pylon, ribs, crystal, pad } = props;
 
 export class World {
   readonly object = new THREE.Group();
-  readonly registry = new PartRegistry();
-  layout: Layout = LAYOUT.mecha;
+  readonly layout = FIELD;
+  registry = new PartRegistry();
   props: Prop[] = [];
   private ground: THREE.Mesh | null = null;
   private noise = noise2D('land');
@@ -39,11 +38,13 @@ export class World {
   private squares = new Map<number, Prop[]>();
   /** Called when something comes down. */
   onCollapse: (p: Prop) => void = () => {};
+  /** If set, damage goes here instead of being taken: a page asks the server, which knows what the others have broken. */
+  report: ((p: Prop, amount: number, from: THREE.Vector3) => void) | null = null;
 
-  constructor(private view: View) {
-    for (const p of Object.values(props) as PartDef[]) this.registry.add(p);
+  /** The server builds the same world without a view, and gets everything but the picture. */
+  constructor(private view: View | null) {
     this.object.matrixAutoUpdate = false;
-    view.scene.add(this.object);
+    view?.scene.add(this.object);
   }
 
   /** Height of the land. */
@@ -54,14 +55,15 @@ export class World {
     return roll * relief * Math.min(1, Math.max(0, (r - 16 * this.layout.pad) / 30)) + wall;
   }
 
-  build(craft: Craft, seed: string) {
+  build(seed: string) {
     this.clear();
-    this.layout = LAYOUT[craft];
     this.noise = noise2D(seed);
-    const { radius, scale, towns } = this.layout, rng = seeded(`${seed}props`), span = (a: number, b: number) => a + (b - a) * rng();
-    this.view.setFog(...this.layout.fog);
-    this.ground = this.makeGround();
-    this.object.add(this.ground);
+    const { radius, towns } = this.layout, rng = seeded(`${seed}props`), span = (a: number, b: number) => a + (b - a) * rng();
+    if (this.view) {
+      this.view.setFog(...this.layout.fog);
+      this.ground = this.makeGround(this.view);
+      this.object.add(this.ground);
+    }
     this.put(pad, {}, 0, 0, 0, this.layout.pad, 0);
 
     const free = (x: number, z: number, gap: number) => Math.hypot(x, z) > 24 * this.layout.pad + gap && this.props.every((p) => Math.hypot(p.x - x, p.z - z) > (p.r + gap));
@@ -73,16 +75,15 @@ export class World {
 
     for (let t = 0; t < towns; t++) {
       const a = (t / towns) * Math.PI * 2 + span(-0.3, 0.3), d = radius * span(0.4, 0.84), cx = Math.sin(a) * d, cz = Math.cos(a) * d, dense = Math.round(span(5, 9)), turn = span(0, 90);
-      scatter(dense, 4 * scale, () => [cx + span(-22, 22) * Math.sqrt(scale), cz + span(-22, 22) * Math.sqrt(scale)], (x, z) => {
+      scatter(dense, 4, () => [cx + span(-22, 22), cz + span(-22, 22)], (x, z) => {
         const h = span(9, 34) * (rng() < 0.2 ? 1.15 : 0.8), w = span(4, 7.5);
-        this.put(tower, { height: h, width: w, ruin: rng(), crown: ['torn', 'torn', 'plant', 'step'][Math.floor(rng() * 4)]! }, x, z, turn + (rng() < 0.2 ? span(-20, 20) : 0), scale, w * 0.68, 260 + h * 14);
+        this.put(tower, { height: h, width: w, ruin: rng(), crown: ['torn', 'torn', 'plant', 'step'][Math.floor(rng() * 4)]! }, x, z, turn + (rng() < 0.2 ? span(-20, 20) : 0), 1, w * 0.68, 260 + h * 14);
       });
     }
-    const wild = craft === 'mecha' ? 1 : 2.2;
-    scatter(26 * wild, 3 * scale, anywhere, (x, z) => { const h = span(3, 17), w = h * span(0.4, 0.75); this.put(rock, { height: h, width: Math.max(2, w), lean: rng() }, x, z, span(0, 360), scale, Math.max(2, w) * 0.55, 900); });
-    scatter(7 * wild, 4 * scale, anywhere, (x, z) => this.put(pylon, { height: span(14, 28) }, x, z, span(0, 360), scale, 1.9, 180));
-    scatter(5 * wild, 5 * scale, anywhere, (x, z) => this.put(ribs, { size: span(5, 11), pairs: Math.round(span(4, 7)) }, x, z, span(0, 360), scale, 0));
-    scatter(12 * wild, 3 * scale, anywhere, (x, z) => { const s = span(2, 6); this.put(crystal, { size: s, count: Math.round(span(4, 8)) }, x, z, span(0, 360), scale, s * 0.3, 90); });
+    scatter(62, 3, anywhere, (x, z) => { const h = span(3, 17), w = h * span(0.4, 0.75); this.put(rock, { height: h, width: Math.max(2, w), lean: rng() }, x, z, span(0, 360), 1, Math.max(2, w) * 0.55, 900); });
+    scatter(16, 4, anywhere, (x, z) => this.put(pylon, { height: span(14, 28) }, x, z, span(0, 360), 1, 1.9, 180));
+    scatter(11, 5, anywhere, (x, z) => this.put(ribs, { size: span(5, 11), pairs: Math.round(span(4, 7)) }, x, z, span(0, 360), 1, 0));
+    scatter(28, 3, anywhere, (x, z) => { const s = span(2, 6); this.put(crystal, { size: s, count: Math.round(span(4, 8)) }, x, z, span(0, 360), 1, s * 0.3, 90); });
 
     for (const p of this.props) if (p.r) for (let i = Math.floor((p.x - p.r) / 16); i <= Math.floor((p.x + p.r) / 16); i++) for (let j = Math.floor((p.z - p.r) / 16); j <= Math.floor((p.z + p.r) / 16); j++) {
       const key = i * 4096 + j, list = this.squares.get(key);
@@ -91,17 +92,23 @@ export class World {
   }
 
   private put(part: PartDef, params: Record<string, ParamValue>, x: number, z: number, turn: number, scale: number, r: number, hp = Infinity) {
-    const t = this.registry.template(part.id, params), g = t.bones[0]!.geometry!, mesh = new THREE.Mesh(g, this.view.shared.hull);
-    mesh.userData.inst = { index: 251, row: ROW.ground, wild: true };
     const base = new THREE.Matrix4().compose(new THREE.Vector3(x, this.height(x, z) - 0.15, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (turn * Math.PI) / 180), new THREE.Vector3(scale, scale, scale));
-    Object.assign(mesh, { matrixAutoUpdate: false, matrixWorldAutoUpdate: false });
-    mesh.matrixWorld.copy(base);
-    this.object.add(mesh);
-    this.props.push({ mesh, x, z, r: r * scale, top: base.elements[13]! + g.boundingBox!.max.y * scale, hp, falling: -1, tilt: new THREE.Vector3(), base });
+    // The server only has to know how tall a thing is. Shaping every tower would hold up the battle for most of a second.
+    let mesh: THREE.Mesh | null = null, tall = Number(params.height ?? params.size ?? 1) * 1.1;
+    if (this.view) {
+      const g = this.registry.template(part.id, params).bones[0]!.geometry!;
+      tall = g.boundingBox!.max.y;
+      mesh = new THREE.Mesh(g, this.view.shared.hull);
+      mesh.userData.inst = { index: 251, row: ROW.ground };
+      Object.assign(mesh, { matrixAutoUpdate: false, matrixWorldAutoUpdate: false });
+      mesh.matrixWorld.copy(base);
+      this.object.add(mesh);
+    }
+    this.props.push({ n: this.props.length, mesh, x, z, r: r * scale, top: base.elements[13]! + tall * scale, hp, falling: -1, tilt: new THREE.Vector3(), base });
   }
 
   /** Land as flat triangles, coloured by slope and by patches of sand. */
-  private makeGround() {
+  private makeGround(view: View) {
     const { radius, cell } = this.layout, half = Math.ceil((radius * 1.62) / cell), n = this.noise, pos: number[] = [], nor: number[] = [], uv: number[] = [], dat: number[] = [];
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), e = new THREE.Vector3(), f = new THREE.Vector3();
     const jitter = (i: number, j: number, k: number) => (n(i * 7.31 + k * 50, j * 5.77 + k * 20) - 0.5) * cell * 0.6;
@@ -120,9 +127,9 @@ export class World {
     }
     const g = new THREE.BufferGeometry();
     for (const [name, data, size] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['aDat', dat, 4]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(data, size));
-    const mesh = new THREE.Mesh(g, this.view.shared.hull);
+    const mesh = new THREE.Mesh(g, view.shared.hull);
     Object.assign(mesh, { matrixAutoUpdate: false, matrixWorldAutoUpdate: false, frustumCulled: false });
-    mesh.userData.inst = { index: 250, row: ROW.ground, wild: true };
+    mesh.userData.inst = { index: 250, row: ROW.ground };
     return mesh;
   }
 
@@ -148,11 +155,21 @@ export class World {
   }
 
   damage(o: Prop, amount: number, from: THREE.Vector3) {
-    if (o.falling >= 0 || (o.hp -= amount) > 0) return;
+    if (o.falling >= 0) return;
+    if (this.report) { this.report(o, amount, from); return; }
+    if ((o.hp -= amount) <= 0) this.topple(o, o.x - from.x, o.z - from.z);
+  }
+
+  /** Brings a prop down, away from what hit it. */
+  topple(o: Prop, x: number, z: number) {
+    if (o.falling >= 0) return;
     o.falling = 0;
-    o.tilt.set(o.x - from.x, 0, o.z - from.z).normalize();
+    o.tilt.set(x, 0, z).normalize();
     this.onCollapse(o);
   }
+
+  /** For somebody who comes later: what already lies there, without the noise. */
+  flatten(list: readonly number[]) { for (const n of list) { const o = this.props[n]; if (o) { o.falling = 9; if (o.mesh) o.mesh.visible = false; } } }
 
   /** Everything within a blast takes damage. */
   blast(at: THREE.Vector3, r: number, amount: number) {
@@ -160,7 +177,7 @@ export class World {
   }
 
   update(dt: number) {
-    for (const o of this.props) if (o.falling >= 0 && o.mesh.visible) {
+    for (const o of this.props) if (o.mesh?.visible && o.falling >= 0) {
       o.falling += dt;
       const k = Math.min(1, o.falling / 2.4), axis = new THREE.Vector3(o.tilt.z, 0, -o.tilt.x), h = o.top - o.base.elements[13]!;
       const sink = new THREE.Matrix4().makeTranslation(0, -h * 1.1 * k * k, 0), turn = new THREE.Matrix4().makeRotationAxis(axis, k * k * 0.42);
@@ -179,13 +196,16 @@ export class World {
       const gap = p.y - this.height(p.x, p.z);
       if (gap < 0 || this.solidAt(p)) return t - step * 0.5;
       step = Math.max(1.2, Math.min(9, gap * 0.35));
-      if (p.y > 90 && dir.y > 0) return far;
+      if (p.y > 110 && dir.y > 0) return far;
     }
     return far;
   }
 
   private clear() {
-    for (const p of this.props) this.object.remove(p.mesh);
+    // No two places have the same towers, so nothing of the old one is worth keeping.
+    for (const { mesh } of this.props) if (mesh) { this.object.remove(mesh); mesh.geometry.dispose(); }
+    this.registry = new PartRegistry();
+    for (const p of Object.values(props) as PartDef[]) this.registry.add(p);
     if (this.ground) { this.object.remove(this.ground); this.ground.geometry.dispose(); }
     this.props = [];
     this.squares.clear();

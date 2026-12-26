@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import type { Ball } from './hull.ts';
 
-export interface Ball { p: THREE.Vector3; r: number; weak?: boolean }
+export type { Ball };
 
 /** Where a moving point first touches a ball, as 0..1 of its way from `a` to `b`. Null if it passes by. */
 export function sweep(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, r: number): number | null {

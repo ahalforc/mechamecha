@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Actor } from './actor.ts';
 import type { Effects } from './effects.ts';
-import type { View } from './view.ts';
+import type { Coated, View } from './view.ts';
 import type { World } from './world.ts';
 
 interface Piece { mesh: THREE.Mesh; base: THREE.Matrix4; p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; axis: THREE.Vector3; spin: number; r: number; age: number; life: number; trail: THREE.Vector3 | null }
@@ -16,13 +16,13 @@ export class Debris {
 
   /** `glow` leaves burning trails behind some of the pieces. */
   shatter(actor: Actor, vel: THREE.Vector3, force: number, glow: THREE.Vector3) {
-    const all = actor.unit.instances.flatMap((i) => i.bones.flatMap((b) => (b.mesh ? [{ mesh: b.mesh, row: i.row }] : [])));
+    const all = actor.unit.instances.flatMap((i) => i.bones.flatMap((b) => (b.mesh ? [{ mesh: b.mesh, row: i.row, coat: (i as Coated).coat }] : [])));
     const mid = new THREE.Vector3(), centers = all.map(({ mesh }) => mesh.geometry.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(mesh.matrixWorld));
     for (const c of centers) mid.addScaledVector(c, 1 / centers.length);
-    all.forEach(({ mesh, row }, i) => {
+    all.forEach(({ mesh, row, coat }, i) => {
       if (this.live.length >= MOST) this.drop(this.live.shift()!);
       const p = centers[i]!, copy = new THREE.Mesh(mesh.geometry, this.view.shared.hull);
-      copy.userData.inst = { index: 200 + (i % 48), row, wild: true };
+      copy.userData.inst = { index: 200 + (i % 48), row, coat };
       Object.assign(copy, { matrixAutoUpdate: false, matrixWorldAutoUpdate: false, frustumCulled: false });
       const v = p.clone().sub(mid).normalize().add(new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5)).multiplyScalar(force * (0.5 + Math.random())).addScaledVector(vel, 0.6);
       const piece: Piece = {

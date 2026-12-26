@@ -1,0 +1,26 @@
+# docker compose up --build
+#
+# Ports start at 6001: browsers refuse to open 6000, which belongs to X11.
+name: mechamecha
+
+services:
+  playground:
+    build: { context: ., target: game }
+    ports: ["6001:6001"]
+    init: true
+    restart: unless-stopped
+
+  mecha:
+    build: { context: ., target: viewer, args: { PACKAGE: models-mecha } }
+    ports: ["6002:80"]
+    restart: unless-stopped
+
+  dreadnought:
+    build: { context: ., target: viewer, args: { PACKAGE: models-dreadnought } }
+    ports: ["6003:80"]
+    restart: unless-stopped
+
+  kaiju:
+    build: { context: ., target: viewer, args: { PACKAGE: models-kaiju } }
+    ports: ["6004:80"]
+    restart: unless-stopped

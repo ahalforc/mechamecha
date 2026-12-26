@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import type { PartRegistry, Pose, ResolvedNode, Swing } from '#engine';
-import { Unit, type Instance, type Joint } from '../engine/assembly/unit.ts';
+import type { PartRegistry, ResolvedNode, Swing } from '#engine';
+import type { Instance, Unit } from '../engine/assembly/unit.ts';
 import { FxSystem, type FxFrame } from '../engine/render/fx.ts';
-import { ROW, type Light, type View } from './view.ts';
-
-const inverse = new THREE.Matrix4(), aimed = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+import { Body } from './body.ts';
+import { ROW, type Coat, type Coated, type Light, type View } from './view.ts';
 
 export interface Drive {
   deploy: number;
@@ -15,51 +14,35 @@ export interface Drive {
   idle: boolean;
 }
 
-/**
- * A unit that can be anywhere. The engine poses a unit around the origin, because an editor never needs it elsewhere. So
- * each step solves the joints there and then carries the finished matrices over to where the unit stands.
- */
-export class Actor {
-  readonly unit: Unit;
+/** A body with its paint and its lights: what the players see. */
+export class Actor extends Body {
   readonly fx: FxSystem;
-  readonly pos = new THREE.Vector3();
-  yaw = 0;
-  /** World matrix of the ground point under the unit. */
-  readonly matrix = new THREE.Matrix4();
-  /** Changed from outside every frame. The engine eases the joints toward it. */
-  readonly pose: Pose = { id: 'live', name: '', joints: {}, grounded: false, attitude: [0, 0, 0] };
-  groundKinds: readonly string[] = [];
   private rows: number[] = [];
   private tint = 0;
   private frame!: FxFrame;
 
   constructor(private view: View, registry: PartRegistry, swings: readonly Swing[] = []) {
-    this.unit = new Unit(registry);
-    this.unit.swings = swings;
+    super(registry, swings);
     this.fx = new FxSystem(view.shared, view.palette);
     view.scene.add(this.unit.object);
   }
 
-  /** `prepare` can add to the finished unit before its effects are made. */
-  build(root: ResolvedNode, rowOf: (n: ResolvedNode) => number, o: { wild?: boolean; index?: number; prepare?: (unit: Unit) => void } = {}) {
-    this.unit.instances = []; // or it would keep the joint angles of the previous build
-    this.unit.rebuild(root, this.view.shared.hull, rowOf);
+  /**
+   * Without a `coat` it gets the plain look of the land and the small monsters. `prepare` can add to the finished unit
+   * before its effects are made.
+   */
+  build(root: ResolvedNode, rowOf: (n: ResolvedNode) => number, o: { coat?: Coat; index?: number; prepare?: (unit: Unit) => void } = {}) {
+    this.assemble(root, this.view.shared.hull, rowOf);
     for (const i of this.unit.instances) {
       if (o.index) i.index = o.index;
-      if (o.wild) (i as Instance & { wild?: boolean }).wild = true;
+      if (o.coat) (i as Instance & Coated).coat = o.coat;
       for (const b of i.bones) if (b.mesh) b.mesh.frustumCulled = true; // a world has things behind the camera
     }
     o.prepare?.(this.unit);
     this.fx.attach(this.unit);
     this.rows = this.unit.instances.map((i) => i.row);
     this.tint = 0;
-    this.unit.snap();
     this.unit.object.visible = true;
-  }
-
-  joint(channel: string): Joint | undefined {
-    for (const i of this.unit.instances) for (const j of i.joints) if (j.def.channel === channel) return j;
-    return undefined;
   }
 
   /** Blinks the whole unit in one colour for a moment. */
@@ -70,10 +53,7 @@ export class Actor {
 
   update(dt: number, time: number, d: Drive) {
     if (this.tint > 0 && (this.tint -= dt) <= 0) this.unit.instances.forEach((i, n) => { i.row = this.rows[n]!; });
-    this.matrix.compose(this.pos, q.setFromAxisAngle(up, this.yaw), one);
-    const aim = d.aim && aimed.copy(d.aim).applyMatrix4(inverse.copy(this.matrix).invert());
-    this.unit.update(dt, { pose: this.pose, time, deploy: d.deploy, firing: false, aim, groundKinds: this.groundKinds, idle: d.idle, floorY: 0 });
-    this.unit.object.traverse((o) => { o.matrixWorld.premultiply(this.matrix); });
+    this.stand(dt, time, d);
     this.frame = { time, dt, throttle: d.throttle, power: d.power, deploy: this.unit.deploy, firing: false, camera: this.view.camera, aim: null };
     this.fx.update(this.frame, this.unit);
   }
@@ -87,5 +67,7 @@ export class Actor {
 
   dispose() {
     this.view.scene.remove(this.unit.object);
+    this.unit.instances = [];
+    this.fx.attach(this.unit); // lets go of the effects
   }
 }

@@ -8,8 +8,14 @@ export type ShotLook = 'bolt' | 'shell' | 'missile' | 'homing' | 'pulse' | 'slas
 
 export interface Shot {
   look: ShotLook;
-  /** Fired by monsters at the player. */
+  /** Number that the server gave it. 0 for what players fire. */
+  id: number;
+  /** Fired by a monster. */
   foe: boolean;
+  /** Fired from this page. Only these do damage here: what other players hit is for their own pages to say. */
+  mine: boolean;
+  /** The player it goes after. */
+  prey: number;
   p: THREE.Vector3;
   v: THREE.Vector3;
   age: number;
@@ -37,7 +43,7 @@ export interface Shot {
   seed: number;
 }
 
-const DEFAULTS = { foe: false, life: 2, splash: 0, r: 0.2, gravity: 0, turn: 0, target: null, top: 0, pierce: false };
+const DEFAULTS = { id: 0, foe: false, mine: true, prey: 0, life: 2, splash: 0, r: 0.2, gravity: 0, turn: 0, target: null, top: 0, pierce: false };
 const LOST = new THREE.Vector3(), q = new THREE.Vector3(), w = new THREE.Vector3();
 
 /** Everything in the air. */
@@ -46,12 +52,13 @@ export class Shots {
   constructor(private g: Game) {}
 
   fire(o: Pick<Shot, 'look' | 'p' | 'v' | 'damage' | 'size' | 'color'> & Partial<Shot>) {
-    if (this.live.length > 420) return;
+    // When it gets crowded, the shots of others are the first that nobody will miss.
+    if (this.live.length > (o.foe || (o.mine ?? true) ? 700 : 380)) return;
     this.live.push({ ...DEFAULTS, age: 0, touched: new Set(), side: new THREE.Vector3(1, 0, 0), tail: [], seed: Math.random(), ...o, p: o.p.clone(), v: o.v.clone() });
   }
 
   /** Hits at once, everything the ray meets first. Returns where it ends. */
-  beam(from: THREE.Vector3, dir: THREE.Vector3, far: number, damage: number, size: number, color: THREE.Vector3) {
+  beam(from: THREE.Vector3, dir: THREE.Vector3, far: number, damage: number, size: number, color: THREE.Vector3, mine = true) {
     const { g } = this, reach = g.world.cast(from, dir, far), end = from.clone().addScaledVector(dir, reach);
     let hit: { foe: Foe; t: number; weak: boolean } | null = null;
     for (const foe of g.foes.live) {
@@ -62,11 +69,11 @@ export class Shots {
     if (hit) end.copy(from).lerp(end, hit.t);
     const back = dir.clone().negate();
     g.view.sprites.emit('beam', from, { size: Math.max(0.14, size * 0.55), color, life: 0.16 + size * 0.04, axis: end.clone().sub(from) });
-    if (hit) { g.effects.impact(end, back, 0.7 + size * 0.6, color); g.strike(hit.foe, damage, end, dir, hit.weak); }
+    if (hit) { g.effects.impact(end, back, 0.7 + size * 0.6, color); if (mine) g.strike(hit.foe, damage, end, dir, hit.weak); }
     else if (reach < far) {
       g.effects.impact(end, back, 0.6 + size * 0.5, color);
       const prop = g.world.solidAt(q.copy(end).addScaledVector(dir, 1.6), 0.6);
-      if (prop) g.world.damage(prop, damage, from); else g.effects.scorch(q.copy(end).setY(g.world.height(end.x, end.z)), 0.6 + size, color);
+      if (prop) { if (mine) g.world.damage(prop, damage, from); } else g.effects.scorch(q.copy(end).setY(g.world.height(end.x, end.z)), 0.6 + size, color);
     }
     return end;
   }
@@ -78,7 +85,7 @@ export class Shots {
       if (s.turn) this.home(s, dt);
       s.v.y -= s.gravity * dt;
       const to = w.copy(s.p).addScaledVector(s.v, dt).clone();
-      const done = s.foe ? this.atPlayer(s, to) : this.atFoes(s, to);
+      const done = s.foe ? this.atPlayers(s, to) : this.atFoes(s, to);
       if (done) return false;
       if (!s.pierce || s.look !== 'slash') {
         const wall = this.wall(s, to);
@@ -93,11 +100,14 @@ export class Shots {
 
   private home(s: Shot, dt: number) {
     const speed = s.v.length(), next = s.top ? speed + (s.top - speed) * Math.min(1, dt * 3) : speed, dir = s.v.normalize();
-    const goal = s.foe ? this.g.pilot.center(LOST) : s.target?.solid ? s.target.center : null;
+    const prey = s.foe ? this.g.machine(s.prey) : null, goal = s.foe ? (prey?.alive ? prey.center(LOST) : null) : s.target?.solid ? s.target.center : null;
     // It climbs out of its tube before it starts to turn.
     if (goal && s.age > 0.16) steer(dir, q.subVectors(goal, s.p).normalize(), s.turn * dt * Math.min(1, s.age * 2.2));
     s.v.copy(dir).multiplyScalar(next);
   }
+
+  /** Does this page report what the shot does to the scenery? Exactly one page should: the shooter's, or that of the prey. */
+  private counts(s: Shot) { return s.foe ? s.splash > 0 && s.prey === this.g.me : s.mine; }
 
   private wall(s: Shot, to: THREE.Vector3): THREE.Vector3 | null {
     const { world } = this.g, n = Math.max(1, Math.ceil(s.p.distanceTo(to) / 1.3));
@@ -106,7 +116,7 @@ export class Shots {
       const h = world.height(q.x, q.z);
       if (q.y < h) return new THREE.Vector3(q.x, h + 0.05, q.z);
       const prop = world.solidAt(q, s.r * 0.5);
-      if (prop) { if (!s.foe || s.splash) world.damage(prop, s.damage, s.p); return q.clone(); }
+      if (prop) { if (this.counts(s)) world.damage(prop, s.damage, s.p); return q.clone(); }
     }
     return null;
   }
@@ -121,7 +131,7 @@ export class Shots {
       if (s.pierce) {
         s.touched.add(foe);
         g.effects.impact(at, w.copy(s.v).normalize().negate(), Math.min(3, 1 + s.size * 0.4), s.color);
-        g.strike(foe, s.damage, at, q.copy(s.v).normalize(), s.look !== 'slash' && !!hit.ball.weak); // a cut is wide enough to always find the weak spot
+        if (s.mine) g.strike(foe, s.damage, at, q.copy(s.v).normalize(), s.look !== 'slash' && !!hit.ball.weak); // a cut is wide enough to always find the weak spot
         continue;
       }
       this.burst(s, at, foe, !!hit.ball.weak);
@@ -130,11 +140,18 @@ export class Shots {
     return false;
   }
 
-  private atPlayer(s: Shot, to: THREE.Vector3) {
-    const { g } = this;
-    if (!g.pilot.alive || !sweepAll(s.p, to, g.pilot.balls, s.r)) return false;
-    this.burst(s, s.p, null, false, true);
-    return true;
+  /** Whoever gets in its way stops it. But only the page of that player says what it did. */
+  private atPlayers(s: Shot, to: THREE.Vector3) {
+    for (const o of this.g.machines()) if (o.alive && sweepAll(s.p, to, o.balls, s.r)) { this.burst(s, s.p, null, false, o === this.g.pilot); return true; }
+    return false;
+  }
+
+  /** Flak got it. */
+  pop(id: number) {
+    const s = this.live.find((x) => x.foe && x.id === id);
+    if (!s) return;
+    this.g.effects.explode(s.p, 1.1, s.color, { smoke: false });
+    s.life = 0; s.splash = 0;
   }
 
   /** The end of a shot. */
@@ -147,10 +164,11 @@ export class Shots {
       if (at.y - ground < s.splash * 0.7) g.effects.scorch(new THREE.Vector3(at.x, ground, at.z), s.splash * 0.7, s.color);
     } else g.effects.impact(at, back, Math.min(2.4, 0.45 + s.size * 0.6), s.color);
     if (s.foe) {
-      const near = player || (s.splash > 0 && g.pilot.balls.some((b) => b.p.distanceTo(at) < b.r + s.splash));
+      const near = player || (s.splash > 0 && g.pilot.alive && g.pilot.balls.some((b) => b.p.distanceTo(at) < b.r + s.splash));
       if (near) g.wound(s.damage, s.p, player ? 0.35 : 0.5);
       return;
     }
+    if (!s.mine) return;
     if (foe) g.strike(foe, s.damage, at, dir, weak);
     if (s.splash) g.blast(at, s.splash, s.damage * 0.6, foe);
   }

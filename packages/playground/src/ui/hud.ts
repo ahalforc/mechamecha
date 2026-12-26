@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { h } from '../engine/ui/dom.ts';
 import type { Foe } from '../game/foes.ts';
 import type { Game } from '../game/game.ts';
+import type { Ghost } from '../game/ghost.ts';
 import { KEYS } from './hangar.ts';
 
-const p = new THREE.Vector3(), q = new THREE.Vector3();
+const p = new THREE.Vector3(), q = new THREE.Vector3(), WHITE = new THREE.Vector3(1, 1, 1);
 const rgb = (v: THREE.Vector3) => `rgb(${v.toArray().map((c) => Math.round(c * 255)).join(' ')})`;
 
 /** Bars and numbers are HTML. What belongs to a place in the world is drawn on a glass pane at the size of the game's own pixels. */
@@ -14,7 +15,9 @@ export class Hud {
   private energy = h('div', { class: 'gauge thin', style: '--c:#e8f0ee' }, h('i'));
   private sync = h('div', { class: 'gauge thin', style: '--c:#ffc94a' }, h('i')); private syncText = h('span');
   private vitals = h('div', { class: 'corner vitals' }, h('div', { class: 'hp' }, this.hp, this.max), this.hpBar, h('small', {}, h('span', {}, 'ENERGY')), this.energy, h('small', {}, h('span', {}, 'SYNC'), this.syncText), this.sync);
-  private wave = h('b'); private left = h('p');
+  private wave = h('b'); private left = h('p'); private next = h('p', { class: 'next' }); private crew = h('ul', { class: 'crew' });
+  private news = h('ul', { class: 'news', 'aria-live': 'polite' });
+  private board = h('div', { class: 'board panel', hidden: true });
   private score = h('b'); private combo = h('em');
   private bossName = h('b'); private bossBar = h('div', { class: 'gauge' }, h('i')); private boss = h('div', { class: 'corner boss', hidden: true }, this.bossName, this.bossBar);
   private guns: { el: HTMLElement; name: HTMLElement; info: HTMLElement; bar: HTMLElement }[] = ['L CLICK', 'R CLICK', 'E'].map((key) => {
@@ -23,12 +26,13 @@ export class Hud {
   });
   private banner = h('div', { class: 'banner' });
   private tips = h('div', { class: 'tips' });
-  readonly el = h('div', { class: 'hud' }, this.vitals, h('div', { class: 'corner status' }, this.wave, this.left), h('div', { class: 'corner points' }, this.score, this.combo), this.boss, h('div', { class: 'corner arms' }, this.guns.map((g) => g.el)), this.banner, this.tips);
+  readonly el = h('div', { class: 'hud' }, this.vitals, h('div', { class: 'corner status' }, this.wave, this.left, this.next, this.crew), h('div', { class: 'corner points' }, this.score, this.combo), this.boss, h('div', { class: 'corner arms' }, this.guns.map((g) => g.el)), this.banner, this.news, this.board, this.tips);
   private ctx = this.glass.getContext('2d')!;
   private accent = '#2ff5a6';
   private ghost = 1;
   private ready = [true, true];
   private shown = 0;
+  private listed = 0;
 
   constructor(private game: Game) {}
 
@@ -46,6 +50,21 @@ export class Hud {
     this.banner.classList.add('show');
   }
 
+  /** A line in the list of what happened. */
+  tell(text: string, kind = '') {
+    const li = h('li', { class: kind }, text);
+    this.news.append(li);
+    while (this.news.children.length > 5) this.news.firstChild!.remove();
+    setTimeout(() => li.remove(), 7000);
+  }
+
+  /** Everybody by score, best first. */
+  table() {
+    const { game } = this, rows = [...game.scores.values()].sort((a, b) => b.score - a.score || a.id - b.id);
+    return h('table', { class: 'scores' }, h('thead', {}, h('tr', {}, ['PILOT', 'MACHINE', 'SCORE', 'KILLS', 'KAIJU', 'LOST'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, rows.map((r) => { const m = game.members.get(r.id); return h('tr', { class: r.id === game.me ? 'me' : '' }, h('td', {}, m?.name ?? '...'), h('td', {}, m?.machine ? m.machine.bp.name || 'UNNAMED' : 'in the hangar'), [r.score, r.kills, r.kaiju, r.downs].map((n) => h('td', {}, n.toLocaleString('en')))); })));
+  }
+
   update(dt: number) {
     const { game } = this, { pilot, arsenal, foes } = game, life = pilot.hp / pilot.tuning.hp;
     const put = (el: HTMLElement, t: string) => { if (el.textContent !== t) el.textContent = t; }, fill = (el: HTMLElement, v: number) => el.style.setProperty('--v', Math.max(0, Math.min(1, v)).toFixed(3));
@@ -58,12 +77,19 @@ export class Hud {
     const over = pilot.overdrive > 0, full = game.sync >= 100;
     fill(this.sync, over ? pilot.overdrive / 9 : game.sync / 100); this.sync.classList.toggle('full', over || full);
     put(this.syncText, over ? 'OVERDRIVE' : full ? 'PRESS Q' : `${Math.floor(game.sync)}%`);
-    put(this.wave, game.level ? `WAVE ${game.level}` : 'STAND BY'); put(this.left, game.left ? `敵影 ${game.left}` : '敵影なし');
+    // Right after a kaiju wave the count is still 0, but the next one is a whole round away.
+    const { wave } = game, k = foes.next, far = wave.next === 0 && wave.rest ? 5 : wave.next;
+    put(this.wave, wave.level ? `WAVE ${wave.level}` : 'STAND BY'); put(this.left, wave.left ? `敵影 ${wave.left}` : '敵影なし');
+    put(this.next, foes.boss?.kaiju ? foes.boss.kaiju.title : far > 1 ? `KAIJU IN ${far} WAVES` : k ? `NEXT: ${k.name}` : ''); this.next.classList.toggle('soon', far <= 1);
+    const show = game.input.held('Tab');
+    if (show && (this.board.hidden || (this.listed += dt) > 0.5)) { this.board.replaceChildren(this.table()); this.listed = 0; }
+    this.board.hidden = !show;
+    this.roll();
     put(this.score, game.score.toLocaleString('en')); put(this.combo, game.combo > 1 ? `x${game.combo} CHAIN` : '');
 
     const boss = foes.boss;
     this.boss.hidden = !boss;
-    if (boss) { put(this.bossName, `${boss.kind.name} ${boss.kind.jp}`); fill(this.bossBar, boss.hp / boss.max); }
+    if (boss) { put(this.bossName, `${boss.kind.name} ${boss.kind.jp}`); fill(this.bossBar, boss.hp); }
 
     const { guns, names } = arsenal, ship = pilot.craft === 'dreadnought', rows: [string, string, number][] = [
       [ship ? 'BATTERIES' : 'MAIN GUNS', `${arsenal.bearing}/${guns.main.length}`, guns.main.length ? arsenal.bearing / guns.main.length : 0],
@@ -83,10 +109,23 @@ export class Hud {
     this.paint();
   }
 
+  /** The others and how they are doing. */
+  private roll() {
+    const all = [...this.game.ghosts.values()].sort((a, b) => a.id - b.id).slice(0, 8);
+    while (this.crew.children.length > all.length) this.crew.lastChild!.remove();
+    all.forEach((g, i) => {
+      const li = (this.crew.children[i] ?? this.crew.appendChild(h('li', {}, h('span'), h('i')))) as HTMLElement, name = li.firstChild as HTMLElement;
+      if (name.textContent !== g.member.name) name.textContent = g.member.name;
+      li.style.setProperty('--v', g.here ? (g.pilot.hp / g.pilot.tuning.hp).toFixed(2) : '0');
+      li.classList.toggle('out', !g.here);
+    });
+  }
+
   private paint() {
     const { game, glass, ctx, accent } = this, { view, pilot, foes, lock } = game, k = view.look.pixel, w = Math.ceil(view.css.x / k), hh = Math.ceil(view.css.y / k);
     if (glass.width !== w || glass.height !== hh) { glass.width = w; glass.height = hh; }
     ctx.clearRect(0, 0, w, hh);
+    this.names();
     if (!pilot.alive) return;
     const at = (v: THREE.Vector3) => { view.project(v, p); return p.z < 1 ? { x: Math.round(p.x / k), y: Math.round(p.y / k) } : null; };
     const box = (x: number, y: number, bw: number, bh: number, c: string) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), bw, bh); };
@@ -98,7 +137,7 @@ export class Hud {
       if (c) {
         const far = lock.center.distanceTo(view.camera.position), r = Math.min(hh * 0.32, Math.max(8, (Math.min(lock.reach, lock.kind.radius * 1.9) / far / Math.tan((view.camera.fov * Math.PI) / 360)) * (hh / 2))), l = Math.max(3, Math.round(r * 0.3));
         for (const sx of [-1, 1]) for (const sy of [-1, 1]) { const x = c.x + sx * r, y = c.y + sy * r; box(sx < 0 ? x : x - l + 1, y, l, 1, accent); box(x, sy < 0 ? y : y - l + 1, 1, l, accent); }
-        if (!lock.kind.boss) { const bw = Math.max(16, Math.round(r * 1.6)); box(c.x - bw / 2 - 1, c.y - r - 6, bw + 2, 4, 'rgb(0 0 0 / .7)'); box(c.x - bw / 2, c.y - r - 5, Math.max(1, Math.round(bw * (lock.hp / lock.max))), 2, '#ff6a3d'); }
+        if (!lock.kind.boss) { const bw = Math.max(16, Math.round(r * 1.6)); box(c.x - bw / 2 - 1, c.y - r - 6, bw + 2, 4, 'rgb(0 0 0 / .7)'); box(c.x - bw / 2, c.y - r - 5, Math.max(1, Math.round(bw * lock.hp)), 2, '#ff6a3d'); }
         this.text(`${Math.round(lock.center.distanceTo(pilot.pos))}M`, c.x + r + 3, c.y - r + 6, accent);
       }
     }
@@ -113,7 +152,7 @@ export class Hud {
       const c = at(q.copy(t.p).setY(t.p.y + t.age * 4));
       if (!c) continue;
       ctx.globalAlpha = Math.min(1, (0.9 - t.age) * 4);
-      this.text(t.text, c.x + t.drift * 16, c.y - 4, t.kind === 'weak' ? '#ffc94a' : t.kind === 'heal' ? '#5dffae' : '#fff', t.kind === 'heal' || Number(t.text) > game.pilot.tuning.damage * 0.45 ? 16 : 8, 'center');
+      this.text(t.text, c.x + t.drift * 16, c.y - 4, t.kind === 'weak' ? '#ffc94a' : t.kind === 'heal' ? '#5dffae' : '#fff', t.kind === 'heal' || Number(t.text) > pilot.tuning.damage * 0.45 ? 16 : 8, 'center');
       ctx.globalAlpha = 1;
     }
 
@@ -127,6 +166,24 @@ export class Hud {
     const low = pilot.hp / pilot.tuning.hp;
     if (low < 0.3) { const a = (0.3 - low) * (0.8 + 0.4 * Math.sin(view.time * 7)), g = ctx.createRadialGradient(cx, cy, hh * 0.35, cx, cy, hh * 0.95); g.addColorStop(0, 'rgb(255 40 20 / 0)'); g.addColorStop(1, `rgb(255 40 20 / ${a.toFixed(3)})`); ctx.fillStyle = g; ctx.fillRect(0, 0, w, hh); }
   }
+
+  /** Names over the machines of the others, smaller the further away they are. */
+  private names() {
+    const { game, ctx } = this, k = game.view.look.pixel;
+    for (const g of game.ghosts.values()) {
+      if (!g.here) continue;
+      game.view.project(g.top(q), p);
+      if (p.z >= 1) continue;
+      const x = Math.round(p.x / k), y = Math.round(p.y / k), d = q.distanceTo(game.view.camera.position), c = rgb(this.bright(g));
+      ctx.globalAlpha = d > 160 ? 0.6 : 1;
+      this.text(g.member.name, x, y - 6, c, d < 45 ? 16 : 8, 'center');
+      ctx.fillStyle = 'rgb(0 0 0 / .7)'; ctx.fillRect(x - 13, y, 26, 3);
+      ctx.fillStyle = c; ctx.fillRect(x - 12, y + 1, Math.max(1, Math.round((24 * g.pilot.hp) / g.pilot.tuning.hp)), 1);
+      ctx.globalAlpha = 1;
+    }
+  }
+  /** The glow of their machine, light enough to read. */
+  private bright(g: Ghost) { const c = g.pilot.coat.color('glow').clone(), light = c.x * 0.3 + c.y * 0.59 + c.z * 0.11; return light < 0.62 ? c.lerp(WHITE, (0.62 - light) / (1 - light)) : c; }
 
   /** Angle to a point as seen from the camera: 0 is ahead, clockwise. */
   private bearing(to: THREE.Vector3) { const { pilot, rig } = this.game; return rig.yaw - Math.atan2(to.x - pilot.pos.x, to.z - pilot.pos.z); }
@@ -147,7 +204,7 @@ export class Hud {
   }
 
   private radar(x: number, y: number, r: number, live: Foe[]) {
-    const { ctx, accent, game } = this, { pilot } = game, range = pilot.craft === 'mecha' ? 90 : 170;
+    const { ctx, accent, game } = this, { pilot } = game, range = pilot.craft === 'mecha' ? 110 : 170;
     ctx.fillStyle = 'rgb(3 6 8 / .62)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
     ctx.strokeStyle = accent; ctx.globalAlpha = 0.45; ctx.lineWidth = 1;
     for (const k of [1, 0.55]) { ctx.beginPath(); ctx.arc(x, y, r * k, 0, 7); ctx.stroke(); }
@@ -159,6 +216,11 @@ export class Hud {
       const a = this.bearing(f.pos), d = Math.min(1, Math.hypot(f.pos.x - pilot.pos.x, f.pos.z - pilot.pos.z) / range) * (r - 2), s = f.kind.boss ? 5 : f.kind.mass > 10 ? 3 : 2;
       ctx.fillStyle = f.kind.boss ? '#ff6a3d' : rgb(f.glow);
       ctx.fillRect(Math.round(x + Math.sin(a) * d - s / 2), Math.round(y - Math.cos(a) * d - s / 2), s, s);
+    }
+    for (const g of game.ghosts.values()) {
+      if (!g.here) continue;
+      const a = this.bearing(g.pilot.pos), d = Math.min(1, Math.hypot(g.pilot.pos.x - pilot.pos.x, g.pilot.pos.z - pilot.pos.z) / range) * (r - 2), gx = Math.round(x + Math.sin(a) * d), gy = Math.round(y - Math.cos(a) * d);
+      ctx.fillStyle = '#fff'; ctx.fillRect(gx - 1, gy, 3, 1); ctx.fillRect(gx, gy - 1, 1, 3);
     }
     const t = game.rig.yaw - pilot.actor.yaw;
     ctx.save(); ctx.translate(x, y); ctx.rotate(t); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(3, 3); ctx.lineTo(-3, 3); ctx.fill(); ctx.restore();
