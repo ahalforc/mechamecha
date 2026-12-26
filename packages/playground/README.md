@@ -53,7 +53,7 @@ What a build can do comes from its parts and stats:
 | `Space` `C` | jump, hold to fly, drop | climb, dive | climb, dive |
 
 `Q` is overdrive, once SYNC is full: double damage for nine seconds. `B` changes the machine, `Tab` shows who is here and
-their scores, `Esc` the menu with mouse speed and sound. The battle does not wait.
+their scores, `Esc` the menu with mouse speed, sound, frame rate and detail. The battle does not wait.
 
 Weapons keep their own time. Clicking faster than a gun can load does nothing, so hold the button.
 
@@ -89,6 +89,8 @@ src/
     foes.ts  cues.ts  auras.ts    monsters and their attacks, as told by the server
     hit.ts  body.ts  hull.ts  world.ts    used on both sides
     shots.ts  effects.ts  sprites.ts  debris.ts  sound.ts  actor.ts  view.ts
+    skin.ts     draws all bones of a machine in one go
+    pace.ts     which refreshes of the screen get a frame, and who cannot keep up
   ui/           hangar and head-up display
   engine/       copy of the shared engine       } made by `npm run engine:sync` in the root,
   models/       copies of the four catalogues  } so edit the originals instead
@@ -99,6 +101,12 @@ tools/bots.ts   players who are not there
 second. Each page owns its own machine: where it is, and how much it has left. That way steering and dodging feel the same
 on any line. The page reports its hits, and the server caps them at what the machine could do. It keeps honest people in
 step; it does not stop somebody who edits their page.
+
+**What it costs to draw.** A draw call takes time on the processor, on Windows more than elsewhere, so there should be few of
+them. All bones of a machine go out in one, and so do all sparks. The meshes that the engine makes for each bone are never in
+the scene. A fast screen gets every second or third refresh, close to 60 a second, unless the menu says otherwise. A computer
+that stays far below that gets bigger pixels and fewer shadow updates. If the browser does not use the graphics card, the join
+screen says so: then the processor paints every pixel, and no setting in here makes up for that.
 
 **To add a monster**, build its model in `src/monsters`, give it an entry in `content/wildlife.ts` and a brain in
 `server/brains.ts`, and put it into `content/waves.ts`. The tests check that the joints its brain moves exist.

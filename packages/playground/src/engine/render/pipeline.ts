@@ -105,7 +105,7 @@ export class RenderShared {
       glslVersion: THREE.GLSL3, vertexShader: HULL_VERT, fragmentShader: HULL_FRAG,
       uniforms: {
         uPanel: { value: panel }, uDecal: { value: null }, uShadow: { value: this.shadow.texture }, uShadowMat: { value: this.shadowMatrix },
-        uSurf: { value: SLOTS.map((s) => new THREE.Vector3(...SLOT_SURFACE[s])) },
+        uSurf: { value: new Float32Array(SLOTS.flatMap((s) => [...SLOT_SURFACE[s]])) }, // plain numbers, or three would unpack vectors for every mesh
         uPart: { value: 0 }, uRow: { value: 0 }, uTime: { value: 0 }, uFlipDecal: { value: 0 },
         uPanelAmt: { value: 1 }, uPanelScale: { value: 1 }, uCircuit: { value: 1 }, uWear: { value: 0 }, uGrime: { value: 0 }, uPatternAmt: { value: 0 }, uPower: { value: 1 },
         uPattern: { value: 0 }, uLight: { value: this.lightDir },

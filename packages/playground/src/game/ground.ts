@@ -7,6 +7,12 @@ import { PAINT } from './plan.ts';
 /** In `aDat.w`: this triangle is land with paint on it, or water. */
 export const LAND = -2, SEA = -3;
 
+/** Changes a line of an engine shader, and says so if the engine no longer has that line. */
+export function swap(s: string, from: string, to: string) {
+  if (!s.includes(from)) throw new Error(`the hull shader no longer has "${from}"`);
+  return s.replace(from, to);
+}
+
 const glsl = (v: readonly number[]) => `vec4(${v.map((x) => x.toFixed(3)).join(',')})`;
 
 /**
@@ -17,7 +23,6 @@ const glsl = (v: readonly number[]) => `vec4(${v.map((x) => x.toFixed(3)).join('
 export function townMaterial(hull: THREE.RawShaderMaterial): THREE.RawShaderMaterial {
   const paint = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat);
   paint.needsUpdate = true;
-  const swap = (s: string, from: string, to: string) => { if (!s.includes(from)) throw new Error(`the hull shader no longer has "${from}"`); return s.replace(from, to); };
   let frag = swap(HULL_FRAG, 'uniform vec3 uLight;', `uniform vec3 uLight; uniform sampler2D uGround; uniform float uLit;
 const vec4 WALLS[${STYLES.length}] = vec4[${STYLES.length}](${STYLES.map((s) => glsl(FACADES[s])).join(',')});`);
   frag = swap(frag, 'vec3 surf = uSurf[slot];', `

@@ -3,6 +3,7 @@ import '@fontsource/silkscreen/400.css';
 import './ui/style.css';
 import { h } from './engine/ui/dom.ts';
 import { Game, type Mode } from './game/game.ts';
+import { Pace, Strain } from './game/pace.ts';
 import { NAME_LENGTH, cleanName } from './net/protocol.ts';
 import { Hangar } from './ui/hangar.ts';
 import { Hud } from './ui/hud.ts';
@@ -23,6 +24,16 @@ root.append(hud.glass, hud.el, hangar.el, veil, wipe, line);
 game.sound.muted = recall('muted', false);
 game.input.sensitivity = recall('sensitivity', 0.0024);
 
+/** How often and how finely to draw. Left alone, that depends on the computer. */
+const pace = new Pace(), strain = new Strain(), { software } = game.view;
+const RATES = [60, 30, 0], DETAILS = ['auto', 'full', 'simple'] as const;
+let rate = recall<number | null>('rate', null), detail = recall<(typeof DETAILS)[number]>('detail', 'auto'), tired = software;
+if (!DETAILS.includes(detail)) detail = 'auto';
+if (rate !== null && !RATES.includes(rate)) rate = null;
+const settle = () => { game.view.simple = detail === 'simple' || (detail === 'auto' && tired); };
+settle();
+const NO_CARD = 'This browser is not using your graphics card, so the processor has to paint every pixel. It will be slow and run hot. Look for "hardware acceleration" or "graphics acceleration" in the settings of the browser, turn it on and restart the browser.';
+
 /** The interface glows like the machine it belongs to. Dark colours are lifted until they can be read. */
 function accent() {
   const c = game.pilot.coat.color('glow'), light = c.x * 0.3 + c.y * 0.59 + c.z * 0.11, k = Math.max(0, 0.5 - light);
@@ -34,7 +45,7 @@ const paintAccent = () => root.style.setProperty('--accent', accent());
 function joinSheet() {
   const field = h('input', { type: 'text', maxLength: NAME_LENGTH, value: recall('name', ''), placeholder: 'YOUR NAME', 'aria-label': 'Your name', spellcheck: false });
   const go = h('button', { type: 'submit', class: 'launch' }, 'JOIN THE BATTLE');
-  const form = h('form', { class: 'sheet join panel' }, h('h2', {}, 'PLAYGROUND'), h('p', {}, 'One battle, and everybody is in it. Bring a mech, a ship or a swarm. Every fifth wave something very large turns up.'), field, go);
+  const form = h('form', { class: 'sheet join panel' }, h('h2', {}, 'PLAYGROUND'), h('p', {}, 'One battle, and everybody is in it. Bring a mech, a ship or a swarm. Every fifth wave something very large turns up.'), field, go, software && h('p', { class: 'hint slow' }, NO_CARD));
   form.onsubmit = (e) => { e.preventDefault(); const name = cleanName(field.value); if (!name) { field.focus(); return; } keep('name', name); game.enter(name); };
   return form;
 }
@@ -46,8 +57,13 @@ function menuSheet() {
   range.oninput = () => { paint(); out.textContent = range.value; game.input.sensitivity = Number(range.value) / 1e4; keep('sensitivity', game.input.sensitivity); };
   const mute = h('button', { class: 'btn' }, game.sound.muted ? 'OFF' : 'ON');
   mute.onclick = () => { game.sound.mute(); mute.textContent = game.sound.muted ? 'OFF' : 'ON'; };
+  const rateIs = () => ({ 0: 'NO LIMIT', 30: '30 FPS', 60: '60 FPS' })[rate ?? (software ? 30 : 60)]!, often = h('button', { class: 'btn' }, rateIs());
+  often.onclick = () => { rate = RATES[(RATES.indexOf(rate ?? (software ? 30 : 60)) + 1) % RATES.length]!; keep('rate', rate); often.textContent = rateIs(); };
+  const detailIs = () => (detail === 'auto' ? `AUTO: ${game.view.simple ? 'SIMPLE' : 'FULL'}` : detail.toUpperCase()), fine = h('button', { class: 'btn' }, detailIs());
+  fine.onclick = () => { detail = DETAILS[(DETAILS.indexOf(detail) + 1) % DETAILS.length]!; keep('detail', detail); settle(); fine.textContent = detailIs(); };
   return h('div', { class: 'sheet wide panel' }, h('h2', {}, 'MENU'), h('p', {}, 'The battle does not wait. Your machine is still out there.'), hud.table(),
     h('label', { class: 'set' }, h('span', {}, 'Mouse speed'), out, range), h('div', { class: 'set' }, h('span', {}, 'Sound'), mute),
+    h('div', { class: 'set' }, h('span', {}, 'Frame rate'), often), h('div', { class: 'set' }, h('span', {}, 'Detail'), fine), software && h('p', { class: 'hint slow' }, NO_CARD),
     h('div', { class: 'choices' }, h('button', { onclick: () => game.resume() }, 'BACK TO THE FIGHT'), h('button', { onclick: () => game.toHangar() }, 'CHANGE MACHINE')));
 }
 
@@ -103,9 +119,14 @@ addEventListener('hashchange', fromLink);
 let last = performance.now();
 function frame(now: number) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000);
+  // Nobody plays with the window in the background, but somebody may still be watching.
+  pace.most = game.mode !== 'fight' && !document.hasFocus() ? 30 : rate ?? (software ? 30 : 60);
+  if (!pace.ready(now / 1000)) return;
+  const gap = (now - last) / 1000, dt = Math.min(0.05, gap);
   last = now;
-  if (!document.hidden && !(game as Game & { hold?: boolean }).hold) tick(dt);
+  if (document.hidden || (game as Game & { hold?: boolean }).hold) return;
+  tick(dt);
+  if (detail === 'auto' && !tired && strain.add(gap, pace.goal)) { tired = true; settle(); hud.tell('Drawing with less detail now, to keep up. The menu can change that.'); }
 }
 /** One frame. Separate from the loop so that a test can run it by hand. */
 function tick(dt: number) {

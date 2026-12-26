@@ -224,7 +224,7 @@ export class Unit {
     const next = damp(this.lift, want, pose.grounded && this.settled ? 16 : ease, dt);
     const dy = next - this.lift;
     this.lift = next;
-    if (dy !== 0) this.move(tmpM.makeTranslation(0, dy, 0));
+    if (dy !== 0) this.object.traverse((o) => { o.matrixWorld.elements[13]! += dy; });
     // Tails swing up from the root until they clear the deck, and sink back when there is room.
     for (const t of this.instances) if (t.trail === t) {
       const gap = floorY + 0.05 - this.lowest((i) => i.trail === t);
@@ -450,8 +450,23 @@ function fixed<T extends THREE.Object3D>(o: T): T {
 }
 
 function world(o: THREE.Object3D) {
-  if (o.parent) o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix);
+  if (o.parent) attach(o.matrixWorld, o.parent.matrixWorld, o.matrix);
   else o.matrixWorld.copy(o.matrix);
+}
+
+/**
+ * `out = a * b` for matrices that turn, scale and move, as all of them do here. Their last row is always 0 0 0 1, and leaving
+ * it out saves almost half of the work. A unit has hundreds of these in every frame.
+ */
+export function attach(out: THREE.Matrix4, a: THREE.Matrix4, b: THREE.Matrix4) {
+  const p = a.elements, q = b.elements, o = out.elements;
+  // Read before anything is written, so `out` may be one of the two.
+  const a0 = p[0]!, a1 = p[1]!, a2 = p[2]!, a4 = p[4]!, a5 = p[5]!, a6 = p[6]!, a8 = p[8]!, a9 = p[9]!, a10 = p[10]!, tx = p[12]!, ty = p[13]!, tz = p[14]!;
+  for (let i = 0; i < 16; i += 4) {
+    const x = q[i]!, y = q[i + 1]!, z = q[i + 2]!;
+    o[i] = a0 * x + a4 * y + a8 * z; o[i + 1] = a1 * x + a5 * y + a9 * z; o[i + 2] = a2 * x + a6 * y + a10 * z; o[i + 3] = 0;
+  }
+  o[12]! += tx; o[13]! += ty; o[14]! += tz; o[15] = 1;
 }
 
 function boxCorners(mesh: THREE.Mesh, fn: (p: THREE.Vector3) => number) {

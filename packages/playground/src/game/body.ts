@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { PartRegistry, Pose, ResolvedNode, Swing } from '#engine';
-import { Unit, type Joint } from '../engine/assembly/unit.ts';
+import { Unit, attach, type Joint } from '../engine/assembly/unit.ts';
 
 const inverse = new THREE.Matrix4(), aimed = new THREE.Vector3(), size = new THREE.Vector3(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
 
@@ -30,7 +30,17 @@ export class Body {
     this.unit.instances = []; // or it would keep the joint angles of the previous build
     this.unit.rebuild(root, material, rowOf);
     this.unit.snap();
+    this.gather();
   }
+
+  /** Everything in the unit that has a place in the world, in one list. Call it again after adding something. */
+  protected gather() {
+    const lamps = new Set(this.unit.instances.flatMap((i) => i.fx.flatMap((f) => f.object.children))); // these get their place later, from `FxSystem`
+    const visit = (o: THREE.Object3D) => { if (lamps.has(o)) return; this.nodes.push(o); o.children.forEach(visit); };
+    this.nodes = [];
+    visit(this.unit.object);
+  }
+  private nodes: THREE.Object3D[] = [];
 
   joint(channel: string): Joint | undefined {
     for (const i of this.unit.instances) for (const j of i.joints) if (j.def.channel === channel) return j;
@@ -42,7 +52,7 @@ export class Body {
     this.matrix.compose(this.pos, q.setFromAxisAngle(up, this.yaw), size.setScalar(this.scale));
     const aim = o.aim && aimed.copy(o.aim).applyMatrix4(inverse.copy(this.matrix).invert());
     this.unit.update(dt, { pose: this.pose, time, deploy: o.deploy, firing: false, aim, groundKinds: this.groundKinds, idle: o.idle, floorY: 0 });
-    this.unit.object.traverse((o) => { o.matrixWorld.premultiply(this.matrix); });
+    for (const o of this.nodes) attach(o.matrixWorld, this.matrix, o.matrixWorld);
   }
 }
 

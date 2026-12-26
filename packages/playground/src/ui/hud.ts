@@ -5,6 +5,8 @@ import type { Game } from '../game/game.ts';
 import type { Ghost } from '../game/ghost.ts';
 import { KEYS } from './hangar.ts';
 
+/** Size of a pixel on the glass pane. The picture behind it may be coarser, but this has to stay readable. */
+const PIXEL = 2;
 const p = new THREE.Vector3(), q = new THREE.Vector3(), WHITE = new THREE.Vector3(1, 1, 1);
 const rgb = (v: THREE.Vector3) => `rgb(${v.toArray().map((c) => Math.round(c * 255)).join(' ')})`;
 
@@ -130,7 +132,7 @@ export class Hud {
   }
 
   private paint() {
-    const { game, glass, ctx, accent } = this, { view, pilot, foes, lock } = game, k = view.look.pixel, w = Math.ceil(view.css.x / k), hh = Math.ceil(view.css.y / k);
+    const { game, glass, ctx, accent } = this, { view, pilot, foes, lock } = game, k = PIXEL, w = Math.ceil(view.css.x / k), hh = Math.ceil(view.css.y / k);
     if (glass.width !== w || glass.height !== hh) { glass.width = w; glass.height = hh; }
     ctx.clearRect(0, 0, w, hh);
     this.names();
@@ -177,7 +179,7 @@ export class Hud {
 
   /** Names over the machines of the others, smaller the further away they are. */
   private names() {
-    const { game, ctx } = this, k = game.view.look.pixel;
+    const { game, ctx } = this, k = PIXEL;
     for (const g of game.ghosts.values()) {
       if (!g.here) continue;
       game.view.project(g.top(q), p);

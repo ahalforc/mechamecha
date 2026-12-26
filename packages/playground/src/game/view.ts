@@ -7,8 +7,11 @@ import { COMMON, FULLSCREEN_VERT } from '../engine/render/shaders.ts';
 import { DecalAtlas, makePanelTexture } from '../engine/render/textures.ts';
 import { hazeGlsl, sectors, type Sector } from '../content/sectors.ts';
 import { wildlife } from '../content/wildlife.ts';
+import type { Actor } from './actor.ts';
 import { repaint, townMaterial } from './ground.ts';
+import { isSoftware } from './pace.ts';
 import { ROW } from './rows.ts';
+import { Skins } from './skin.ts';
 import { Sprites } from './sprites.ts';
 
 export { ROW };
@@ -29,6 +32,7 @@ export interface Coat {
 export interface Coated { coat?: Coat }
 
 const RAD = Math.PI / 180;
+const sight = new THREE.Matrix4();
 
 const plain = (hex: string): Livery => ({ colors: Object.fromEntries(['primary', 'secondary', 'tertiary', 'trim', 'frame', 'joint', 'steel', 'dark', 'gold', 'glass', 'glow', 'energy', 'heat', 'hazard', 'white', 'light'].map((s) => [s, hex])), pattern: 'none', patternAmount: 0, circuit: 0, wear: 0, grime: 0, shadow: hex });
 const FLASH = plain('#ffffff'), HURT = plain('#ff4a3a');
@@ -45,6 +49,10 @@ export class View {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(52, 1, 0.1, 3000);
   readonly sprites: Sprites;
+  /** Draws all machines and monsters. */
+  readonly skins: Skins;
+  private cast = new Set<Actor>();
+  private frustum = new THREE.Frustum();
   look: Look = { ...DEFAULT_LOOK, pixel: 2, lightFollow: false, floor: true, vignette: 0.35, grain: 0.3, bloom: 0.85, rim: 1.15 };
   sector: Sector = sectors[0]!;
   time = 0;
@@ -61,10 +69,15 @@ export class View {
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
     if (!this.renderer.getContext().getExtension('EXT_color_buffer_float')) throw new Error('This GPU is missing EXT_color_buffer_float, which the pixel renderer needs.');
+    this.software = this.driver();
+    this.steady();
     this.shared = new RenderShared(this.renderer, makePanelTexture());
     this.pipeline = new PixelPipeline(this.shared);
+    const { shared } = this, shadow = shared.renderShadow.bind(shared);
+    shared.renderShadow = (scene, f) => { if (!this.late) shadow(scene, f); };
     this.dress();
     this.town = townMaterial(this.shared.hull);
+    this.skins = new Skins(this.scene, this.shared.hull, this.shared.shadowMat);
     [FLASH, HURT, this.sector.ground, ...wildlife.map((w) => w.livery)].forEach((l, i) => this.palette.setRow(i, l));
     this.sprites = new Sprites(this.shared);
     this.fog = this.makeFog();
@@ -73,6 +86,30 @@ export class View {
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
   }
+
+  /** True if there is no graphics card at work, or the browser does not use it. Then all of this is done by the processor. */
+  readonly software: boolean;
+  private driver() {
+    const gl = this.renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+    return isSoftware(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
+  }
+
+  /**
+   * What the shaders read as `flat` is the same on all corners of a triangle here. WebGL wants it from the last corner, but
+   * Direct3D only knows the first, and has to send every triangle through an extra stage to make up for it.
+   */
+  private steady() {
+    const ext = this.renderer.getContext().getExtension('WEBGL_provoking_vertex') as { provokingVertexWEBGL(mode: number): void; FIRST_VERTEX_CONVENTION_WEBGL: number } | null;
+    ext?.provokingVertexWEBGL(ext.FIRST_VERTEX_CONVENTION_WEBGL);
+  }
+
+  /** Bigger pixels are fewer pixels, and shadows that come a frame or two late are hard to notice. */
+  private plain = false;
+  get simple() { return this.plain; }
+  set simple(on: boolean) { if (on === this.plain) return; this.plain = on; this.look.pixel = !on ? 2 : this.software ? 4 : 3; this.resize(); }
+  private turn = 0;
+  /** The shadows of the last frame are good enough for this one. */
+  private late = false;
 
   /** Every part brings its own camouflage, circuit traces and stencils. Land and small monsters go without. */
   private dress() {
@@ -162,6 +199,18 @@ export class View {
 
   setFog(near: number, far: number) { this.fog.material.uniforms.uNear!.value = near; this.fog.material.uniforms.uFar!.value = far; }
 
+  /** An actor comes on, or goes off for good. */
+  enter(a: Actor) { this.cast.add(a); this.scene.add(a.glow); }
+  leave(a: Actor) { this.cast.delete(a); this.scene.remove(a.glow); }
+
+  private stage() {
+    const { cast, camera, frustum } = this;
+    for (const a of cast) a.show(null);
+    this.skins.flush();
+    frustum.setFromProjectionMatrix(sight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const a of cast) a.show(frustum);
+  }
+
   /** A light that goes out by itself. */
   spark(pos: THREE.Vector3, radius: number, color: THREE.Vector3, life = 0.25) {
     if (this.temporary.length < 40) this.temporary.push({ pos: pos.clone(), radius, color: color.clone(), age: 0, life });
@@ -192,6 +241,7 @@ export class View {
     u.uHalf!.value.set(t * camera.aspect, t); u.uEye!.value = e[13]; u.uSky!.value = sectors.indexOf(this.sector);
     this.sprites.update(dt);
     this.sprites.flush();
+    this.stage();
     // The shader takes twelve lights, so the ones that matter most from here win.
     const worth = (l: Light) => (l.radius * l.color.length()) / (12 + l.pos.distanceTo(seen));
     const lights = [...f.lights, ...this.temporary.map((l) => ({ pos: l.pos, radius: l.radius, color: l.color.clone().multiplyScalar((1 - l.age / l.life) ** 1.5) }))].sort((a, b) => worth(b) - worth(a)).slice(0, 12);
@@ -199,6 +249,7 @@ export class View {
       look, time: this.time, palette: this.palette, decals: this.decals, selected: f.selected, hovered: 0, lights, bounds: this.shade(f.focus, f.shade), scale: f.scale,
       floorY: -1e3, floorOn: 0.3, deck: { ring: 1, cell: 1 }, livery: this.sector.ground, power: f.power, panelScale: 1, viewYaw: 0,
     };
+    this.late = this.plain && this.turn++ % 3 > 0;
     this.pipeline.render(this.scene, camera, input, this.out);
   }
 

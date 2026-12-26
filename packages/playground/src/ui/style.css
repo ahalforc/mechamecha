@@ -154,6 +154,7 @@ html, body, #app { margin: 0; height: 100%; background: #000; overflow: hidden; 
 .sheet h2 { margin: 0 0 4px; font: 32px/1 Silkscreen, monospace; color: var(--accent); }
 .sheet.lost h2 { color: var(--warn); }
 .sheet > p { margin: 0 0 14px; color: var(--dim); }
+.sheet > p.slow { margin: 12px 0 0; color: var(--warn); }
 .tally { display: grid; grid-template-columns: 1fr auto; gap: 4px 0; margin: 0 0 14px; }
 .tally dt { color: var(--dim); }
 .tally dd { margin: 0; text-align: right; }
