@@ -20,11 +20,13 @@ const glsl = (v: readonly number[]) => `vec4(${v.map((x) => x.toFixed(3)).join('
  * number that every wall carries (see `scenery/town.ts`). Both end up as colour slots, so a city is repainted by its livery
  * like everything else.
  */
-export function townMaterial(hull: THREE.RawShaderMaterial): THREE.RawShaderMaterial {
+export function townMaterial(hull: THREE.RawShaderMaterial, cut: { value: number }): THREE.RawShaderMaterial {
   const paint = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat);
   paint.needsUpdate = true;
-  let frag = swap(HULL_FRAG, 'uniform vec3 uLight;', `uniform vec3 uLight; uniform sampler2D uGround; uniform float uLit;
+  let frag = swap(HULL_FRAG, 'uniform vec3 uLight;', `uniform vec3 uLight; uniform sampler2D uGround; uniform float uLit, uCut;
 const vec4 WALLS[${STYLES.length}] = vec4[${STYLES.length}](${STYLES.map((s) => glsl(FACADES[s])).join(',')});`);
+  frag = swap(frag, 'int slot = int(vDat.x + .5);', `if (vZ < uCut && vDat.w < -.5 && vDat.w > -1.5 && vDat.z > .5 && vDat.z < 1.5) discard; // a tree in front of the camera
+  int slot = int(vDat.x + .5);`);
   frag = swap(frag, 'vec3 surf = uSurf[slot];', `
   if (vDat.w < -2.5) {
     // Long swell and short ripples. It stays flat, only the light moves.
@@ -53,7 +55,7 @@ const vec4 WALLS[${STYLES.length}] = vec4[${STYLES.length}](${STYLES.map((s) => 
   vec3 surf = uSurf[slot];`);
   frag = swap(frag, 'float emissive = surf.z;', 'float emissive = glow < 0. ? surf.z : glow;');
   frag = swap(frag, 'if (vDat.w > -.5 && vDat.w < .5 && emissive == 0.)', 'if (!built && vDat.w > -.5 && vDat.w < .5 && emissive == 0.)');
-  const mat = new THREE.RawShaderMaterial({ name: 'town', glslVersion: THREE.GLSL3, vertexShader: hull.vertexShader, fragmentShader: frag, uniforms: { ...hull.uniforms, uGround: { value: paint }, uLit: { value: 0.25 } } });
+  const mat = new THREE.RawShaderMaterial({ name: 'town', glslVersion: THREE.GLSL3, vertexShader: hull.vertexShader, fragmentShader: frag, uniforms: { ...hull.uniforms, uCut: cut, uGround: { value: paint }, uLit: { value: 0.25 } } });
   mat.onBeforeRender = ((...a: Parameters<typeof hull.onBeforeRender>) => { hull.onBeforeRender(...a); mat.uniformsNeedUpdate = true; }) as typeof mat.onBeforeRender;
   return mat;
 }

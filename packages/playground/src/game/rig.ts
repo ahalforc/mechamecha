@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { onFoot } from './hull.ts';
 import type { Pilot } from './pilot.ts';
 import type { View } from './view.ts';
 import type { World } from './world.ts';
@@ -28,6 +29,8 @@ export class Rig {
   /** Leans in while a blow is on its way. */
   private focus = 0;
   private clock = 0;
+  /** How big the player is, compared to a mech. A knock that rocks the one would throw the other out of the picture. */
+  private size = 1;
 
   constructor(private view: View) {}
 
@@ -43,33 +46,33 @@ export class Rig {
   swing(tilt: number, kick: number) { this.tilt = tilt * 0.03; this.kick = Math.min(2.5, this.kick + kick); }
 
   /** Knocks the camera, in metres per second. It swings back by itself. */
-  push(v: THREE.Vector3) { this.drift.add(v).clampLength(0, 26); }
+  push(v: THREE.Vector3) { this.drift.addScaledVector(v, this.size).clampLength(0, 26 * this.size); }
 
   /** Holds its breath for a blow. */
   brace(amount: number) { this.focus = Math.max(this.focus, amount); }
 
   /** Jump to the player instead of gliding there. */
-  snap(p: Pilot) { this.pivot.copy(p.pos); this.lead.set(0, 0, 0); this.reach = p.camera.distance; this.trauma = this.widen = this.kick = this.tilt = this.bank = this.focus = 0; this.knock.set(0, 0, 0); this.drift.set(0, 0, 0); this.was = this.yaw; }
+  snap(p: Pilot) { this.size = Math.min(1, p.scale / 5); this.pivot.copy(p.pos); this.lead.set(0, 0, 0); this.reach = p.camera.distance; this.trauma = this.widen = this.kick = this.tilt = this.bank = this.focus = 0; this.knock.set(0, 0, 0); this.drift.set(0, 0, 0); this.was = this.yaw; }
 
   follow(p: Pilot, dt: number, world: World) {
-    const { camera } = this.view, { height, distance, side } = p.camera, c = Math.cos(this.pitch);
+    const { camera } = this.view, { height, distance, side, widen = 9, lag = 0.045 } = p.camera, c = Math.cos(this.pitch);
     this.clock += dt;
     this.dir.set(Math.sin(this.yaw) * c, -Math.sin(this.pitch), Math.cos(this.yaw) * c);
     // The camera falls behind a little when the player speeds up.
     this.lead.lerp(p.vel, 1 - Math.exp(-5 * dt));
-    this.pivot.copy(p.pos).addScaledVector(this.lead, -0.045);
+    this.pivot.copy(p.pos).addScaledVector(this.lead, -lag);
     const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), from = this.pivot.clone().setY(this.pivot.y + height).addScaledVector(right, side);
 
     // Nothing solid between the camera and the player.
-    const back = this.dir.clone().negate(), free = world.cast(from, back, distance + 1.5) - 1.2;
-    this.reach = free < this.reach ? Math.max(3, free) : damp(this.reach, Math.min(distance, Math.max(3, free)), 4, dt);
+    const small = distance < 9, room = small ? 0.3 : 1.2, near = small ? 0.9 : 3, back = this.dir.clone().negate(), free = world.cast(from, back, distance + room * 1.25, small ? 0.3 : 1.5) - room;
+    this.reach = free < this.reach ? Math.max(near, Math.min(free, damp(this.reach, distance, 8, dt))) : damp(this.reach, Math.min(distance, Math.max(near, free)), small ? 7 : 4, dt);
     this.eye.copy(from).addScaledVector(back, this.reach);
-    this.eye.y = Math.max(this.eye.y, world.height(this.eye.x, this.eye.z) + 1.2);
+    this.eye.y = Math.max(this.eye.y, world.height(this.eye.x, this.eye.z) + room);
 
     this.trauma = Math.max(0, this.trauma - dt * 1.5);
     // Swings back past the middle once, which is what makes a knock feel like one.
     for (let left = dt; left > 1e-6; left -= 1 / 120) { const h = Math.min(left, 1 / 120); this.drift.addScaledVector(this.knock, -190 * h).multiplyScalar(Math.exp(-15 * h)); this.knock.addScaledVector(this.drift, h); }
-    if (dt > 0 && p.craft === 'mecha') {
+    if (dt > 0 && onFoot(p.craft)) {
       const across = -(p.vel.x * right.x + p.vel.z * right.z), turn = (this.yaw - this.was) / dt;
       this.bank = damp(this.bank, Math.max(-0.075, Math.min(0.075, -across * 0.0014 - turn * Math.min(30, Math.hypot(p.vel.x, p.vel.z)) * 0.0011)), 5, dt);
     } else this.bank = damp(this.bank, 0, 5, dt);
@@ -81,7 +84,7 @@ export class Rig {
     camera.lookAt(this.look.copy(camera.position).add(this.dir));
     this.widen = damp(this.widen, p.boosting ? 1 : 0, 5, dt);
     this.kick = damp(this.kick, 0, 7, dt); this.tilt = damp(this.tilt, 0, 8, dt);
-    camera.fov = 56 + this.widen * 9 + this.kick * 5 - this.focus * 3;
+    camera.fov = 56 + this.widen * widen + this.kick * 5 - this.focus * 3;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
@@ -91,7 +94,7 @@ export class Rig {
   orbit(center: THREE.Vector3, distance: number, angle: number, height: number, world: World, shift = 0) {
     const { camera } = this.view;
     camera.position.set(center.x + Math.sin(angle) * distance, center.y + height, center.z + Math.cos(angle) * distance);
-    camera.position.y = Math.max(camera.position.y, world.height(camera.position.x, camera.position.z) + 1.5);
+    camera.position.y = Math.max(camera.position.y, world.height(camera.position.x, camera.position.z) + Math.min(1.5, distance * 0.12));
     camera.up.copy(UP);
     camera.fov = 40;
     camera.lookAt(center);

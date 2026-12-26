@@ -3,12 +3,16 @@ import { liveries as mechaLiveries } from './models/mecha/content/liveries.ts';
 import { presets as mechaPresets } from './models/mecha/content/presets.ts';
 import { liveries as shipLiveries } from './models/dreadnought/content/liveries.ts';
 import { presets as shipPresets } from './models/dreadnought/content/presets.ts';
+import { liveries as exoLiveries } from './models/exo/content/liveries.ts';
+import { presets as exoPresets } from './models/exo/content/presets.ts';
 import { liveries as swarmLiveries } from './models/swarm/content/liveries.ts';
 import { presets as swarmPresets } from './models/swarm/content/presets.ts';
 
 /** The things you can pilot. */
-export const CRAFTS = ['mecha', 'dreadnought', 'swarm'] as const;
+export const CRAFTS = ['mecha', 'exo', 'dreadnought', 'swarm'] as const;
 export type Craft = (typeof CRAFTS)[number];
+/** Size on the field compared to the size in the editor. A person is 0.62 tall out there, and an exo twice as much. */
+export const SIZE: Record<Craft, number> = { mecha: 1, exo: 0.15, dreadnought: 1, swarm: 1 };
 
 export interface Catalogue {
   craft: Craft;
@@ -24,6 +28,10 @@ export const catalogues: Record<Craft, Catalogue> = {
   mecha: {
     craft: 'mecha', rootKind: 'torso', presets: mechaPresets, liveries: mechaLiveries,
     registry: PartRegistry.fromModules(import.meta.glob('./models/mecha/parts/**/*.ts', { eager: true })),
+  },
+  exo: {
+    craft: 'exo', rootKind: 'suit', presets: exoPresets, liveries: exoLiveries,
+    registry: PartRegistry.fromModules(import.meta.glob('./models/exo/parts/**/*.ts', { eager: true })),
   },
   dreadnought: {
     craft: 'dreadnought', rootKind: 'hull', presets: shipPresets, liveries: shipLiveries,

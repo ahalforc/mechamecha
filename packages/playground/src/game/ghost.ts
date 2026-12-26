@@ -6,7 +6,8 @@ import { catalogues } from '../roster.ts';
 import { addVulcans, type Shooter, type Weapons } from './arsenal.ts';
 import type { Foe } from './foes.ts';
 import type { Game } from './game.ts';
-import { board, type MechPilot, type ShipPilot } from './pilot.ts';
+import { board } from './board.ts';
+import type { MechPilot, ShipPilot } from './pilot.ts';
 import { arm } from './swarm.ts';
 
 const v = new THREE.Vector3();
@@ -80,7 +81,7 @@ export class Ghost implements Shooter {
   revive() { this.fallen = false; this.hide(); }
 
   /** Where the tag with the name goes. */
-  top(target = v) { return target.copy(this.pilot.pos).setY(this.pilot.pos.y + this.pilot.box.max.y + (this.pilot.craft === 'mecha' ? 2 : 4)); }
+  top(target = v) { return target.copy(this.pilot.pos).setY(this.pilot.pos.y + this.pilot.box.max.y + ({ mecha: 2, exo: 0.7, dreadnought: 4, swarm: 4 }[this.pilot.craft])); }
 
   dispose() { this.pilot.dispose(); }
 }

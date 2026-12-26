@@ -25,6 +25,8 @@ export interface FxFrame {
   camera: THREE.Camera;
   /** What the unit is aiming at. Null means straight ahead. */
   aim: THREE.Vector3 | null;
+  /** Metres per second that the whole unit moves. A blade that is only carried along leaves no trail then. */
+  drift?: THREE.Vector3;
 }
 
 export interface FxInstance {
@@ -65,9 +67,9 @@ export const fxKinds = () => [...kinds.keys()];
 
 const FX_HEAD = /* glsl */ `
 ${COMMON}
-uniform sampler2D uG0; uniform vec2 uRes; uniform float uTime, uPower, uSeed; uniform vec3 uColor;
+uniform sampler2D uG0; uniform vec2 uRes; uniform float uTime, uPower, uSeed, uUnit; uniform vec3 uColor;
 in vec2 vUv; in float vZ; out vec4 o;
-void depthTest(float slack){ float d = texelFetch(uG0, ivec2(gl_FragCoord.xy), 0).w; if (d > 0. && vZ - slack > d) discard; }
+void depthTest(float slack){ float d = texelFetch(uG0, ivec2(gl_FragCoord.xy), 0).w; if (d > 0. && vZ - slack * uUnit > d) discard; }
 /* Banded light: dim fringe, body colour, white core. */
 vec3 heat(float i){ float by = bayer4(gl_FragCoord.xy); i = floor(i * 6. + by * .95) / 6.; return uColor * min(i, 1.) * 1.1 + mix(uColor, vec3(1.), .7) * smoothstep(.8, 1.35, i) * .72; }
 `;
@@ -75,7 +77,7 @@ vec3 heat(float i){ float by = bayer4(gl_FragCoord.xy); i = floor(i * 6. + by * 
 /** Quad stretched along local Z that always turns its flat side to the camera. */
 export const AXIAL_VERT = /* glsl */ `
 precision highp float;
-in vec3 position; uniform mat4 modelViewMatrix, projectionMatrix; uniform float uR, uLen, uBack;
+in vec3 position; uniform mat4 modelViewMatrix, projectionMatrix; uniform float uR, uLen, uBack, uUnit;
 out vec2 vUv; out float vZ;
 void main(){
   vec3 a = (modelViewMatrix * vec4(0., 0., -uBack, 1.)).xyz, b = (modelViewMatrix * vec4(0., 0., uLen + uBack, 1.)).xyz;
@@ -84,7 +86,7 @@ void main(){
   vec3 view = projectionMatrix[3][3] > .5 ? vec3(0., 0., -1.) : normalize(p);
   vec3 side = cross(dir, view); float l = length(side);
   side = l > 1e-4 ? side / l : vec3(1., 0., 0.);
-  p += side * position.x * uR;
+  p += side * position.x * uR * uUnit;
   vUv = vec2(position.x, position.y); vZ = -p.z;
   gl_Position = projectionMatrix * vec4(p, 1.);
 }`;
@@ -92,8 +94,8 @@ void main(){
 /** Camera-facing square of half-size uR. */
 export const BILLBOARD_VERT = /* glsl */ `
 precision highp float;
-in vec3 position; uniform mat4 modelViewMatrix, projectionMatrix; uniform float uR; out vec2 vUv; out float vZ;
-void main(){ vec4 p = modelViewMatrix * vec4(0., 0., 0., 1.); vec2 q = vec2(position.x, position.y * 2. - 1.); p.xy += q * uR; vUv = q; vZ = -p.z; gl_Position = projectionMatrix * p; }`;
+in vec3 position; uniform mat4 modelViewMatrix, projectionMatrix; uniform float uR, uUnit; out vec2 vUv; out float vZ;
+void main(){ vec4 p = modelViewMatrix * vec4(0., 0., 0., 1.); vec2 q = vec2(position.x, position.y * 2. - 1.); p.xy += q * uR * uUnit; vUv = q; vZ = -p.z; gl_Position = projectionMatrix * p; }`;
 
 /** Flat square of half-size uR across the local Z axis. */
 const DISC_VERT = /* glsl */ `
@@ -104,25 +106,25 @@ void main(){ vUv = vec2(position.x, position.y * 2. - 1.); vec4 p = modelViewMat
 /** Stretched along local Z like AXIAL_VERT, with x = 1 always on the side that uAhead points to. */
 const CRESCENT_VERT = /* glsl */ `
 precision highp float;
-in vec3 position; uniform mat4 modelViewMatrix, viewMatrix, projectionMatrix; uniform float uR; uniform vec3 uAhead; out vec2 vUv; out float vZ;
+in vec3 position; uniform mat4 modelViewMatrix, viewMatrix, projectionMatrix; uniform float uR, uUnit; uniform vec3 uAhead; out vec2 vUv; out float vZ;
 void main(){
   vUv = vec2(position.x, position.y * 2. - 1.);
   vec3 c = modelViewMatrix[3].xyz, dir = normalize(modelViewMatrix[2].xyz);
   vec3 side = normalize(cross(dir, projectionMatrix[3][3] > .5 ? vec3(0., 0., -1.) : normalize(c)) + 1e-5);
   if (dot(side, (viewMatrix * vec4(uAhead, 0.)).xyz) < 0.) side = -side;
-  vec3 p = c + (dir * vUv.y + side * vUv.x) * uR; vZ = -p.z; gl_Position = projectionMatrix * vec4(p, 1.);
+  vec3 p = c + (dir * vUv.y + side * vUv.x) * uR * uUnit; vZ = -p.z; gl_Position = projectionMatrix * vec4(p, 1.);
 }`;
 
 /** World-space Bezier ribbon, drawn between uTail and uHead. */
 const RIBBON_VERT = /* glsl */ `
 precision highp float;
-in vec3 position; uniform mat4 viewMatrix, projectionMatrix; uniform float uR, uHead, uTail; uniform vec3 uP[4]; out vec2 vUv; out float vZ;
+in vec3 position; uniform mat4 viewMatrix, projectionMatrix; uniform float uR, uHead, uTail, uUnit; uniform vec3 uP[4]; out vec2 vUv; out float vZ;
 void main(){
   float s = mix(uTail, uHead, position.y), q = 1. - s;
   vec3 w = q * q * q * uP[0] + 3. * q * q * s * uP[1] + 3. * q * s * s * uP[2] + s * s * s * uP[3];
   vec3 d = q * q * (uP[1] - uP[0]) + 2. * q * s * (uP[2] - uP[1]) + s * s * (uP[3] - uP[2]);
   vec3 p = (viewMatrix * vec4(w, 1.)).xyz, side = cross((viewMatrix * vec4(d, 0.)).xyz, projectionMatrix[3][3] > .5 ? vec3(0., 0., -1.) : normalize(p));
-  p += side / max(length(side), 1e-4) * position.x * uR * (.35 + .65 * position.y);
+  p += side / max(length(side), 1e-4) * position.x * uR * uUnit * (.35 + .65 * position.y);
   vUv = position.xy; vZ = -p.z; gl_Position = projectionMatrix * vec4(p, 1.);
 }`;
 
@@ -355,8 +357,9 @@ registerFx('muzzle', (h) => {
       if (past[0] && past[0].base.distanceTo(base) > len * 0.8 + 45 * f.dt) past.length = 0;
       const last = past[0];
       if (f.dt > 0) {
-        const speed = last ? tip.distanceTo(last.tip) / f.dt : 0;
-        const heat = Math.min(1, Math.max(0, speed / len - 6) / 6) * (h.mount.inst.limb?.edge ?? 1);
+        const way = last ? tip.clone().sub(last.tip).divideScalar(f.dt) : new THREE.Vector3(), speed = (f.drift ? way.sub(f.drift) : way).length();
+        // By the length that can be seen. The unit may be drawn smaller than it was built.
+        const heat = Math.min(1, Math.max(0, (speed * 0.85) / tip.distanceTo(base) - 6) / 6) * (h.mount.inst.limb?.edge ?? 1);
         // The tip goes around the hand, not straight from one place to the next.
         const fill = last && heat > 0 ? FILL : 1, reach = tip.distanceTo(base), from = last?.tip.clone().sub(last.base), to = tip.clone().sub(base);
         for (let i = 1; i < fill; i++) {
@@ -389,6 +392,8 @@ export class FxSystem {
   private held = 0;
   /** Length scale for projectiles, normally the unit radius. */
   reach = 10;
+  /** How big the unit is drawn, compared to how it was built. Sprites turn to the camera, so they do not learn that from their place in the world. */
+  readonly size: THREE.IUniform<number> = { value: 1 };
 
   constructor(private shared: RenderShared, private palette: PaletteTexture) {
     this.world.matrixAutoUpdate = false;
@@ -399,7 +404,7 @@ export class FxSystem {
     return new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: FX_HEAD + frag, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation,
-      uniforms: { uG0: s.uG0, uTime: s.uTime, uRes: s.uRes, uPower: s.uPower, ...uniforms }, ...extra,
+      uniforms: { uG0: s.uG0, uTime: s.uTime, uRes: s.uRes, uPower: s.uPower, uUnit: this.size, ...uniforms }, ...extra,
     });
   }
 

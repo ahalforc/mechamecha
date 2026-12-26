@@ -10,6 +10,7 @@
     "dreadnought": "npm run dev -w models-dreadnought",
     "kaiju": "npm run dev -w models-kaiju",
     "swarm": "npm run dev -w models-swarm",
+    "exo": "npm run dev -w models-exo",
     "playground": "npm run dev -w playground",
     "build": "npm run build --workspaces",
     "test": "npm run test --workspaces",

@@ -5,6 +5,8 @@ import type { ShotKind } from '../engine/model/builder.ts';
 import type { Foe } from './foes.ts';
 import type { Game } from './game.ts';
 import { Melee } from './melee.ts';
+import { ExoPilot } from './exo.ts';
+import { Halo } from './halo.ts';
 import type { MechPilot, ShipPilot } from './pilot.ts';
 import { across, shine } from './ray.ts';
 
@@ -147,14 +149,21 @@ export class Arsenal implements Weapons {
   /** Seconds between two salvos, and between two specials. */
   readonly pause: { salvo: number; special: number };
   readonly ship: boolean;
-  /** What a mech does up close. */
+  /** What a mech or an exo does up close. */
   private melee: Melee | null = null;
+  /** The guns of an exo, which float. */
+  private halo: Halo | null = null;
+  /** Small guns make small flashes. */
+  private readonly fine: number;
 
   constructor(private g: Game, private pilot: MechPilot | ShipPilot, private by: Shooter) {
     const { unit } = pilot.actor;
     this.ship = pilot.craft === 'dreadnought';
     this.pause = this.ship ? { salvo: 6, special: 14 } : { salvo: 4.5, special: 0.62 };
+    this.halo = pilot instanceof ExoPilot ? new Halo(g, pilot) : null;
+    this.fine = this.halo ? 0.42 : 1;
     for (const inst of unit.instances) for (const mount of inst.fx) {
+      if (this.halo && !this.halo.fed(inst)) continue;
       const { def } = mount;
       if (def.kind !== 'muzzle') continue;
       const kind = def.shot as ShotKind, battery = batteryOf(kind, inst.def.kind, this.ship), { limb } = inst;
@@ -173,7 +182,7 @@ export class Arsenal implements Weapons {
     // One salvo is worth a few seconds of the main guns.
     const rounds = this.rounds(), sizes = salvo.reduce((a, b) => a + b.size, 0) || 1;
     for (const gun of salvo) gun.damage = (damage * (this.ship ? 5 : 3.4) * gun.size) / sizes / rounds;
-    if (pilot.craft === 'mecha') this.melee = new Melee(g, pilot, by, blade, new Set([...main, ...salvo].flatMap((x) => (x.arm ? [x.arm] : []))));
+    if (pilot.craft === 'mecha' || pilot.craft === 'exo') this.melee = new Melee(g, pilot, by, blade, new Set([...main, ...salvo].flatMap((x) => (x.arm ? [x.arm] : []))));
     // The one thing a ship waits for: worth sixteen seconds of all its batteries, and it goes through everything.
     for (const gun of prow) gun.damage = (damage * 16) / prow.length;
   }
@@ -184,7 +193,7 @@ export class Arsenal implements Weapons {
   get hasSalvo() { return this.guns.salvo.length > 0 || this.guns.blade.length > 0; }
   get names() {
     const { salvo, prow } = this.guns;
-    return { main: this.ship ? 'BATTERIES' : 'MAIN GUNS', salvo: !salvo.length ? 'CUTTING WAVE' : salvo[0]!.mount.inst.def.kind === 'escort' ? 'FIGHTERS' : 'MISSILES', special: this.melee ? this.melee.set.title : prow.length ? 'PROW' : 'BROADSIDE' };
+    return { main: this.ship ? 'BATTERIES' : this.halo ? 'FLOATING GUNS' : 'MAIN GUNS', salvo: !salvo.length ? 'CUTTING WAVE' : salvo[0]!.mount.inst.def.kind === 'escort' ? 'FIGHTERS' : 'MISSILES', special: this.melee ? this.melee.set.title : prow.length ? 'PROW' : 'BROADSIDE' };
   }
 
   get move() { return this.melee?.move ?? 0; }
@@ -192,7 +201,10 @@ export class Arsenal implements Weapons {
   get ready(): [number, number] { return [this.bearing, this.guns.main.length]; }
   get sheet() {
     const { guns: { main, salvo, blade, flak, prow }, names } = this, out: [string, string][] = [];
-    if (main.length) out.push(['MAIN', count(main.length, 'gun')]);
+    if (this.halo) {
+      const { pods } = this.halo, cold = pods.filter((p) => !p.live).length;
+      if (pods.length) out.push(['HALO', cold ? `${pods.length - cold} of ${count(pods.length, 'gun')} run, the core cannot feed more` : `${count(pods.length, 'gun')}, all fed by the core`]);
+    } else if (main.length) out.push(['MAIN', count(main.length, 'gun')]);
     if (this.hasSalvo) out.push([names.salvo, !salvo.length ? 'from the blade' : names.salvo === 'FIGHTERS' ? `${salvo.length} on call` : count(salvo.length, 'tube')]);
     out.push([names.special, this.melee ? `${this.melee.set.all.length - 1} moves, ${blade.length ? count(blade.length, 'edge') : 'bare hands'}` : prow.length ? 'one very big shot' : 'all batteries at once']);
     if (flak.length) out.push(['FLAK', `${count(flak.length, 'barrel')}, automatic`]);
@@ -207,6 +219,7 @@ export class Arsenal implements Weapons {
 
     this.fireMain(dt, t.main || this.broadside > 0, aim, boost * (this.broadside > 0 ? BROADSIDE.haste : 1));
     this.broadside = Math.max(0, this.broadside - dt);
+    if (this.halo && this.queue.length) this.halo.since = 0;
     if (t.salvo && this.salvo >= 1 && this.hasSalvo) { this.salvo = 0; this.used.salvo++; if (this.guns.salvo.length) this.loadSalvo(); else this.melee?.sever(aim); }
     if (this.melee) { this.melee.update(dt * boost, t, aim); this.special = this.melee.ready; this.used.special = this.melee.used; this.pause.special = this.melee.pause; }
     else if (t.melee && this.special >= 1) { this.special = 0; this.used.special++; this.fireProw(); }
@@ -227,6 +240,7 @@ export class Arsenal implements Weapons {
 
   private fireMain(dt: number, on: boolean, aim: THREE.Vector3, haste: number) {
     const { pilot } = this, { main } = this.guns, spinning = new Set<Instance>();
+    if (this.halo) { this.halo.aim.copy(aim); if (on) this.halo.since = 0; }
     this.beat += dt * haste;
     // After a break the guns of a row fire one after the other again. A gun that is still loading keeps loading.
     if (on && this.since > 0.3) for (const gun of main) gun.next = Math.max(gun.next, this.beat + gun.delay * 0.6);
@@ -235,7 +249,7 @@ export class Arsenal implements Weapons {
     const up = this.since < 0.9 ? 1 : 0;
     pilot.arms.L = main.some((x) => x.arm === 'L') ? up : 0;
     pilot.arms.R = main.some((x) => x.arm === 'R') ? up : 0;
-    const limit = this.ship ? 0.62 : 0.85;
+    const limit = this.ship ? 0.62 : this.halo ? 0.5 : 0.85;
     // Batteries that cannot see the target give their power to those that can. Two ships with the same guns hurt the same, wherever those sit.
     const all = this.broadside > 0, route = all ? BROADSIDE.power : this.ship ? Math.min(1.8, 1 / this.loaded) : 1;
     let seeing = 0, total = 0;
@@ -252,6 +266,7 @@ export class Arsenal implements Weapons {
       gun.next = (this.beat - gun.next < dt * haste * 1.5 ? gun.next : this.beat) + 1 / gun.rate;
       if (free) this.shoot(gun, pos, to, route); else this.bend(gun, route);
       pilot.actor.unit.recoil(gun.mount);
+      this.halo?.kick(gun.mount, gun.size);
     }
     this.loaded = all || !total ? 1 : Math.max(0.2, seeing / total);
     if (spinning.size) pilot.actor.spinUp(spinning, dt);
@@ -270,7 +285,7 @@ export class Arsenal implements Weapons {
 
   private shoot(gun: Gun, from: THREE.Vector3, dir: THREE.Vector3, power: number) {
     const { g } = this, { size, color, kind } = gun, damage = gun.damage * power, vis = Math.min(2.4, size), spread = this.ship ? 0.008 : 0.007;
-    g.effects.muzzle(from, dir, 0.35 + vis * 0.55, color);
+    g.effects.muzzle(from, dir, (0.35 + vis * 0.55) * this.fine, color, this.fine < 1);
     if (kind === 'beam') {
       g.shots.beam(from, dir, g.world.layout.radius * 2, damage, Math.min(3, size), color, this.by.mine);
       g.sound.play('beam', from, size);
@@ -280,7 +295,7 @@ export class Arsenal implements Weapons {
     const speed = kind === 'pulse' ? 62 : kind === 'bolt' ? 165 : 140;
     g.shots.fire({
       mine: this.by.mine, look: kind === 'pulse' ? 'pulse' : kind === 'bolt' ? 'bolt' : 'shell', p: from, v: d.multiplyScalar(speed), damage, size: kind === 'pulse' ? 0.8 + size : size, color,
-      life: (g.world.layout.radius * 1.5) / speed, splash: size >= 1.4 ? Math.min(6, size * 1.2) : 0, r: 0.15 + size * 0.15, pierce: kind === 'pulse',
+      life: (g.world.layout.radius * 1.5) / speed, splash: size >= 1.4 ? Math.min(6, size * 1.2) : this.halo && kind === 'shell' && size > 0.6 ? 3 : 0, r: 0.15 + size * 0.15, pierce: kind === 'pulse',
     });
     g.sound.play(size > 1.2 ? 'cannon' : kind === 'pulse' ? 'pulse' : kind === 'bolt' ? 'bolt' : 'gun', from, size);
     if (size > 1.2) this.shake(this.ship ? 0.05 : 0.12);
@@ -326,11 +341,12 @@ export class Arsenal implements Weapons {
     this.muzzle(gun);
     const v = fwd.clone().lerp(new THREE.Vector3(0, 0.5, 0), 0.15).add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).multiplyScalar(0.35)).normalize().multiplyScalar(homing ? 48 : 30).addScaledVector(pilot.vel, 0.5);
     g.shots.fire({
-      mine: this.by.mine, look: homing ? 'homing' : 'missile', p: pos, v, damage: gun.damage, size: 0.5 + Math.min(1.6, gun.size) * 0.7, color: gun.color, life: 3.6, turn: homing ? 7 : 4.6, top: homing ? 105 : 88,
+      mine: this.by.mine, look: homing ? 'homing' : 'missile', p: pos, v, damage: gun.damage, size: (0.5 + Math.min(1.6, gun.size) * 0.7) * (this.halo ? 0.6 : 1), color: gun.color, life: 3.6, turn: homing ? 7 : 4.6, top: homing ? 105 : 88,
       target: target?.solid ? target : this.by.lock, splash: homing ? 0 : this.ship ? 3.4 : 2.6, r: 0.4,
     });
-    g.effects.muzzle(pos, fwd, 0.7, gun.color);
+    g.effects.muzzle(pos, fwd, 0.7 * this.fine, gun.color, this.fine < 1);
     pilot.actor.unit.recoil(gun.mount);
+    this.halo?.kick(gun.mount, gun.size);
     g.sound.play(homing ? 'homing' : 'missile', pos, gun.size);
   }
 

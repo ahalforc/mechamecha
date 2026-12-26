@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { resolve, totalStats, type Blueprint, type BlueprintNode } from '#engine';
 import type { Unit } from '../engine/assembly/unit.ts';
 import { stunts } from '../models/mecha/content/stunts.ts';
-import { catalogues, type Craft } from '../roster.ts';
+import { SIZE, catalogues, type Craft } from '../roster.ts';
 import { FLAG, type Machine, type PlayerState } from '../net/protocol.ts';
 import { Actor } from './actor.ts';
-import { hullOf, middleOf, type Ball } from './hull.ts';
+import { hullOf, middleOf, onFoot, type Ball } from './hull.ts';
+import { supplyOf, type Supply } from './power.ts';
 import type { Coat, View } from './view.ts';
 import type { World } from './world.ts';
 
@@ -20,8 +21,11 @@ export interface Controls {
   /** Boost was pressed in this very frame, or up was. */
   dash: boolean;
   jump: boolean;
-  /** Where the camera looks, in radians. */
+  /** Where the camera looks, in radians. Pitch is positive when it looks down. */
   yaw: number;
+  pitch: number;
+  /** A trigger is down. An exo turns to its target then, and otherwise to wherever it runs. */
+  busy: boolean;
 }
 
 export interface Tuning {
@@ -33,9 +37,9 @@ export interface Tuning {
   recharge: number;
 }
 
-const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-const damp = (a: number, b: number, rate: number, dt: number) => b + (a - b) * Math.exp(-rate * dt);
-const DEG = 180 / Math.PI;
+export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+export const damp = (a: number, b: number, rate: number, dt: number) => b + (a - b) * Math.exp(-rate * dt);
+export const DEG = 180 / Math.PI;
 
 /** Turns the stats of a build into numbers for a fight. A heavy build should feel different, not lose. Mechs and ships fight the same monsters, so they hurt about the same: a ship has the range and the hull, a mech the speed. */
 export function tune(craft: Craft, s: Record<string, number>): Tuning {
@@ -45,6 +49,13 @@ export function tune(craft: Craft, s: Record<string, number>): Tuning {
     damage: 120 + clamp(stat('firepower', 80), 0, 320) * 0.55,
     speed: clamp(9.5 + stat('mobility', 60) * 0.03 - Math.max(0, stat('mass', 80) - 90) * 0.015, 8, 15),
     recharge: clamp(26 + stat('thrust', 80) * 0.09, 26, 52),
+  };
+  // Half the plate of a mech and a little less punch. In return nothing on the field keeps up with it. What the core has left after its guns goes into the thrusters.
+  if (craft === 'exo') return {
+    hp: Math.round(400 + clamp(stat('armor', 80), 0, 200) * 2.4),
+    damage: 84 + clamp(stat('firepower', 180), 0, 360) * 0.345,
+    speed: clamp(14.5 + stat('mobility', 90) * 0.024 - Math.max(0, stat('mass', 30) - 25) * 0.05, 13, 19.5),
+    recharge: clamp(30 + stat('thrust', 100) * 0.06 + clamp(stat('output', 100) + stat('power', -100), 0, 120) * 0.15, 30, 60),
   };
   // The core is no tougher than a mech and far easier to hit. What keeps it alive is the swarm, see `Swarm.absorb`.
   if (craft === 'swarm') return {
@@ -70,6 +81,12 @@ export function loosen(n: BlueprintNode): BlueprintNode {
   return { ...rest, ...(Object.keys(joints).length ? { joints } : {}), ...(children ? { children } : {}) };
 }
 
+/** `widen` is how many degrees the picture opens up at full thrust, `lag` how many seconds the camera hangs behind. */
+export interface Following { height: number; distance: number; side: number; widen?: number; lag?: number }
+
+/** What the player should not feel in the way: guns that float and blades that stick out. */
+const LOOSE = new Set(['drone', 'gun', 'melee']);
+
 /** A build that the player flies: its body, its state and how it moves. */
 export abstract class Pilot {
   readonly actor: Actor;
@@ -93,12 +110,12 @@ export abstract class Pilot {
   /** Seconds left of the bonus speed and damage. */
   overdrive = 0;
   /** Things the game reacts to with dust, noise and shaking. */
-  events: { kind: 'step' | 'land' | 'jump' | 'dash' | 'kick'; force: number; side?: number }[] = [];
+  events: { kind: 'step' | 'land' | 'jump' | 'hop' | 'dash' | 'kick'; force: number; side?: number }[] = [];
   /** Balls that shots can hit, in the world. */
   readonly balls: Ball[];
   private hull: { at: THREE.Vector3; r: number }[];
   /** How the camera follows: height of the pivot, distance, and how far to the side. */
-  abstract readonly camera: { height: number; distance: number; side: number };
+  abstract readonly camera: Following;
   abstract readonly craft: Craft;
   abstract readonly scale: number;
 
@@ -106,21 +123,25 @@ export abstract class Pilot {
   heading = 0;
   /** Counts dashes, so that other pages can tell one from the next. */
   dashes = 0;
+  /** What the core gives and what the guns take, for machines whose guns live off it. */
+  readonly supply: Supply | null;
 
   constructor(protected view: View, readonly bp: Blueprint, craft: Craft, prepare: (unit: Unit) => void, rows: number) {
     const { registry } = catalogues[craft], root = resolve(registry, loosen(bp.root));
-    this.stats = totalStats(registry, root);
+    this.supply = craft === 'exo' ? supplyOf(registry, root) : null;
+    this.stats = this.supply?.stats ?? totalStats(registry, root);
     this.tuning = tune(craft, this.stats);
     this.hp = this.tuning.hp;
     this.actor = new Actor(view, registry);
-    this.actor.groundKinds = craft === 'mecha' ? ['leg', 'knee', 'pelvis'] : [];
-    this.actor.pose.grounded = craft === 'mecha';
+    this.actor.scale = SIZE[craft];
+    this.actor.groundKinds = craft === 'mecha' ? ['leg', 'knee', 'pelvis'] : craft === 'exo' ? ['leg'] : [];
+    this.actor.pose.grounded = onFoot(craft);
     this.coat = view.coat(bp, root, rows);
     this.actor.build(root, this.coat.rowOf, { coat: this.coat, prepare });
     this.actor.update(0.05, 0, { deploy: 0, aim: null, throttle: 0, power: 1, idle: false });
     // Drones come and go. The body is what is left when they are away.
     const { unit } = this.actor;
-    this.box.setFromPoints(unit.instances.filter((i) => i.def.kind !== 'drone').flatMap((i) => unit.corners(i.path, false)));
+    this.box.setFromPoints(unit.instances.filter((i) => !LOOSE.has(i.def.kind)).flatMap((i) => unit.corners(i.path, false)));
     this.box.getSize(this.size);
     this.hull = hullOf(craft, this.box.min.toArray(), this.box.max.toArray());
     this.balls = this.hull.map(({ r }) => ({ p: new THREE.Vector3(), r }));
@@ -134,7 +155,7 @@ export abstract class Pilot {
 
   /** Refreshes the balls that shots can hit. A ship takes them along when it banks. */
   placeBalls() {
-    if (this.craft === 'mecha') this.hull.forEach(({ at }, i) => this.balls[i]!.p.copy(this.pos).add(at));
+    if (onFoot(this.craft)) this.hull.forEach(({ at }, i) => this.balls[i]!.p.copy(this.pos).add(at));
     else this.hull.forEach(({ at }, i) => this.balls[i]!.p.copy(at).applyMatrix4(this.actor.matrix));
   }
 
@@ -152,8 +173,8 @@ export abstract class Pilot {
     this.grounded = !!(s.flags & FLAG.ground); this.boosting = !!(s.flags & FLAG.boost); this.overdrive = s.flags & FLAG.overdrive ? 1 : 0;
     this.hp = s.hp * this.tuning.hp;
     this.actor.yaw = yaw;
-    if (this.dashes !== s.dash) { if (this.seen) this.events.push({ kind: 'dash', force: this.craft === 'mecha' ? 1 : 2 }); this.dashes = s.dash; }
-    if (this.seen && this.craft === 'mecha') { if (flying && this.grounded && fall < -8) this.events.push({ kind: 'land', force: clamp(-fall / 40, 0.2, 1) }); else if (!flying && !this.grounded && this.vel.y > 6) this.events.push({ kind: 'jump', force: 1 }); }
+    if (this.dashes !== s.dash) { if (this.seen) this.events.push({ kind: 'dash', force: onFoot(this.craft) ? 1 : 2 }); this.dashes = s.dash; }
+    if (this.seen && onFoot(this.craft)) { if (flying && this.grounded && fall < -8) this.events.push({ kind: 'land', force: clamp(-fall / 40, 0.2, 1) }); else if (!flying && !this.grounded && this.vel.y > 6) this.events.push({ kind: 'jump', force: 1 }); }
     this.seen = true;
     this.trace(dt, s, before, aim);
   }
@@ -177,7 +198,7 @@ export abstract class Pilot {
   dispose() { this.actor.dispose(); this.view.strip(this.coat); }
 }
 
-type Angles = Record<string, number>;
+export type Angles = Record<string, number>;
 const LEGS = ['L.hipPitch', 'R.hipPitch', 'L.knee', 'R.knee', 'L.ankle', 'R.ankle', 'hipRoll', 'hipTwist'] as const;
 const STAND: Angles = { 'L.hipPitch': -8, 'R.hipPitch': -2, 'L.knee': 14, 'R.knee': 10, 'L.ankle': -7, 'R.ankle': -8, hipRoll: 8, hipTwist: 12 };
 /** Sliding along the ground on thrusters, one leg ahead. */
@@ -196,7 +217,7 @@ const BURN = { boost: 11, lift: 8, both: 4, dash: 7, kick: 3 };
 const CEILING = 66;
 
 /** A value that hangs on a spring. It runs past where it is going, and settles. That is all it takes to give a machine some weight. */
-class Spring {
+export class Spring {
   v = 0;
   constructor(private stiff: number, private loss: number, public x = 0) {}
   to(goal: number, dt: number) {
@@ -205,31 +226,55 @@ class Spring {
   }
 }
 
+/** How a body on two legs carries itself. The angles are the same for all of them, only what brings them about differs. */
+export interface Gait {
+  /** What a metre per second counts for. A small one that runs as fast as a big one is not leaning as far. */
+  pace: number;
+  /** Walk cycles per second at most, and metres that one takes for each metre of height. */
+  cadence: number;
+  stride: number;
+  /** How far it lies down in full flight, and how much of the way up or down it then turns into. */
+  prone: number;
+  climb: number;
+  /** Stiffness and loss of the springs that lean it, forward and to the side. */
+  spring: readonly [number, number, number, number];
+}
+const MECH: Gait = { pace: 1, cadence: 9, stride: 1, prone: 26, climb: 0, spring: [95, 12, 80, 10] };
+
 export class MechPilot extends Pilot {
-  readonly craft = 'mecha' as const;
-  readonly scale = 5;
-  readonly camera: { height: number; distance: number; side: number };
+  readonly craft: 'mecha' | 'exo';
+  readonly scale: number = 5;
+  readonly camera: Following;
   /** Position in the walk cycle, in radians. One step is half a turn. */
-  private gait = 0;
+  protected gait = 0;
   /** How far the knees give, 1 for a hard landing. */
-  private crouch = new Spring(150, 13);
-  private leanX = new Spring(95, 12);
-  private leanY = new Spring(80, 10);
-  private air = 0;
-  private skate = 0;
-  private soar = 0;
+  protected crouch = new Spring(150, 13);
+  private leanX: Spring;
+  private leanY: Spring;
+  protected air = 0;
+  protected skate = 0;
+  protected soar = 0;
+  /** Degrees that something else tips it to the side, like a wall under its feet. */
+  protected tip = 0;
+  /** Feet that run although there is no ground under them, and how fast they do if it is not along the ground. */
+  protected treads = false;
+  protected tread = 0;
+  /** 0..1: how low it stays. */
+  protected stoop = 0;
+  /** Lies in the air instead of hanging in it. */
+  protected get flat() { return this.boosting; }
   /** 0..1: feet dug in. */
   skid = 0;
   /** Seconds left of a dash. */
   dashing = 0;
   private raise = { L: 0, R: 0 };
-  private was = new THREE.Vector3();
+  protected was = new THREE.Vector3();
   /** Speed and heading of the last frame, and what they changed by, evened out. */
   private before = { vel: new THREE.Vector3(), yaw: 0 };
   private push = new THREE.Vector3();
   private turning = 0;
   /** A wall it touched, which way that faces, and how many seconds ago. */
-  private wall = { x: 0, z: 0, ago: 9 };
+  protected wall = { x: 0, z: 0, ago: 9 };
   /** Seconds of a melee lunge that is still pushing forward, and how much of its speed is left after it. */
   lunge = 0;
   stop = 1;
@@ -240,9 +285,11 @@ export class MechPilot extends Pilot {
   /** On its way down with the blade first. Nothing but the ground, or somebody's back, ends it. */
   diving = false;
 
-  constructor(view: View, bp: Blueprint, prepare: (unit: Unit) => void, rows: number) {
-    super(view, bp, 'mecha', prepare, rows);
-    const h = clamp(this.size.y, 8, 13);
+  constructor(view: View, bp: Blueprint, prepare: (unit: Unit) => void, rows: number, craft: 'mecha' | 'exo' = 'mecha', protected carriage: Gait = MECH) {
+    super(view, bp, craft, prepare, rows);
+    this.craft = craft;
+    const h = clamp(this.size.y, 8, 13), [stiff, loss, stiffY, lossY] = carriage.spring;
+    this.leanX = new Spring(stiff, loss); this.leanY = new Spring(stiffY, lossY);
     this.camera = { height: h * 0.98, distance: h * 1.55, side: clamp(this.size.x * 0.5, 3.2, 5) };
   }
 
@@ -324,14 +371,14 @@ export class MechPilot extends Pilot {
   }
 
   /** Feet on the ground again. */
-  private touch(force: number, fast: number) {
+  protected touch(force: number, fast: number) {
     this.crouch.v += force * 21;
     this.events.push({ kind: 'land', force });
     if (force > 0.72 && !this.diving && !this.lunge && fast < this.tuning.speed * 0.6) this.actor.unit.act(stunts.touchdown, null);
   }
 
   /** What the body does in a dash that goes `ahead` and to the `left`. */
-  private stunt(ahead: number, left: number) {
+  protected stunt(ahead: number, left: number) {
     const { unit } = this.actor, side = left > 0 ? 'L' : 'R';
     if (Math.abs(left) > Math.abs(ahead) * 1.2) unit.act(this.grounded ? stunts.slip : stunts.roll, null, side); else unit.act(ahead > 0 ? stunts.dart : stunts.recoil, null, side);
   }
@@ -347,9 +394,9 @@ export class MechPilot extends Pilot {
     this.animate(dt, this.actor.yaw, aim);
   }
 
-  private animate(dt: number, yaw: number, aim: THREE.Vector3) {
-    const { vel, pos, actor, before, push } = this, { joints } = actor.pose, fx = Math.sin(yaw), fz = Math.cos(yaw);
-    const ahead = vel.x * fx + vel.z * fz, left = vel.x * fz - vel.z * fx, speed = Math.hypot(ahead, left);
+  protected animate(dt: number, yaw: number, aim: THREE.Vector3) {
+    const { vel, pos, actor, before, push, carriage: { pace, cadence, stride: wide, prone, climb } } = this, { joints } = actor.pose, fx = Math.sin(yaw) * pace, fz = Math.cos(yaw) * pace;
+    const ahead = vel.x * fx + vel.z * fz, left = vel.x * fz - vel.z * fx, speed = Math.max(Math.hypot(ahead, left), this.tread);
     if (dt > 0) {
       const k = 1 - Math.exp(-13 * dt), spin = yaw - before.yaw, clip = 120;
       push.x += (clamp((vel.x - before.vel.x) / dt, -clip, clip) - push.x) * k; push.z += (clamp((vel.z - before.vel.z) / dt, -clip, clip) - push.z) * k;
@@ -361,12 +408,12 @@ export class MechPilot extends Pilot {
     // The legs turn toward where the mech is going and the body keeps facing its target. Backwards, they walk in reverse.
     let turn = speed > 0.8 ? Math.atan2(left, ahead) * DEG : 0, way = 1;
     if (Math.abs(turn) > 100) { turn -= Math.sign(turn) * 180; way = -1; }
-    const reach = this.size.y / 11, stride = (8.4 + Math.min(1, speed / 22) * 5) * reach, was = this.gait;
-    this.gait += (way * speed * dt * Math.PI * 2) / stride;
-    this.air = damp(this.air, this.grounded ? 0 : 1, 10, dt);
+    const reach = (this.size.y / 11) * wide * pace, stride = (8.4 + Math.min(1, speed / 22) * 5) * reach, was = this.gait;
+    this.gait += way * Math.min(speed / stride, cadence) * dt * Math.PI * 2;
+    this.air = damp(this.air, this.grounded || this.treads ? 0 : 1, 10, dt);
     this.skate = damp(this.skate, this.grounded && (this.boosting || this.dashing > 0 || this.lunge > 0) ? 1 : 0, 10, dt);
-    this.soar = damp(this.soar, !this.grounded && this.boosting && ahead > this.tuning.speed ? 1 : 0, this.boosting ? 5 : 8, dt);
-    const crouch = clamp(this.crouch.to(0, dt), -0.22, 1.15), { air, skate, skid, soar } = this;
+    this.soar = damp(this.soar, !this.grounded && !this.treads && this.flat && ahead > this.tuning.speed * pace ? 1 : 0, this.boosting ? 5 : 8, dt);
+    const crouch = clamp(this.crouch.to(this.stoop, dt), -0.22, 1.15), { air, skate, skid, soar } = this;
     if (this.grounded && skate < 0.5 && skid < 0.4 && speed > 2 && Math.floor(was / Math.PI) !== Math.floor(this.gait / Math.PI)) {
       this.events.push({ kind: 'step', force: Math.min(1, speed / 14), side: Math.floor(this.gait / Math.PI) & 1 ? -1 : 1 });
       this.crouch.v += Math.min(1, speed / 14) * 1.9; // the knees take every step
@@ -377,7 +424,7 @@ export class MechPilot extends Pilot {
       'L.hipPitch': -9 - 5 * run + s * A, 'R.hipPitch': -9 - 5 * run - s * A, 'L.knee': 14 + Math.max(0, -k) * lift, 'R.knee': 14 + Math.max(0, k) * lift,
       'L.ankle': -5 - s * 16 + Math.max(0, s) * 14 * run, 'R.ankle': -5 + s * 16 + Math.max(0, -s) * 14 * run, hipRoll: 4, hipTwist: 4,
     };
-    const up = clamp((vel.y + 4) / 12, 0, 1);
+    const up = clamp((vel.y + 4) / 12, 0, 1), rising = Math.atan2(vel.y * pace, Math.max(4, speed)) * DEG;
     for (const j of LEGS) {
       const step = STAND[j]! + (walk[j]! - STAND[j]!) * go, glide = step + (SKATE[j]! - step) * skate, land = glide + (SKID[j]! - glide) * skid, hover = FALL[j]! + (RISE[j]! - FALL[j]!) * up, fly = hover + (SOAR[j]! - hover) * soar;
       joints[j] = land + (fly - land) * air;
@@ -387,10 +434,10 @@ export class MechPilot extends Pilot {
     // It leans into its speed, further into any change of it, into turns, and back a little to look up.
     const dy = aim.y - (pos.y + this.size.y * 0.72), flat = Math.max(4, Math.hypot(aim.x - pos.x, aim.z - pos.z)), pitch = clamp(Math.atan2(dy, flat) * DEG, -50, 70);
     const brisk = this.boosting || this.dashing;
-    const leanX = this.leanX.to(clamp(ahead * (brisk ? 0.95 : 0.55 + run * 0.2) + shoveAhead * 0.13, -20, 28) * (1 - skid) + soar * 26 - skid * 17 * Math.sign(ahead || 1) - pitch * 0.22 * (1 - soar) + Math.max(0, crouch) * 12, dt);
+    const leanX = this.leanX.to(clamp(ahead * (brisk ? 0.95 : 0.55 + run * 0.2) + shoveAhead * 0.13, -20, 28) * (1 - skid) + soar * (prone - rising * climb) - skid * 17 * Math.sign(ahead || 1) - pitch * 0.22 * (1 - soar) + Math.max(0, crouch) * 12, dt);
     const leanY = this.leanY.to(clamp(-left * (brisk ? 0.62 : 0.5) - shoveLeft * 0.11 - this.turning * Math.min(speed, 30) * 0.3, -27, 27), dt);
     const sway = go * (1 - skate) * (1 - air) * (1 - skid);
-    actor.pose.attitude = [leanX, 0, leanY + s * 2.2 * sway];
+    actor.pose.attitude = [leanX, 0, leanY + this.tip + s * 2.2 * sway];
     joints.waistYaw = clamp(turn * (1 - soar * 0.6), -48, 48) + s * (6 + 5 * run) * sway;
     joints.waistPitch = clamp(-leanX * 0.75 * (1 - soar * 0.8), -24, 24);
     joints.neckPitch = -leanX * (0.5 + soar * 0.35);
@@ -420,7 +467,7 @@ export type Flyer = 'dreadnought' | 'swarm';
 export class ShipPilot extends Pilot {
   readonly scale: number;
   private hand: Handling;
-  readonly camera: { height: number; distance: number; side: number };
+  readonly camera: Following;
   /** Set by W and S, and stays where it is. */
   engine = 0.35;
   private turn = 0;
@@ -492,7 +539,3 @@ export class ShipPilot extends Pilot {
     actor.pose.height = 0;
   }
 }
-
-/** `rows` is how many colours of its own the machine may have. */
-export const board = (view: View, craft: Craft, bp: Blueprint, prepare: (unit: Unit) => void, rows = 8): MechPilot | ShipPilot =>
-  (craft === 'mecha' ? new MechPilot(view, bp, prepare, rows) : new ShipPilot(view, bp, craft, prepare, rows));

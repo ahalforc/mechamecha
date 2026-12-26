@@ -5,6 +5,7 @@ import { scatter } from './effects.ts';
 import type { Foe } from './foes.ts';
 import type { Game } from './game.ts';
 import { sweep } from './hit.ts';
+import { onFoot } from './hull.ts';
 
 /**
  * What can be seen on a monster for as long as it does something: light that gathers, a beam that burns, dust. Each page
@@ -62,7 +63,7 @@ function kaiju(f: Foe, dt: number, g: Game) {
       g.view.sprites.emit('spark', p, { size: 0.12, color: glow, life: 0.6, vel: ahead.clone().multiplyScalar(80) });
     }
     to.divideScalar(max(d, 1e-3));
-    if (pilot.alive && d < 75 && to.dot(ahead) > 0.25) { const push = (1 - d / 90) * (pilot.craft === 'mecha' ? 78 : 30) * dt; pilot.shove(to.x * push, push * 0.12, to.z * push); g.rig.shake(dt * 0.8); }
+    if (pilot.alive && d < 75 && to.dot(ahead) > 0.25) { const push = (1 - d / 90) * (onFoot(pilot.craft) ? 78 : 30) * dt; pilot.shove(to.x * push, push * 0.12, to.z * push); g.rig.shake(dt * 0.8); }
   }
 }
 

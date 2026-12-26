@@ -1,5 +1,6 @@
 import { definePart, range, squircle, type V2 } from '#engine';
 import { horn } from '../monsters/_kit.ts';
+import { PAD } from './pad.ts';
 
 /** What a city does not build itself. One bone each, so a prop is one draw call. A person here would be 0.62 units tall. */
 
@@ -51,10 +52,10 @@ export const crystal = definePart({
 export const pad = definePart({
   id: 'scene.pad', kind: 'scene', name: 'Landing pad', blurb: 'Home plate.',
   build(b) {
-    b.cyl(12, 1.6, { seg: 32, at: [0, -0.62, 0], mat: 'frame', bevel: 0.2 });
-    b.cyl(10.6, 0.1, { seg: 32, at: [0, 0.2, 0], mat: 'joint' });
+    b.cyl(PAD.rim, 1.6, { seg: 32, at: [0, -0.62, 0], mat: 'frame', bevel: 0.2 });
+    b.cyl(PAD.deck, 0.1, { seg: 32, at: [0, PAD.rise - 0.05, 0], mat: 'joint' });
     b.torus(8.6, 0.05, { axis: 'y', band: [0.5, 0.05], at: [0, 0.27, 0], seg: 40, mat: 'hazard', panel: 0 });
     b.radial(12, () => { b.box([0.7, 0.16, 0.3], { at: [0, 0.22, 11.3], mat: 'light', bevel: 0.03 }); b.box([0.3, 0.05, 1.5], { at: [0, 0.27, 7.0], mat: 'white', bevel: 0 }); });
-    b.radial(4, () => { b.box([2.4, 1.1, 1.2], { at: [0, 0.5, 12.6], mat: 'steel', bevel: 0.12 }); b.box([1.6, 0.12, 0.1], { at: [0, 0.8, 11.96], mat: 'light', bevel: 0 }); }, { start: 45 });
+    b.radial(PAD.crates, () => { b.box([PAD.half[0] * 2, 1.1, PAD.half[1] * 2], { at: [0, PAD.top - 0.55, PAD.out], mat: 'steel', bevel: 0.12 }); b.box([1.6, 0.12, 0.1], { at: [0, 0.8, 11.96], mat: 'light', bevel: 0 }); }, { start: PAD.start });
   },
 });

@@ -24,6 +24,8 @@ type Walls = readonly [slot: Slot, bias?: number];
 /** Pours boxes and roofs straight into vertex lists. */
 export class Mason {
   pos: number[] = []; nor: number[] = []; uv: number[] = []; dat: number[] = [];
+  /** Goes on every bare wall. 1 is for what a camera behind somebody small may look through. */
+  tag = 0;
   private x = 0; private y = 0; private z = 0; private c = 1; private s = 0;
 
   /** Everything after this is relative to here. */
@@ -31,7 +33,7 @@ export class Mason {
   get count() { return this.pos.length / 3; }
 
   /** A flat piece with its corners against the clock. `uv` in windows. */
-  face(p: readonly (readonly [number, number, number])[], slot: number, bias: number, mark = 0, uv: readonly (readonly [number, number])[] = []) {
+  face(p: readonly (readonly [number, number, number])[], slot: number, bias: number, mark = this.tag, uv: readonly (readonly [number, number])[] = []) {
     const { c, s } = this, w = p.map(([x, y, z]) => [this.x + c * x + s * z, this.y + y, this.z + c * z - s * x] as const), [a, b, d] = w as [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -167,6 +169,7 @@ export function rubble(m: Mason, p: Plot, most: number) {
 export function tree(m: Mason, x: number, y: number, z: number, k: number, palm = false) {
   const h = palm ? 3.6 + k * 1.8 : 2.4 + k * 1.9;
   m.stand(x, y, z, k * 6);
+  m.tag = 1;
   if (palm) {
     m.drum(0.16, -0.5, h, 'hazard', { sides: 3, bias: -1.6, top: 0.7 });
     for (let i = 0; i < 6; i++) {
@@ -174,11 +177,13 @@ export function tree(m: Mason, x: number, y: number, z: number, k: number, palm 
       // Leaves are seen from below as well.
       m.face(leaf, S.trim, bias); m.face([leaf[0], leaf[2], leaf[1]], S.trim, bias - 0.5);
     }
+    m.tag = 0;
     return;
   }
   m.drum(0.14, -0.5, h * 0.5, 'hazard', { sides: 3, bias: -2 });
   m.drum(h * 0.3, h * 0.26, h * 0.62, 'trim', { sides: 5, top: 1.12, bias: k - 0.9 });
   m.drum(h * 0.336, h * 0.62, h * 1.04, 'trim', { sides: 5, top: 0.3, bias: k - 0.3 });
+  m.tag = 0;
 }
 
 export function car(m: Mason, x: number, y: number, z: number, turn: number, k: number) {

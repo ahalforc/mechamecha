@@ -44,6 +44,8 @@ export class View {
   readonly pipeline: PixelPipeline;
   /** For land, water and houses. */
   readonly town: THREE.RawShaderMaterial;
+  /** Creatures, machines and trees closer to the camera than this are not drawn. */
+  private readonly cut = { value: 0 };
   readonly palette = new PaletteTexture();
   readonly decals = new DecalAtlas();
   readonly scene = new THREE.Scene();
@@ -76,8 +78,8 @@ export class View {
     const { shared } = this, shadow = shared.renderShadow.bind(shared);
     shared.renderShadow = (scene, f) => { if (!this.late) shadow(scene, f); };
     this.dress();
-    this.town = townMaterial(this.shared.hull);
-    this.skins = new Skins(this.scene, this.shared.hull, this.shared.shadowMat);
+    this.town = townMaterial(this.shared.hull, this.cut);
+    this.skins = new Skins(this.scene, this.shared.hull, this.shared.shadowMat, this.cut);
     [FLASH, HURT, this.sector.ground, ...wildlife.map((w) => w.livery)].forEach((l, i) => this.palette.setRow(i, l));
     this.sprites = new Sprites(this.shared);
     this.fog = this.makeFog();
@@ -231,7 +233,7 @@ export class View {
   }
   private bounds = new THREE.Sphere();
 
-  render(dt: number, f: { lights: Light[]; focus: THREE.Vector3; shade: number; scale: number; power: number; selected: number }) {
+  render(dt: number, f: { lights: Light[]; focus: THREE.Vector3; shade: number; scale: number; power: number; selected: number; clear?: { near: number; mine: object } }) {
     this.time += dt;
     this.temporary = this.temporary.filter((l) => (l.age += dt) < l.life);
     const { camera, look, seen } = this, e = camera.matrixWorld.elements, u = this.fog.material.uniforms;
@@ -239,6 +241,8 @@ export class View {
     const t = Math.tan((camera.fov * Math.PI) / 360);
     u.uR!.value.set(e[0], e[1], e[2]); u.uU!.value.set(e[4], e[5], e[6]); u.uF!.value.set(-e[8]!, -e[9]!, -e[10]!);
     u.uHalf!.value.set(t * camera.aspect, t); u.uEye!.value = e[13]; u.uSky!.value = sectors.indexOf(this.sector);
+    this.sprites.close.value = f.scale < 2 ? 1.7 : 0;
+    this.cut.value = f.clear?.near ?? 0; this.skins.mine = f.clear?.mine;
     this.sprites.update(dt);
     this.sprites.flush();
     this.stage();

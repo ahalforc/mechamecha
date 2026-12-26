@@ -174,6 +174,10 @@ export interface Pose {
   attitude?: readonly [number, number, number];
   /** Optional animation layered on top, same addressing as `joints` (added to it). */
   loop?(t: number): { joints?: Record<string, number>; height?: number; attitude?: readonly [number, number, number] };
+  /** Channels that stay with the pose in combat mode too, instead of going to their `deploy` position. For a game that moves wings by itself. */
+  holds?: readonly string[];
+  /** How quickly the joints take up new angles, per second. 9 if it does not say. A game that moves a light body wants more. */
+  ease?: number;
   /** Engine output while this pose is held, 0..1. */
   throttle?: number;
   /** Turns every gun that can aim this many degrees off the bow: port guns to port, starboard guns to starboard, middle ones to port. */

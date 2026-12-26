@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { h } from '../engine/ui/dom.ts';
 import type { Foe } from '../game/foes.ts';
 import type { Game } from '../game/game.ts';
+import { onFoot } from '../game/hull.ts';
 import type { Ghost } from '../game/ghost.ts';
 import { KEYS } from './hangar.ts';
 
@@ -45,7 +46,7 @@ export class Hud {
   begin(accent: string) {
     this.accent = accent; this.ghost = 1; this.shown = 0;
     this.tips.className = 'tips';
-    this.guns[2]!.el.firstChild!.textContent = this.game.pilot.craft === 'mecha' ? 'E  F' : 'E';
+    this.guns[2]!.el.firstChild!.textContent = onFoot(this.game.pilot.craft) ? 'E  F' : 'E';
     this.tips.replaceChildren(...KEYS[this.game.pilot.craft].map(([k, v]) => h('span', {}, h('kbd', {}, k), v)));
   }
 
@@ -104,7 +105,7 @@ export class Hud {
       el.classList.toggle('on', f === game.lock);
     });
 
-    const { names, ready: [some, most] } = arsenal, ship = pilot.craft !== 'mecha', rows: [string, string, number][] = [
+    const { names, ready: [some, most] } = arsenal, ship = !onFoot(pilot.craft), rows: [string, string, number][] = [
       [names.main, `${some}/${most}`, most ? some / most : 0],
       [names.salvo, arsenal.salvo >= 1 ? 'READY' : `${((1 - arsenal.salvo) * arsenal.pause.salvo).toFixed(1)}`, arsenal.salvo],
       [names.special, arsenal.special >= 1 ? 'READY' : `${((1 - arsenal.special) * arsenal.pause.special).toFixed(1)}`, arsenal.special],
@@ -226,7 +227,7 @@ export class Hud {
   }
 
   private radar(x: number, y: number, r: number, live: Foe[]) {
-    const { ctx, accent, game } = this, { pilot } = game, range = pilot.craft === 'mecha' ? 110 : 170;
+    const { ctx, accent, game } = this, { pilot } = game, range = onFoot(pilot.craft) ? 110 : 170;
     ctx.fillStyle = 'rgb(3 6 8 / .62)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
     ctx.strokeStyle = accent; ctx.globalAlpha = 0.45; ctx.lineWidth = 1;
     for (const k of [1, 0.55]) { ctx.beginPath(); ctx.arc(x, y, r * k, 0, 7); ctx.stroke(); }

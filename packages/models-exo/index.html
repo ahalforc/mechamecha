@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MODELS // EXO</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23ffd35a' d='M3 0h2v1h1v2H5v1H3V3H2V1h1zM2 4h4v2H5v2H4V6H3v2H2zM0 2h1v3H0zM7 2h1v3H7z'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script>
+      // A mistake in a part file, such as a missing import, can stop everything from loading. Say so instead of staying blank.
+      addEventListener('error', (e) => {
+        const app = document.getElementById('app');
+        if (app.childElementCount || !e.message) return;
+        const note = document.createElement('pre');
+        note.style.cssText = 'color:#ff8a5c;background:#000;margin:0;min-height:100vh;box-sizing:border-box;padding:40px;font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap';
+        note.textContent = `Nothing could load.\n\n${e.message}\n${e.filename.replace(location.origin, '').split('?')[0]}`;
+        app.append(note);
+      });
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

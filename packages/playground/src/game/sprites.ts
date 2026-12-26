@@ -21,8 +21,8 @@ const COVERS = new Set<SpriteKind>(['smoke', 'mark']);
 const VERT = /* glsl */ `
 precision highp float;
 in vec3 position; in vec3 iPos, iAxis, iSide, iCol; in vec4 iDat;
-uniform mat4 viewMatrix, projectionMatrix;
-out vec2 vUv; out float vZ; flat out vec3 vCol; flat out vec4 vDat;
+uniform mat4 viewMatrix, projectionMatrix; uniform float uClose;
+out vec2 vUv; out float vZ; flat out vec3 vCol; flat out vec4 vDat; flat out float vDim;
 void main(){
   float size = iDat.x; int kind = int(iDat.y + .5);
   vUv = vec2(position.x, position.y * 2. - 1.); vCol = iCol; vDat = iDat;
@@ -39,13 +39,16 @@ void main(){
     float s = kind == 5 || kind == 2 ? iDat.w * 6.2832 : 0.;
     p = (viewMatrix * vec4(iPos, 1.)).xyz + vec3(mat2(cos(s), -sin(s), sin(s), cos(s)) * vUv * size, 0.);
   }
+  // A camera that hangs close behind something small would be blinded by every blast, and walk through all of the dust.
+  float gap = max(0., -(viewMatrix * vec4(iPos, 1.)).z) / (size * uClose + 1e-4);
+  vDim = uClose <= 0. || kind > 5 ? 1. : kind == 5 ? smoothstep(.15, 1., gap / 3.) : mix(.2, 1., smoothstep(.2, 1., gap));
   vZ = -p.z; gl_Position = projectionMatrix * vec4(p, 1.);
 }`;
 
 const FRAG = /* glsl */ `
 ${COMMON}
 uniform sampler2D uG0; uniform float uTime;
-in vec2 vUv; in float vZ; flat in vec3 vCol; flat in vec4 vDat; out vec4 o;
+in vec2 vUv; in float vZ; flat in vec3 vCol; flat in vec4 vDat; flat in float vDim; out vec4 o;
 vec3 heat(float i){ float by = bayer4(gl_FragCoord.xy); i = floor(i * 6. + by * .95) / 6.; return vCol * min(i, 1.) * 1.1 + mix(vCol, vec3(1.), .7) * smoothstep(.8, 1.35, i) * .72; }
 void main(){
   int kind = int(vDat.y + .5); float t = vDat.z, seed = vDat.w * 50., size = vDat.x, d = length(vUv), x = abs(vUv.x), y = vUv.y, i = 0.;
@@ -63,7 +66,7 @@ void main(){
   else if (kind == 3) i = smoothstep(.13 * (1. - t) + .03, 0., abs(d - .9)) * (1. - t) * 1.2 + smoothstep(.5, .95, d) * step(d, .92) * .22 * (1. - t);
   else if (kind == 4) { float w = noise2(vUv * 4. + vec2(seed, uTime * 5.)); i = smoothstep(.62, .3, d + (w - .5) * .25) * 1.5 + smoothstep(1., .45, d) * .4; }
   else if (kind == 5) {
-    float n = noise2(vUv * 2.2 + seed) * .6 + noise2(vUv * 5.5 + seed * 2.) * .4, a = smoothstep(1., .25, d + (n - .4) * .8) * (1. - t) * 1.25;
+    float n = noise2(vUv * 2.2 + seed) * .6 + noise2(vUv * 5.5 + seed * 2.) * .4, a = smoothstep(1., .25, d + (n - .4) * .8) * (1. - t) * 1.25 * vDim;
     if (a < bayer4(gl_FragCoord.xy)) discard;
     o = vec4(vCol * (.55 + floor((n + vUv.y * .25) * 4.) / 4. * .9), 1.); return;
   }
@@ -91,6 +94,7 @@ void main(){
     i *= 1. - smoothstep(.55, 1., t);
   }
   else { float a = atan(vUv.y, vUv.x), n = noise2(vec2(a * 4. + seed, uTime * 9.)); i = smoothstep(.12, .02, abs(d - .86 - (n - .5) * .08)) * (.5 + n) + smoothstep(.07, .01, abs(d - .58)) * step(.45, fract(a * 2.55 + seed)) * .6; i *= 1. - t * t; }
+  i *= vDim;
   if (i < .07) discard;
   o = vec4(heat(i), 0.);
 }`;
@@ -160,6 +164,8 @@ const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1), tmp = new 
 
 export class Sprites {
   readonly object = new THREE.Group();
+  /** Blasts and dust fade when the camera is closer to them than this many times their size. 0 for never. */
+  readonly close = { value: 0 };
   private covers: Batch;
   private lights: Batch;
   private live: Particle[] = [];
@@ -170,7 +176,7 @@ export class Sprites {
       name: 'sprites', glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
       // A sprite that adds light writes no alpha. One that covers writes it.
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation,
-      uniforms: { uG0: shared.fx.uG0, uTime: shared.fx.uTime },
+      uniforms: { uG0: shared.fx.uG0, uTime: shared.fx.uTime, uClose: this.close },
     });
     this.covers = new Batch(material, -50);
     this.lights = new Batch(material, 50);

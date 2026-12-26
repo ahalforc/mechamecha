@@ -45,7 +45,7 @@ const paintAccent = () => root.style.setProperty('--accent', accent());
 function joinSheet() {
   const field = h('input', { type: 'text', maxLength: NAME_LENGTH, value: recall('name', ''), placeholder: 'YOUR NAME', 'aria-label': 'Your name', spellcheck: false });
   const go = h('button', { type: 'submit', class: 'launch' }, 'JOIN THE BATTLE');
-  const form = h('form', { class: 'sheet join panel' }, h('h2', {}, 'PLAYGROUND'), h('p', {}, 'One battle, and everybody is in it. Bring a mech, a ship or a swarm. Every fifth wave something very large turns up.'), field, go, software && h('p', { class: 'hint slow' }, NO_CARD));
+  const form = h('form', { class: 'sheet join panel' }, h('h2', {}, 'PLAYGROUND'), h('p', {}, 'One battle, and everybody is in it. Bring a mech, an exo, a ship or a swarm. Every fifth wave something very large turns up.'), field, go, software && h('p', { class: 'hint slow' }, NO_CARD));
   form.onsubmit = (e) => { e.preventDefault(); const name = cleanName(field.value); if (!name) { field.focus(); return; } keep('name', name); game.enter(name); };
   return form;
 }

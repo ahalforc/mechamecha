@@ -224,7 +224,7 @@ export class Unit {
     if (!pose.grounded && !this.pinned && this.hover?.pose !== pose) this.hover = { pose, y: [this.hoverHeight(s, 0), this.hoverHeight(s, 1)] }; // borrows the bones, so it comes first
     this.deploy = damp(this.deploy, s.deploy, 5, dt);
     const loop = s.idle ? pose.loop?.(s.time) : undefined;
-    const ease = this.settled ? 9 : 1e6;
+    const ease = this.settled ? pose.ease ?? 9 : 1e6;
     for (const i of this.instances) if (i.limb === i) delete i.edge;
     for (const [limb, cut] of this.cuts) if ((cut.age += dt) > cut.swing.time) this.cuts.delete(limb); else this.whet(cut);
 
@@ -368,7 +368,7 @@ export class Unit {
   private settle(j: Joint, s: Stand, byHand: number | undefined, deploy: number, value: (src: Joint) => number) {
     const d = j.def, src = d.follow && j.inst.joints.find((o) => o.def.channel === d.follow![0]);
     const at = src ? d.rest + value(src) * d.follow![1] : byHand ?? this.stance(j, s);
-    return d.deploy !== undefined && byHand === undefined ? at + (d.deploy - at) * deploy : at;
+    return d.deploy !== undefined && byHand === undefined && !s.pose.holds?.includes(d.channel) ? at + (d.deploy - at) * deploy : at;
   }
 
   /** Moves a joint on by one step. Returns its value with spin and recoil. */

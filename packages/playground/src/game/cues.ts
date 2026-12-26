@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Cue, Vec } from '../net/protocol.ts';
 import type { Game } from './game.ts';
+import { onFoot } from './hull.ts';
 import type { SoundName } from './sound.ts';
 
 /** A warning on the ground until something comes down there. */
@@ -39,9 +40,9 @@ export class Cues {
         const s = c[1], { pilot, world } = g, dx = pilot.pos.x - s.at[0], dz = pilot.pos.z - s.at[2], d = Math.hypot(dx, dz) || 1;
         g.arsenal.caught?.(v(s.at), s.r, s.up);
         // A ship is long, so its own size counts too.
-        const wide = pilot.craft === 'mecha' ? 1.2 : pilot.size.z * 0.3, low = pilot.pos.y + (pilot.craft === 'mecha' ? 0 : pilot.box.min.y) - world.height(pilot.pos.x, pilot.pos.z);
+        const wide = pilot.craft === 'exo' ? 0.4 : onFoot(pilot.craft) ? 1.2 : pilot.size.z * 0.3, low = pilot.pos.y + (onFoot(pilot.craft) ? 0 : pilot.box.min.y) - world.height(pilot.pos.x, pilot.pos.z);
         if (!pilot.alive || d > s.r + wide || low > s.up) break;
-        const soft = pilot.craft === 'mecha' ? 1 : 0.35;
+        const soft = onFoot(pilot.craft) ? 1 : 0.35;
         g.wound(s.damage, v(s.from), s.shake);
         pilot.shove((dx / d) * s.push[0] * soft, s.push[1] * soft, (dz / d) * s.push[0] * soft);
       }
@@ -66,7 +67,7 @@ export class Cues {
       q.r += q.speed * dt;
       sprites.draw('wave', { x: q.at.x, y: g.world.height(q.at.x, q.at.z) + 0.8, z: q.at.z }, q.r / 0.9, q.color, (q.r / q.max) * 0.7);
       if (Math.random() < dt * 60) { const a = Math.random() * 6.28, x = q.at.x + Math.cos(a) * q.r, z = q.at.z + Math.sin(a) * q.r; sprites.emit('smoke', { x, y: g.world.height(x, z) + 0.4, z }, { size: 1.1, grow: 2, color: g.effects.dust, life: 0.6, vel: { x: 0, y: 3, z: 0 } }); }
-      if (!q.hit && d >= before - 1 && d <= q.r + 1 && pilot.alive && pilot.craft === 'mecha' && pilot.pos.y - g.world.height(pilot.pos.x, pilot.pos.z) < 1.6) { q.hit = true; g.wound(q.damage, q.at, 0.5); pilot.shove(0, 9, 0); }
+      if (!q.hit && d >= before - 1 && d <= q.r + 1 && pilot.alive && onFoot(pilot.craft) && pilot.pos.y - g.world.height(pilot.pos.x, pilot.pos.z) < 1.6) { q.hit = true; g.wound(q.damage, q.at, 0.5); pilot.shove(0, 9, 0); }
       return q.r < q.max;
     });
   }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { PartRegistry, Pose, ResolvedNode } from '#engine';
 import { Unit, attach, type Joint } from '../engine/assembly/unit.ts';
 
-const inverse = new THREE.Matrix4(), aimed = new THREE.Vector3(), size = new THREE.Vector3(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+const inverse = new THREE.Matrix4(), aimed = new THREE.Vector3(), size = new THREE.Vector3(), place = new THREE.Vector3(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
 
 /**
  * A unit that can be anywhere. The engine poses a unit around the origin, because an editor never needs it elsewhere. So
@@ -15,6 +15,8 @@ export class Body {
   readonly pos = new THREE.Vector3();
   yaw = 0;
   scale = 1;
+  /** Metres that it is shown above its ground point. A body that lies in the air has its feet where they are of no use for measuring. */
+  raise = 0;
   /** World matrix of the ground point under the unit. */
   readonly matrix = new THREE.Matrix4();
   /** Changed from outside every frame. The engine eases the joints toward it. */
@@ -46,7 +48,7 @@ export class Body {
 
   /** `aim` is a point in the world that heads and turrets turn to. */
   stand(dt: number, time: number, o: { deploy: number; aim: THREE.Vector3 | null; idle: boolean }) {
-    this.matrix.compose(this.pos, q.setFromAxisAngle(up, this.yaw), size.setScalar(this.scale));
+    this.matrix.compose(place.copy(this.pos).setY(this.pos.y + this.raise), q.setFromAxisAngle(up, this.yaw), size.setScalar(this.scale));
     const aim = o.aim && aimed.copy(o.aim).applyMatrix4(inverse.copy(this.matrix).invert());
     this.unit.update(dt, { pose: this.pose, time, deploy: o.deploy, firing: false, aim, groundKinds: this.groundKinds, idle: o.idle, floorY: 0 });
     for (const o of this.nodes) attach(o.matrixWorld, this.matrix, o.matrixWorld);

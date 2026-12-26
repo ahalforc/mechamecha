@@ -4,7 +4,7 @@ import { kaijuKind, rollKaiju, type KaijuKind } from '../content/kaiju.ts';
 import { sectors } from '../content/sectors.ts';
 import { crewFactor, ferocity, kaijuIn, packBites, toughness, waveAfter, waveOf, wavesToKaiju, type Wave } from '../content/waves.ts';
 import { species, type Species } from '../content/wildlife.ts';
-import { hullOf, middleOf, type Ball } from '../game/hull.ts';
+import { hullOf, middleOf, onFoot, type Ball } from '../game/hull.ts';
 import { World } from '../game/world.ts';
 import { EVERY, FLAG, MOST_PLAYERS, RATE, VERSION, cleanName, decodePlayer, encodeSnapshot, type Cue, type Front, type Machine, type Member, type PlayerState, type Score, type Threat, type ToPlayer, type ToServer, type Vec, type WaveInfo } from '../net/protocol.ts';
 import type { Craft } from '../roster.ts';
@@ -60,7 +60,7 @@ export class Seat implements Prey {
     this.machine = m; this.state = null; this.down = false; this.silent = 0; this.allowance = m.damage * 8;
     this.hull = hullOf(m.craft, m.low, m.high);
     this.balls = this.hull.map(({ r }) => ({ p: new THREE.Vector3(), r }));
-    this.keel = m.craft === 'mecha' ? 0 : m.low[1];
+    this.keel = onFoot(m.craft) ? 0 : m.low[1];
     this.middle = middleOf(m.craft, m.low, m.high);
   }
   leave() { this.machine = this.state = null; this.down = false; }
@@ -311,7 +311,7 @@ export class Battle implements Arena {
     let best: Prey = this.lure, least = Infinity;
     const total = [...f.harm.values()].reduce((a, b) => a + b, 0) || 1;
     for (const s of this.alive) {
-      const ship = s.craft !== 'mecha', biter = f.kind.id === 'skitter' || f.kind.id === 'brute', crowd = this.beasts.filter((o) => o !== f && o.prey === s && !!o.kaiju === !!f.kaiju).length;
+      const ship = !onFoot(s.craft), biter = f.kind.id === 'skitter' || f.kind.id === 'brute', crowd = this.beasts.filter((o) => o !== f && o.prey === s && !!o.kaiju === !!f.kaiju).length;
       const worth = f.pos.distanceTo(s.pos) * (biter && ship ? 3 : 1) * (f.kind.boss ? 1.4 - (f.harm.get(s.id) ?? 0) / total : 1) + crowd * (f.kaiju ? 22 : f.kind.boss ? 0 : 7) - (f.prey === s ? 14 : 0);
       if (worth < least) { least = worth; best = s; }
     }
@@ -323,7 +323,7 @@ export class Battle implements Arena {
   private place(kind: Species | KaijuKind): THREE.Vector3 {
     const { world, alive } = this, { radius } = world.layout, s = alive[Math.floor(Math.random() * alive.length)] ?? null, p = s?.pos ?? this.lure.pos, v = new THREE.Vector3();
     for (let i = 0; i < 30; i++) {
-      const a = (s?.state?.yaw ?? 0) + (Math.random() - 0.5) * (i < 12 ? 2.4 : 6.28), d = kind.id === 'kaiju' ? 105 : kind.boss ? 85 : (48 + Math.random() * 35) * (s && s.craft !== 'mecha' ? 1.3 : 1);
+      const a = (s?.state?.yaw ?? 0) + (Math.random() - 0.5) * (i < 12 ? 2.4 : 6.28), d = kind.id === 'kaiju' ? 105 : kind.boss ? 85 : (48 + Math.random() * 35) * (s && !onFoot(s.craft) ? 1.3 : 1);
       v.set(p.x + Math.sin(a) * d, 0, p.z + Math.cos(a) * d);
       if (Math.hypot(v.x, v.z) < radius * 0.92 && alive.every((o) => Math.hypot(o.pos.x - v.x, o.pos.z - v.z) > (kind.boss ? 60 : 26)) && (kind.id !== 'kaiju' || this.beasts.every((o) => !o.kaiju || Math.hypot(o.pos.x - v.x, o.pos.z - v.z) > 44)) && (kind.boss || !world.near(v.x, v.z).some((o) => o.falling < 0 && world.gap(o, v.x, v.z) < kind.radius + 0.5))) break;
     }
@@ -403,7 +403,7 @@ export class Battle implements Arena {
     this.rest = 0;
     this.level = n;
     if (!this.threats.length) this.foresee(n + wavesToKaiju(n));
-    const { alive } = this, ships = alive.filter((s) => s.craft !== 'mecha').length;
+    const { alive } = this, ships = alive.filter((s) => !onFoot(s.craft)).length;
     this.wave = waveOf(n, { mechs: alive.length - ships, ships });
     const { kaiju, list } = this.wave, each = Math.ceil(list.length / Math.max(1, kaiju));
     if (kaiju) while (this.threats.length < kaiju) this.roll();
@@ -468,7 +468,7 @@ export class Battle implements Arena {
 }
 
 /** The most integrity that the best real machines have. */
-const TOUGHEST: Record<Craft, number> = { mecha: 2100, dreadnought: 7800, swarm: 1900 };
+const TOUGHEST: Record<Craft, number> = { mecha: 2100, exo: 900, dreadnought: 7800, swarm: 1900 };
 
 /** Checks a machine that somebody wants to bring. A made-up one can be no stronger than the best real ones. */
 function readMachine(m: unknown): Machine | null {

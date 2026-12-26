@@ -3,6 +3,7 @@ import { PartRegistry, SLOTS, seeded, type ParamValue, type PartDef } from '#eng
 import { sectors, type Sector } from '../content/sectors.ts';
 import type { Front } from '../net/protocol.ts';
 import * as landmarks from '../scenery/landmarks.ts';
+import { PAD } from '../scenery/pad.ts';
 import * as wild from '../scenery/props.ts';
 import { Mason, boat, car, house, rubble, tree } from '../scenery/town.ts';
 import { LAND, SEA } from './ground.ts';
@@ -40,6 +41,8 @@ export const FIELD = { radius: 210, cell: 4.6, fog: [95, 390] as const, pad: 1.7
 
 /** Size of the squares in which props are looked up, and of the quarters whose houses share a mesh. */
 const SQUARE = 16, QUARTER = 56;
+/** How deep things are set into the ground, so that no gap shows on a slope. */
+const SUNK = 0.15;
 const byName = { ...landmarks, lattice: landmarks.latticeTower } as unknown as Record<string, PartDef>;
 const number = (text: string) => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 8; };
 
@@ -48,6 +51,8 @@ export class World {
   readonly layout = FIELD;
   registry = new PartRegistry();
   props: Prop[] = [];
+  /** What stands on the landing pad. Only the small run into it. */
+  private crates: Prop[] = [];
   plan!: Plan;
   sector: Sector = sectors[0]!;
   /** Goes up whenever a building falls or the city changes, for whoever keeps a map of it. */
@@ -71,10 +76,14 @@ export class World {
   height(x: number, z: number) { return this.plan.height(x, z); }
   /** Where a shot lands: on the ground, or on the water over it. */
   surface(x: number, z: number) { const h = this.plan.height(x, z); return this.plan.wet ? Math.max(h, WATER) : h; }
-  /** What somebody at height `y` stands on, which may be a roof. */
-  floor(x: number, z: number, y: number) {
+  /**
+   * What somebody at height `y` stands on, which may be a roof. To the `small`, who are no taller than a crate, the landing
+   * pad is a step and the crates on it are in the way. Everybody else walks over them without noticing.
+   */
+  floor(x: number, z: number, y: number, small = false) {
     let h = this.plan.height(x, z);
-    for (const o of this.near(x, z)) if (o.falling < 0 && o.top > h && y > o.top - 0.6 && this.gap(o, x, z) < 0.4) h = o.top;
+    if (small) { const k = this.layout.pad, r = Math.hypot(x, z); h += (PAD.rise * k - SUNK) * Math.max(0, Math.min(1, (PAD.rim * k - r) / ((PAD.rim - PAD.deck) * k))); }
+    for (const o of this.near(x, z, small)) if (o.falling < 0 && o.top > h && y > o.top - 0.6 && this.gap(o, x, z) < 0.4) h = o.top;
     return h;
   }
 
@@ -84,6 +93,9 @@ export class World {
     const plan = (this.plan = new Plan(city, number(front.seed), radius, layout.room));
     this.changes++;
     this.stand(wild.pad, {}, 0, 0, 0, this.layout.pad, { half: [0, 0], round: 0 }, Infinity);
+    // Not among the props: their numbers are what page and server talk about, and to everybody else these are not there.
+    this.crates = [];
+    for (let i = 0; i < PAD.crates; i++) { const k = layout.pad, a = ((PAD.start + (i * 360) / PAD.crates) * Math.PI) / 180; this.add({ x: Math.sin(a) * PAD.out * k, z: Math.cos(a) * PAD.out * k, turn: a, half: [PAD.half[0] * k, PAD.half[1] * k], round: 0, base: -SUNK, top: PAD.top * k - SUNK, hp: Infinity }, this.crates); }
 
     for (const l of city.landmarks) {
       const part = byName[l.part], [x, z] = spot(l.at), turn = -(l.turn ?? 0), params = l.params ?? {};
@@ -167,14 +179,14 @@ export class World {
     return mesh;
   }
 
-  private add(o: { x: number; z: number; turn: number; half: readonly [number, number]; round: number; base: number; top: number; hp: number }): Prop {
-    const p: Prop = { n: this.props.length, mesh: null, part: null, x: o.x, z: o.z, half: o.half, c: Math.cos(o.turn), s: Math.sin(o.turn), round: o.round, r: (o.half[0] + o.half[1]) / 2 + o.round, base: o.base, top: o.top, hp: o.hp, falling: -1, tilt: new THREE.Vector3(), own: new THREE.Matrix4() };
-    this.props.push(p);
+  private add(o: { x: number; z: number; turn: number; half: readonly [number, number]; round: number; base: number; top: number; hp: number }, list = this.props): Prop {
+    const p: Prop = { n: list.length, mesh: null, part: null, x: o.x, z: o.z, half: o.half, c: Math.cos(o.turn), s: Math.sin(o.turn), round: o.round, r: (o.half[0] + o.half[1]) / 2 + o.round, base: o.base, top: o.top, hp: o.hp, falling: -1, tilt: new THREE.Vector3(), own: new THREE.Matrix4() };
+    list.push(p);
     return p;
   }
 
   /** Puts a part somewhere. `turn` in degrees around Y. */
-  private stand(part: PartDef, params: Record<string, ParamValue>, x: number, z: number, turn: number, scale: number, solid: { half: readonly [number, number]; round: number }, hp: number, level = this.height(x, z) - 0.15) {
+  private stand(part: PartDef, params: Record<string, ParamValue>, x: number, z: number, turn: number, scale: number, solid: { half: readonly [number, number]; round: number }, hp: number, level = this.height(x, z) - SUNK) {
     // The server only has to know how tall a thing is. Shaping every one would hold up the battle.
     const o = this.add({ x, z, turn: (turn * Math.PI) / 180, ...solid, base: level, top: level + Number(params.height ?? params.size ?? 1) * 1.1 * scale, hp });
     if (!this.view) return;
@@ -212,7 +224,10 @@ export class World {
     return shape(pos, nor, uv, dat);
   }
 
-  near(x: number, z: number): readonly Prop[] { return this.squares.get(Math.floor(x / SQUARE) * 4096 + Math.floor(z / SQUARE)) ?? []; }
+  near(x: number, z: number, small = false): readonly Prop[] {
+    const list = this.squares.get(Math.floor(x / SQUARE) * 4096 + Math.floor(z / SQUARE)) ?? [];
+    return small && Math.hypot(x, z) < FIELD.room ? [...list, ...this.crates] : list;
+  }
 
   /** Distance from a point to the wall of a prop, seen from above. Below 0 it is inside. */
   gap(o: Prop, x: number, z: number) {
@@ -221,9 +236,9 @@ export class World {
   }
 
   /** Pushes a round thing out of whatever it stands in, and back from the edge of the map. Returns the prop it touched. */
-  collide(p: THREE.Vector3, r: number): Prop | null {
+  collide(p: THREE.Vector3, r: number, small = false): Prop | null {
     let hit: Prop | null = null;
-    for (const o of this.near(p.x, p.z)) {
+    for (const o of this.near(p.x, p.z, small)) {
       if (o.falling >= 0 || p.y > o.top - 0.6) continue;
       const over = r - this.gap(o, p.x, p.z);
       if (over <= 0) continue;
@@ -240,8 +255,8 @@ export class World {
   }
 
   /** The prop around a point, if there is one. */
-  solidAt(p: THREE.Vector3, r = 0): Prop | null {
-    for (const o of this.near(p.x, p.z)) if (o.falling < 0 && p.y < o.top && this.gap(o, p.x, p.z) < r) return o;
+  solidAt(p: THREE.Vector3, r = 0, small = false): Prop | null {
+    for (const o of this.near(p.x, p.z, small)) if (o.falling < 0 && p.y < o.top && this.gap(o, p.x, p.z) < r) return o;
     return null;
   }
 
@@ -303,15 +318,15 @@ export class World {
     }
   }
 
-  /** Marches along a ray until it meets the ground or a prop. Returns the distance, or `far`. */
-  cast(from: THREE.Vector3, dir: THREE.Vector3, far: number) {
-    const p = new THREE.Vector3();
-    let step = 1.5;
-    for (let t = 2; t < far; t += step) {
+  /** Marches along a ray until it meets the ground or a prop. Returns the distance, or `far`. The first steps are `fine` metres long. */
+  cast(from: THREE.Vector3, dir: THREE.Vector3, far: number, fine = 1.5) {
+    const p = new THREE.Vector3(), least = Math.min(1.2, fine);
+    let step = fine;
+    for (let t = fine < 1 ? fine : 2; t < far; t += step) {
       p.copy(from).addScaledVector(dir, t);
       const gap = p.y - this.surface(p.x, p.z);
-      if (gap < 0 || this.solidAt(p)) return t - step * 0.5;
-      step = Math.max(1.2, Math.min(p.y > 95 ? 9 : 4, gap * 0.35));
+      if (gap < 0 || this.solidAt(p, 0, fine < 1)) return t - step * 0.5;
+      step = Math.max(least, Math.min(p.y > 95 ? 9 : 4, gap * 0.35, fine < 1 ? fine + t * 0.2 : 9));
       if (p.y > 130 && dir.y > 0) return far;
     }
     return far;

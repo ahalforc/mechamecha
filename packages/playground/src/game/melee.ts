@@ -32,7 +32,7 @@ const WHITE = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0);
 
 /** The blade that leads, and the school that goes with what a mech holds. */
 export function schoolOf(blades: readonly Pick<Gun, 'mount' | 'arm' | 'size'>[]): { style: Style; lead: number } {
-  const held = blades.map((b, i) => ({ b, i })).filter(({ b }) => b.arm), rank = ({ b }: { b: Pick<Gun, 'mount' | 'arm' | 'size'> }) => (b.mount.inst.def.kind === 'weapon' ? 100 : 0) + b.size + (b.arm === 'R' ? 0.5 : 0);
+  const held = blades.map((b, i) => ({ b, i })).filter(({ b }) => b.arm), rank = ({ b }: { b: Pick<Gun, 'mount' | 'arm' | 'size'> }) => (b.mount.inst.def.kind === 'weapon' || b.mount.inst.def.kind === 'melee' ? 100 : 0) + b.size + (b.arm === 'R' ? 0.5 : 0);
   const best = held.sort((x, y) => rank(y) - rank(x))[0];
   if (!best) return { style: 'fist', lead: -1 };
   const style = (best.b.mount.def.style as Style | undefined) ?? 'sword', other = held.some(({ b }) => b.arm !== best.b.arm);
@@ -65,10 +65,12 @@ export class Melee {
   private dive: { from: number; age: number } | null = null;
   private fell = 0;
   private swings = new Map<string, Swing>();
+  /** How big all of this is. An exo cuts through more air than its blade is long, or nobody would see it. */
+  private readonly k: number;
 
   constructor(private g: Game, private pilot: MechPilot, private by: Shooter, blades: readonly Gun[], armed: ReadonlySet<string>) {
     const { style, lead } = schoolOf(blades), gun = blades[lead], arms = pilot.actor.unit.instances.filter((i) => i.limb === i && i.def.kind === 'arm');
-    this.style = style; this.set = movesets[style];
+    this.style = style; this.set = movesets[style]; this.k = pilot.craft === 'exo' ? 0.4 : 1;
     // Bare hands: the one that does not hold a gun hits first.
     const arm = gun?.mount.inst.limb ?? arms.find((a) => a.side === 'R' && !armed.has('R')) ?? arms.find((a) => !armed.has(a.side)) ?? arms[0];
     this.hand = arm ? { limb: arm, side: arm.side === 'L' ? 'L' : 'R', mount: gun?.mount ?? null, len: style === 'fist' ? Math.max(2.8, gun?.size ?? 0) : gun!.size, color: tame(gun?.color ?? pilot.coat.color('glow')) } : null;
@@ -168,7 +170,7 @@ export class Melee {
     const { pilot, g } = this;
     if (this.by.mine) { pilot.lunge = 0; pilot.vel.y = m.rise; pilot.vel.x *= 0.3; pilot.vel.z *= 0.3; pilot.grounded = false; }
     this.aloft = true;
-    g.effects.shockwave(pilot.pos, 6, this.hand!.color, 0.3);
+    g.effects.shockwave(pilot.pos, 6 * this.k, this.hand!.color, 0.3);
   }
 
   /** Straight down, until something is in the way. */
@@ -181,7 +183,7 @@ export class Melee {
       pilot.vel.y = fast;
       const goal = near ? { x: near.x - c.x, z: near.z - c.z } : { x: aim.x - c.x, z: aim.z - c.z }, far = Math.hypot(goal.x, goal.z), go = d.age < 0.16 ? 0 : Math.min(near ? 58 : 26, far / drop);
       pilot.vel.x = far > 0.5 ? (goal.x / far) * go : 0; pilot.vel.z = far > 0.5 ? (goal.z / far) * go : 0;
-      if (d.age > 0.16) g.view.sprites.emit('beam', c.clone().addScaledVector(scatter(), 2.4), { size: 0.12, color: this.hand!.color, life: 0.16, axis: { x: 0, y: 7 + Math.random() * 6, z: 0 } });
+      if (d.age > 0.16) g.view.sprites.emit('beam', c.clone().addScaledVector(scatter(), 2.4 * this.k), { size: 0.12 * this.k, color: this.hand!.color, life: 0.16, axis: { x: 0, y: 7 + Math.random() * 6, z: 0 } });
       const back = d.age > 0.2 && g.foes.live.some((f) => f.solid && f.balls.some((b) => b.p.distanceTo(pilot.pos) < b.r + 2.2));
       if (!pilot.grounded && !back && d.age < 2.2) return;
       this.fell = Math.max(0, d.from - pilot.pos.y);
@@ -193,16 +195,16 @@ export class Melee {
 
   /** Air that is torn along by a lunge. */
   private trail(dir: THREE.Vector3) {
-    const { pilot, g } = this, c = pilot.center(new THREE.Vector3()), color = pilot.coat.color('glow').clone().multiplyScalar(0.6);
+    const { pilot, g, k } = this, c = pilot.center(new THREE.Vector3()), color = pilot.coat.color('glow').clone().multiplyScalar(0.6);
     for (let i = 0; i < 9; i++) {
       const p = c.clone().add(new THREE.Vector3((Math.random() - 0.5) * pilot.size.x, (Math.random() - 0.5) * pilot.size.y, (Math.random() - 0.5) * pilot.size.z).multiplyScalar(0.9));
-      g.view.sprites.emit('beam', p.addScaledVector(dir, -5 - Math.random() * 4), { size: 0.07 + Math.random() * 0.07, color, life: 0.12 + Math.random() * 0.14, axis: dir.clone().multiplyScalar(4 + Math.random() * 6), vel: pilot.vel });
+      g.view.sprites.emit('beam', p.addScaledVector(dir, (-5 - Math.random() * 4) * k), { size: (0.07 + Math.random() * 0.07) * k, color, life: 0.12 + Math.random() * 0.14, axis: dir.clone().multiplyScalar((4 + Math.random() * 6) * k), vel: pilot.vel });
     }
-    if (pilot.grounded) g.effects.puff(pilot.pos, 1.4, 5);
+    if (pilot.grounded) g.effects.puff(pilot.pos, k < 1 ? 0.06 : 1.4, 5);
   }
 
   /** Metres from the middle of the mech. */
-  private reach(b: Blow) { return (4.6 + this.hand!.len * 1.3) * (b.shape === 'punch' ? 1.05 : this.set.reach) * b.reach; }
+  private reach(b: Blow) { return (4.6 + this.hand!.len * 1.3) * this.k * (b.shape === 'punch' ? 1.05 : this.set.reach) * b.reach; }
 
   /* ---- a blow ---- */
 
@@ -225,13 +227,13 @@ export class Melee {
   }
 
   private land(m: Move, b: Blow, last: boolean, aim: THREE.Vector3) {
-    const { pilot, g, set, by } = this, hand = this.hand!, { color, len, side } = hand, { sprites } = g.view, { lock } = by, mine = by.mine, low = m === set.land;
+    const { pilot, g, set, by, k: K } = this, hand = this.hand!, { color, len, side } = hand, { sprites } = g.view, { lock } = by, mine = by.mine, low = m === set.land;
     if (m.thrown) { this.hurl(m, aim); return; }
     const at = pilot.center(new THREE.Vector3()), far = this.reach(b) * (low ? 1 + Math.min(0.5, this.fell / 70) : 1), close = lock && lock.center.distanceTo(at) - lock.reach < far * 1.3, dir = new THREE.Vector3().subVectors(close ? lock.center : aim, at).normalize();
     const flat = new THREE.Vector3(dir.x, 0, dir.z).normalize(), right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), way = b.way * (side === 'L' ? -1 : 1);
     // Where the blade comes from. A left hand cuts the other way around.
     const from = right.clone().applyAxisAngle(dir, side === 'L' ? -Math.PI - b.tilt : b.tilt).multiplyScalar(b.way), end = m.heavy && last, strong = end || b.share > 0.4 && m.heavy;
-    const power = this.power * m.power * b.share * (low ? 0.75 + Math.min(1.25, this.fell / 26) : 1), white = color.clone().lerp(WHITE, 0.3), ground = g.world.height(at.x, at.z), life = strong ? 0.34 : 0.24, size = 2.2 + len * 0.5;
+    const power = this.power * m.power * b.share * (low ? 0.75 + Math.min(1.25, this.fell / 26) : 1), white = color.clone().lerp(WHITE, 0.3), ground = g.world.height(at.x, at.z), life = strong ? 0.34 : 0.24, size = (2.2 + len * 0.5) * K;
     const arc = (axis: THREE.Vector3, across: THREE.Vector3, k: number, slow = 1) => {
       sprites.emit('sweep', at, { size: far * k, grow: 1.12, color, life: life * slow, axis, side: across, vel: pilot.vel, drag: 4 });
       sprites.emit('sweep', at, { size: far * k * 0.72, grow: 1.2, color: white, life: life * 0.72 * slow, axis, side: across, vel: pilot.vel, drag: 4 });
@@ -242,7 +244,7 @@ export class Melee {
       case 'crack': {
         arc(dir, from, 1, 0.8);
         const tip = at.clone().addScaledVector(dir, far * 0.92);
-        sprites.emit('burst', tip, { size: 2.4 + size * 0.5, color: white, life: 0.11 }); sprites.emit('ring', tip, { size: 1.4, grow: 4, color, life: 0.22 });
+        sprites.emit('burst', tip, { size: 2.4 * K + size * 0.5, color: white, life: 0.11 }); sprites.emit('ring', tip, { size: 1.4 * K, grow: 4, color, life: 0.22 });
         g.sound.play('crack', tip, 1);
         break;
       }
@@ -253,16 +255,16 @@ export class Melee {
         break;
       }
       case 'thrust': {
-        const long = dir.clone().multiplyScalar(far * 1.3), hip = at.clone().addScaledVector(right, side === 'L' ? -1.4 : 1.4), turn = across(dir);
-        sprites.emit('beam', hip, { size: 1.05 + len * 0.1, color, life: 0.2, axis: long }); sprites.emit('beam', hip, { size: 0.4, color: WHITE, life: 0.14, axis: long });
-        for (const k of [0.45, 0.8, 1.1]) sprites.emit('pulse', at.clone().addScaledVector(dir, far * k), { size: 1.1 + (1.2 - k) * 2.2, grow: 1.9, color, life: 0.17 + k * 0.08, ...turn });
+        const long = dir.clone().multiplyScalar(far * 1.3), hip = at.clone().addScaledVector(right, (side === 'L' ? -1.4 : 1.4) * K), turn = across(dir);
+        sprites.emit('beam', hip, { size: (1.05 + len * 0.1) * K, color, life: 0.2, axis: long }); sprites.emit('beam', hip, { size: 0.4 * K, color: WHITE, life: 0.14, axis: long });
+        for (const k of [0.45, 0.8, 1.1]) sprites.emit('pulse', at.clone().addScaledVector(dir, far * k), { size: (1.1 + (1.2 - k) * 2.2) * K, grow: 1.9, color, life: 0.17 + k * 0.08, ...turn });
         break;
       }
       case 'punch': {
-        const fist = at.clone().addScaledVector(dir, Math.min(far, 6.5)).addScaledVector(from, 0.6 * b.way), turn = across(dir);
-        sprites.emit('burst', fist, { size: strong ? 4.6 : 2.6, color: white, life: 0.1 });
-        for (const k of strong ? [1, 1.7, 2.6] : [1, 1.5]) sprites.emit('pulse', fist.clone().addScaledVector(dir, k * 1.6), { size: 1.2 * k, grow: 2.4, color, life: 0.13 + k * 0.05, ...turn });
-        for (let i = 0; i < (strong ? 14 : 6); i++) sprites.emit('spark', fist, { size: 0.1, color, life: 0.2, vel: dir.clone().multiplyScalar(26 + Math.random() * 30).addScaledVector(scatter(), 12), drag: 3 });
+        const fist = at.clone().addScaledVector(dir, Math.min(far, 6.5)).addScaledVector(from, 0.6 * K * b.way), turn = across(dir);
+        sprites.emit('burst', fist, { size: (strong ? 4.6 : 2.6) * K, color: white, life: 0.1 });
+        for (const k of strong ? [1, 1.7, 2.6] : [1, 1.5]) sprites.emit('pulse', fist.clone().addScaledVector(dir, k * 1.6 * K), { size: 1.2 * k * K, grow: 2.4, color, life: 0.13 + k * 0.05, ...turn });
+        for (let i = 0; i < (strong ? 14 : 6); i++) sprites.emit('spark', fist, { size: 0.1 * Math.sqrt(K), color, life: 0.2, vel: dir.clone().multiplyScalar(26 + Math.random() * 30).addScaledVector(scatter(), 12), drag: 3 });
         break;
       }
       case 'slam': arc(flat.clone().lerp(UP, 0.12).normalize(), UP, 1);
@@ -277,8 +279,8 @@ export class Melee {
       for (let i = 0, n = low ? 10 : 6; i < n; i++) {
         const a = low ? flat.clone().applyAxisAngle(UP, (i / n) * Math.PI * 2) : flat.clone().applyAxisAngle(UP, (Math.random() - 0.5) * 0.5), q = p.clone().addScaledVector(a, low ? far * 0.55 : far * (0.1 + i * 0.16));
         q.y = g.world.height(q.x, q.z) + 0.3;
-        sprites.emit('burst', q, { size: 1.6 + Math.random() * 1.4, color, life: 0.18, delay: low ? 0.05 : i * 0.03 });
-        for (let k = 0; k < 3; k++) sprites.emit('spark', q, { size: 0.14, color: k ? g.effects.dust : color, life: 0.7, delay: low ? 0.03 : i * 0.03, vel: { x: a.x * 9 + (Math.random() - 0.5) * 9, y: 14 + Math.random() * 18, z: a.z * 9 + (Math.random() - 0.5) * 9 }, gravity: 46 });
+        sprites.emit('burst', q, { size: (1.6 + Math.random() * 1.4) * K, color, life: 0.18, delay: low ? 0.05 : i * 0.03 });
+        for (let k = 0; k < 3; k++) sprites.emit('spark', q, { size: 0.14 * Math.sqrt(K), color: k ? g.effects.dust : color, life: 0.7, delay: low ? 0.03 : i * 0.03, vel: { x: a.x * 9 + (Math.random() - 0.5) * 9, y: 14 + Math.random() * 18, z: a.z * 9 + (Math.random() - 0.5) * 9 }, gravity: 46 });
       }
       g.sound.boom(p, low ? 4 + Math.min(4, this.fell / 12) : 3.4);
       this.shake(low ? 0.6 : 0.42);
@@ -289,7 +291,7 @@ export class Melee {
     this.hew(at.clone().addScaledVector(b.shape === 'spin' ? flat : dir, far * 0.6), far * 0.3, power, color, dir);
     if (m.wave && last) this.crescent(at, dir, from, size * 1.35, power * 0.5, 0.75);
 
-    g.view.spark(at.clone().addScaledVector(dir, far * 0.7), 13 + size, color.clone().multiplyScalar(0.45), 0.16);
+    g.view.spark(at.clone().addScaledVector(dir, far * 0.7), 13 * K + size, color.clone().multiplyScalar(0.45), 0.16);
     if (mine) { g.rig.swing(way * (strong ? 1.5 : 0.7), strong ? 1 : 0.35); g.rig.push(b.shape === 'thrust' || b.shape === 'punch' ? dir.clone().multiplyScalar(strong ? 9 : 5) : from.clone().multiplyScalar(strong ? -9 : -4)); }
     this.shake(strong ? 0.32 : 0.1);
     g.sound.play(b.shape === 'punch' ? 'punch' : strong ? 'cleave' : b.shape === 'thrust' ? 'thrust' : 'slash', at, strong ? 1.4 : 0.8 + b.share * 0.3);
@@ -298,7 +300,7 @@ export class Melee {
   private shake(v: number) { if (this.by.mine) this.g.rig.shake(v); }
 
   private crescent(at: THREE.Vector3, dir: THREE.Vector3, side: THREE.Vector3, size: number, damage: number, life: number) {
-    this.g.shots.fire({ mine: this.by.mine, look: 'slash', p: at.clone().addScaledVector(dir, 3), v: dir.clone().multiplyScalar(88), damage, size, color: this.hand!.color, life, r: size * 0.75, pierce: true, side });
+    this.g.shots.fire({ mine: this.by.mine, look: 'slash', p: at.clone().addScaledVector(dir, 3 * this.k), v: dir.clone().multiplyScalar(88), damage, size, color: this.hand!.color, life, r: size * 0.75, pierce: true, side });
   }
 
   /** A blade that meets a wall leaves a mark on it. */
@@ -324,7 +326,7 @@ export class Melee {
   sever(aim: THREE.Vector3) {
     const { pilot, g, hand } = this;
     if (!hand) return;
-    const at = pilot.center(new THREE.Vector3()), dir = aim.clone().sub(at).normalize(), side = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), size = 5 + hand.len * 0.8;
+    const at = pilot.center(new THREE.Vector3()), dir = aim.clone().sub(at).normalize(), side = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), size = (5 + hand.len * 0.8) * Math.sqrt(this.k);
     pilot.actor.unit.act(clips.level, hand.limb, hand.side);
     g.sound.play('cleave', at, 1.3);
     this.crescent(at, dir, side, size, this.power * 3.4, 1.15);
@@ -341,7 +343,7 @@ export class Melee {
     while (inst.parent && inst.parent.def.kind !== 'arm') inst = inst.parent;
     const from = pilot.center(new THREE.Vector3()), { lock } = by, gap = lock ? lock.center.distanceTo(from) : Infinity, dir = new THREE.Vector3().subVectors(gap < 52 ? lock!.center : aim, from).normalize(), far = gap < 52 ? gap + 5 : 36;
     this.discs = [{ inst, age: 0, life: Math.max(0.62, m.next - [clips[m.clip].hit].flat()[0]! * m.time + 0.16), apex: from.clone().addScaledVector(dir, far), at: from.clone(), dir, damage: this.power * m.power * 0.45, hits: new Map(), whirr: 0 }];
-    pilot.actor.after = () => { for (const d of this.discs) this.carry(d); };
+    pilot.actor.thrown = () => { for (const d of this.discs) this.carry(d); };
     this.free = Math.max(this.free, this.clock + this.discs[0]!.life);
     g.sound.play('cleave', from, 1.2);
     if (by.mine) g.rig.swing(1.4, 0.8);
@@ -351,7 +353,7 @@ export class Melee {
     const { g, pilot, by } = this, color = this.hand!.color, { lock } = by, before = d.age / d.life;
     d.age += dt; d.whirr -= dt;
     const t = d.age / d.life, home = pilot.center(new THREE.Vector3());
-    if (t >= 1) { pilot.actor.after = null; g.sound.play('bite', home, 0.6); g.view.sprites.emit('ring', home, { size: 2, grow: 2, color, life: 0.18 }); return false; }
+    if (t >= 1) { pilot.actor.thrown = null; g.sound.play('bite', home, 0.6); g.view.sprites.emit('ring', home, { size: 2 * this.k, grow: 2, color, life: 0.18 }); return false; }
     if (lock?.solid && t < 0.55 && lock.center.distanceTo(d.apex) < 24) d.apex.lerp(lock.center, 1 - Math.exp(-7 * dt));
     // Out fast, a moment where it stays and grinds, and back in a curve.
     const k = Math.min(1, Math.sin(Math.PI * t) * 1.35), side = new THREE.Vector3(-d.dir.z, 0, d.dir.x), was = d.at.clone();
@@ -359,13 +361,13 @@ export class Melee {
     if (d.whirr <= 0) { d.whirr = 0.11; g.sound.play('swing', d.at, 1.2); }
     g.view.spark(d.at, 14, color.clone().multiplyScalar(0.5), 0.1);
     // A disc of light, so that it can be followed all the way out. A spear drags a line instead.
-    if (this.style === 'spear') g.view.sprites.emit('beam', was, { size: 0.5, color, life: 0.2, axis: d.at.clone().sub(was) });
-    else { const a = d.age * 26, axis = new THREE.Vector3(Math.cos(a), 0.15, Math.sin(a)).normalize(); g.view.sprites.emit('sweep', d.at, { size: 3.4 + this.hand!.len * 0.7, color, life: 0.13, axis, side: new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)) }); }
+    if (this.style === 'spear') g.view.sprites.emit('beam', was, { size: 0.5 * this.k, color, life: 0.2, axis: d.at.clone().sub(was) });
+    else { const a = d.age * 26, axis = new THREE.Vector3(Math.cos(a), 0.15, Math.sin(a)).normalize(); g.view.sprites.emit('sweep', d.at, { size: (3.4 + this.hand!.len * 0.7) * this.k, color, life: 0.13, axis, side: new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)) }); }
     if (before < 0.5 !== t < 0.5) this.shake(0.12);
     for (const foe of g.foes.live) {
       const h = d.hits.get(foe) ?? { n: 0, at: -9 };
       if (!foe.solid || h.n >= 3 || d.age - h.at < 0.13) continue;
-      const ball = foe.balls.find((b) => b.p.distanceTo(d.at) < b.r + 3.4 + this.hand!.len * 0.45);
+      const ball = foe.balls.find((b) => b.p.distanceTo(d.at) < b.r + (3.4 + this.hand!.len * 0.45) * Math.sqrt(this.k));
       if (!ball) continue;
       d.hits.set(foe, { n: h.n + 1, at: d.age });
       g.bite(foe, d.damage, d.at.clone().lerp(ball.p, 0.6), d.at.clone().sub(was).normalize(), side, 3, color, false, by.mine);

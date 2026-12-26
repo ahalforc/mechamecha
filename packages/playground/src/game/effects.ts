@@ -24,7 +24,7 @@ export class Effects {
   setGround(hex: string) { const c = new THREE.Color(hex); this.dust.set(c.r, c.g, c.b).multiplyScalar(0.9).addScalar(0.02); }
 
   /** What the eye still sees of a machine that has moved on: its limbs, drawn as light. */
-  echo(unit: Unit, color: THREE.Vector3, life = 0.24) {
+  echo(unit: Unit, color: THREE.Vector3, life = 0.24, k = 1) {
     const { s } = this, a = new THREE.Vector3(), b = new THREE.Vector3();
     for (const i of unit.instances) {
       if (i.limb !== i) continue;
@@ -33,11 +33,11 @@ export class Effects {
         const next = chain[n + 1];
         if (!next) return;
         a.setFromMatrixPosition(j.bone.object.matrixWorld); b.setFromMatrixPosition(next.bone.object.matrixWorld);
-        s.emit('beam', a, { size: 0.62, color, life, axis: b.sub(a) });
+        s.emit('beam', a, { size: 0.62 * k, color, life, axis: b.sub(a) });
       });
     }
-    const [torso] = unit.instances, head = unit.instances.find((i) => i.def.kind === 'head');
-    if (torso && head) { a.setFromMatrixPosition(torso.object.matrixWorld); b.setFromMatrixPosition(head.object.matrixWorld); s.emit('beam', a, { size: 1.5, color, life, axis: b.sub(a) }); }
+    const [torso] = unit.instances, head = unit.instances.find((i) => i.def.kind === 'head' || i.def.kind === 'helm');
+    if (torso && head) { a.setFromMatrixPosition(torso.object.matrixWorld); b.setFromMatrixPosition(head.object.matrixWorld); s.emit('beam', a, { size: 1.5 * k, color, life, axis: b.sub(a) }); }
   }
 
   /** Something hits armour or stone. */
@@ -48,11 +48,12 @@ export class Effects {
     this.view.spark(at, 5 + size * 5, color, 0.12);
   }
 
-  muzzle(at: THREE.Vector3, dir: THREE.Vector3, size: number, color: THREE.Vector3) {
+  /** `fine` is for guns that hang so close to their machine that they would drown it in light. */
+  muzzle(at: THREE.Vector3, dir: THREE.Vector3, size: number, color: THREE.Vector3, fine = false) {
     const { s } = this;
     s.emit('burst', at, { size: size * 1.1, color, life: 0.08 });
     s.emit('spark', at, { size: size * 0.24, color, life: 0.09, vel: dir.clone().multiplyScalar(26 + size * 14) });
-    this.view.spark(at, 5 + size * 7, color, 0.09);
+    if (fine) this.view.spark(at, 1.6 + size * 3, color.clone().multiplyScalar(0.5), 0.09); else this.view.spark(at, 5 + size * 7, color, 0.09);
   }
 
   explode(at: THREE.Vector3, size: number, color: THREE.Vector3 = FIRE, o: { smoke?: boolean } = {}) {

@@ -1,7 +1,7 @@
 # playground
 
-One battle that never stops, and everybody is in it. Join with a name, pick a mech from `models-mecha`, a ship from
-`models-dreadnought` or a swarm from `models-swarm`, and fight.
+One battle that never stops, and everybody is in it. Join with a name, pick a mech from `models-mecha`, an exo from
+`models-exo`, a ship from `models-dreadnought` or a swarm from `models-swarm`, and fight.
 
 Every fifth wave brings kaiju that nobody has seen before, rolled from the parts of `models-kaiju`: one at a time up to
 wave 10, two up to wave 20, and one more after every ten waves, up to ten at once in wave 100. Whoever survives that
@@ -32,7 +32,8 @@ What a build can do comes from its parts and stats:
 | --- | --- |
 | every muzzle | fires from where it is, in its own colour. More guns share the same damage, so `firepower` decides, not the count |
 | missile racks | the salvo. A build without any throws a cutting wave from its blade, a carrier sends its fighters |
-| blades | how a mech fights up close, see below. Without one it boxes |
+| floating guns, core | the guns of an exo. Its core has an `output` and each gun draws `power` from it, from the top mounting points down. What gets nothing hangs there cold and does not count. What is left over goes into the recharge |
+| blades | how a mech or an exo fights up close, see below. Without one it boxes |
 | prow weapon | one very big shot. A ship without one fires a broadside |
 | drones | the weapons of a swarm. They shoot from all sides, fly straight through, grind, or shield the core, depending on their part |
 | emitter | the formation of a swarm: spear, gate, nova or hammer |
@@ -42,23 +43,39 @@ What a build can do comes from its parts and stats:
 
 ## Controls
 
-| input | mech | ship | swarm |
-| --- | --- | --- | --- |
-| `W` `A` `S` `D` | move | throttle and turn | throttle and turn |
-| mouse | aim | aim | aim |
-| left click | main guns | batteries | hold to send the drones out |
-| right click | missiles or cutting wave | missiles or fighters | martyrs: seven drones dive and explode |
-| `E` | light blows, hold to chain them | prow or broadside | formation |
-| `F` | heavy blow | | |
-| `Shift` | dash, hold to boost | afterburner | afterburner |
-| `Space` `C` | jump, hold to fly, drop | climb, dive | climb, dive |
+| input | mech | exo | ship | swarm |
+| --- | --- | --- | --- | --- |
+| `W` `A` `S` `D` | move | move | throttle and turn | throttle and turn |
+| mouse | aim | aim | aim | aim |
+| left click | main guns | floating guns | batteries | hold to send the drones out |
+| right click | missiles or cutting wave | missiles or cutting wave | missiles or fighters | martyrs: seven drones dive and explode |
+| `E` | light blows, hold to chain them | light blows, hold to chain them | prow or broadside | formation |
+| `F` | heavy blow | heavy blow | | |
+| `Shift` | dash, hold to boost | dash, hold to sprint. In the air: dash and fly where you look | afterburner | afterburner |
+| `Space` `C` | jump, hold to fly, drop | jump, hop, hold to rise; slide, drop | climb, dive | climb, dive |
 
 `Q` is overdrive, once SYNC is full: double damage for nine seconds. `B` changes the machine, `Tab` shows who is here and
 their scores, `Esc` the menu with mouse speed, sound, frame rate and detail. The battle does not wait.
 
+### Moving an exo
+
+An exo is as tall as two people, has about half the integrity of a mech and hits a little less hard. It lives by not being there.
+
+| input | what happens |
+| --- | --- |
+| `Shift` | a dash wherever the keys point. Let go and it stands, hold on and the speed runs over into a sprint. Sprinting costs nothing |
+| `Space` | a jump, higher the longer it is held. In the air a hop, in any direction. Held, the wings lift it |
+| `Shift` in the air | a dash to where you look, and then flight to where you look |
+| `Shift` held at a wall | runs along it, or straight up it and over the edge. `Space` kicks off |
+| `C` in a sprint | a slide that keeps the speed. A jump out of it is faster than anything else on legs |
+| `C` in the air | straight down |
+
+A jump that is pressed a moment too early or too late counts all the same. How it feels is a handful of numbers at the top of
+`src/game/exo.ts`.
+
 ### Fighting up close
 
-What a mech holds decides its school, and each of the ten has its own moves: sword, katana, great weapon, polearm, scythe,
+What a mech or an exo holds decides its school, and each of the ten has its own moves: sword, katana, great weapon, polearm, scythe,
 whip, twin blades, twinblade, arm blades, and fists for everybody else. Two swords, two katanas or two tanto make twin blades.
 The keys are the same for all of them:
 
@@ -106,6 +123,8 @@ src/
     game.ts     what one page shows and what its player does
     ghost.ts    the machines of the others
     pilot.ts  arsenal.ts    how machines move, and their weapons
+    exo.ts      how an exo moves
+    halo.ts  power.ts    the guns that float around it, and what its core can feed
     melee.ts    which blow comes next, how it gets there, and what it hits
     swarm.ts    the drones: what each one does by itself, and the formations
     plan.ts  ground.ts    turn the map of a city into plots, houses and land
@@ -116,7 +135,7 @@ src/
     pace.ts     which refreshes of the screen get a frame, and who cannot keep up
   ui/           hangar and head-up display
   engine/       copy of the shared engine       } made by `npm run engine:sync` in the root,
-  models/       copies of the four catalogues  } so edit the originals instead
+  models/       copies of the five catalogues  } so edit the originals instead
 tools/bots.ts   players who are not there
 ```
 

@@ -34,8 +34,11 @@ export class Actor extends Body {
   private readonly lamps = new THREE.Group();
   /** The lamps have not heard of this frame yet. Nobody tells them while they are out of sight. */
   private dim = false;
+  private readonly last = new THREE.Vector3();
   /** Has the last word on where bones are, before the lights are put on them. A swarm sends its drones out with it. */
   after: ((dt: number) => void) | null = null;
+  /** Comes after that: a weapon that has been thrown. */
+  thrown: (() => void) | null = null;
 
   constructor(private view: View, registry: PartRegistry) {
     super(registry);
@@ -91,16 +94,25 @@ export class Actor extends Body {
 
   update(dt: number, time: number, d: Drive) {
     if (this.tint > 0 && (this.tint -= dt) <= 0) this.unit.instances.forEach((i, n) => { i.row = this.rows[n]!; });
+    this.fx.size.value = this.scale;
     this.stand(dt, time, d);
     this.after?.(dt);
+    this.thrown?.();
     this.frame = { time, dt, throttle: d.throttle, power: d.power, deploy: this.unit.deploy, firing: false, camera: this.view.camera, aim: null };
+    if (this.scale < 1 && dt > 0) this.frame.drift = this.pos.clone().sub(this.last).divideScalar(dt);
+    this.last.copy(this.pos);
     this.dim = true;
   }
 
   /** The lamps, for the view to put into its scene. */
   get glow() { return this.lamps; }
 
-  lights(): Light[] { return this.frame ? this.fx.lights(this.frame) : []; }
+  /** Lights do not know how big the body is that they sit on. */
+  lights(): Light[] {
+    if (!this.frame) return [];
+    const list = this.fx.lights(this.frame);
+    return this.scale < 1 ? list.map((l) => ({ ...l, radius: l.radius * this.scale * 1.7 })) : list;
+  }
 
   /** Barrels turn while they fire. The engine does this by itself in the editor, where FIRE drives everything at once. */
   spinUp(instances: Iterable<Instance>, dt: number) {

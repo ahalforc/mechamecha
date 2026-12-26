@@ -106,14 +106,18 @@ export class Skins {
   private casts = new Map<string, Cast>();
   private live = new Set<Skin>();
   private first = { value: -1 };
+  private cut = { value: 0 };
+  /** The paint of the machine that the camera follows. Everything else closer than `near` is left out, but keeps its shadow. */
+  mine: object | undefined;
 
-  constructor(private scene: THREE.Scene, hull: THREE.RawShaderMaterial, shadow: THREE.RawShaderMaterial) {
+  constructor(private scene: THREE.Scene, hull: THREE.RawShaderMaterial, shadow: THREE.RawShaderMaterial, private near: { value: number }) {
     this.texture.needsUpdate = true;
     const bones = { value: this.texture };
-    const frag = swap(HULL_FRAG, 'uniform float uPart, uRow, uTime, uFlipDecal;', 'uniform float uTime; flat in vec3 vWho;\n#define uPart vWho.x\n#define uRow vWho.y\n#define uFlipDecal vWho.z');
-    this.material = new THREE.RawShaderMaterial({ name: 'skin', glslVersion: THREE.GLSL3, vertexShader: SKIN_VERT, fragmentShader: frag, uniforms: { ...hull.uniforms, uBones: bones, uFirst: this.first } });
+    const frag = swap(HULL_FRAG, 'uniform float uPart, uRow, uTime, uFlipDecal;', 'uniform float uTime, uCut; flat in vec3 vWho;\n#define uPart vWho.x\n#define uRow vWho.y\n#define uFlipDecal vWho.z')
+      .replace('void main(){', 'void main(){\n  if (vZ < uCut) discard;');
+    this.material = new THREE.RawShaderMaterial({ name: 'skin', glslVersion: THREE.GLSL3, vertexShader: SKIN_VERT, fragmentShader: frag, uniforms: { ...hull.uniforms, uBones: bones, uFirst: this.first, uCut: this.cut } });
     const point = (object: THREE.Object3D) => { this.first.value = (object.userData.first as number | undefined) ?? -1; };
-    this.material.onBeforeRender = ((...a: Parameters<typeof hull.onBeforeRender>) => { hull.onBeforeRender(...a); point(a[4]); this.material.uniformsNeedUpdate = true; }) as typeof hull.onBeforeRender;
+    this.material.onBeforeRender = ((...a: Parameters<typeof hull.onBeforeRender>) => { hull.onBeforeRender(...a); point(a[4]); this.cut.value = a[4].userData.inst.coat === this.mine ? 0 : this.near.value; this.material.uniformsNeedUpdate = true; }) as typeof hull.onBeforeRender;
     shadow.vertexShader = SHADE_VERT;
     Object.assign(shadow.uniforms, { uBones: bones, uFirst: this.first });
     shadow.onBeforeRender = ((...a: Parameters<typeof hull.onBeforeRender>) => { point(a[4]); shadow.uniformsNeedUpdate = true; }) as typeof hull.onBeforeRender;

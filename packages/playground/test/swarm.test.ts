@@ -33,10 +33,10 @@ describe('swarms', () => {
 });
 
 describe('balance', () => {
-  const [mecha, ship, swarm] = (['mecha', 'dreadnought', 'swarm'] as const).map(numbers) as [ReturnType<typeof numbers>, ReturnType<typeof numbers>, ReturnType<typeof numbers>];
+  const [mecha, exo, ship, swarm] = (['mecha', 'exo', 'dreadnought', 'swarm'] as const).map(numbers) as [ReturnType<typeof numbers>, ReturnType<typeof numbers>, ReturnType<typeof numbers>, ReturnType<typeof numbers>];
 
   it('every kind of machine hurts about the same', () => {
-    const all = [mecha, ship, swarm].map((c) => middle(c.map((t) => t.damage)));
+    const all = [mecha, exo, ship, swarm].map((c) => middle(c.map((t) => t.damage)));
     expect(Math.max(...all) / Math.min(...all)).toBeLessThan(1.6);
   });
 

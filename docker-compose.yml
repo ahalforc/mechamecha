@@ -29,3 +29,8 @@ services:
     build: { context: ., target: viewer, args: { PACKAGE: models-swarm } }
     ports: ["6005:80"]
     restart: unless-stopped
+
+  exo:
+    build: { context: ., target: viewer, args: { PACKAGE: models-exo } }
+    ports: ["6006:80"]
+    restart: unless-stopped
