@@ -48,6 +48,6 @@ export const rocketHammer = definePart({
       });
       b.muzzle({ at: [0, -1.0, 0], rot: [90, 0, 0], shot: 'pulse', rate: 1.4, size: 1.1, color: 'heat' });
     });
-    slash(b, H + 0.6 * p.head, 'heat');
+    slash(b, H + 0.6 * p.head, 'heat', 'great');
   },
 });

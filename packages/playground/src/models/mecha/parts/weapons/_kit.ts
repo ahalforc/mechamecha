@@ -1,4 +1,5 @@
 import type { Opt, PartBuilder, Slot, Solid, V3 } from '#engine';
+import type { Style } from '../../content/swings.ts';
 
 /**
  * Shapes shared by hand weapons, shoulder mounts and forearm gear.
@@ -113,5 +114,5 @@ export function gunLoop(b: PartBuilder, o: { drop?: number; z0?: number; z1?: nu
   b.prism([[z0, -d + 0.05], [z1 + 0.1, -d + 0.05], [z1 + 0.1, -d - 0.05], [z0 + 0.02, -d - 0.05]], 0.11, { axis: 'x', mat, bevel: 0.02, panel: 0 });
 }
 
-/** Makes FIRE swing this weapon. `tip` is how far it reaches along +Z from the hand. */
-export const slash = (b: PartBuilder, tip: number, color: Slot = 'energy') => b.muzzle({ at: [0, 0, 0.5], shot: 'slash', len: tip - 0.5, rate: 2.6, color });
+/** Makes FIRE swing this weapon. `tip` is how far it reaches along +Z from the hand, `style` the moves it is swung with (content/swings.ts). */
+export const slash = (b: PartBuilder, tip: number, color: Slot = 'energy', style: Style = 'sword') => b.muzzle({ at: [0, 0, 0.5], shot: 'slash', len: tip - 0.5, rate: 2.6, color, style });

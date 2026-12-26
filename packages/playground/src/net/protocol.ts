@@ -11,7 +11,7 @@ import type { Craft } from '../roster.ts';
  */
 export const PATH = '/battle';
 /** Goes up when an older page could not follow any more. The page then asks to be reloaded. */
-export const VERSION = 2;
+export const VERSION = 3;
 /** Steps of the battle per second, and how many of them go into one snapshot. */
 export const RATE = 40, EVERY = 2;
 /** Seconds that players see the world behind the server, so that there is always a next snapshot to move toward. */
@@ -126,6 +126,8 @@ export interface PlayerState {
   /** Go up by one with each use, so that none gets lost between two snapshots. */
   salvo: number;
   special: number;
+  /** Which blow the last one was, as its place among those of the school. */
+  move: number;
   dash: number;
   /** 0..1, how much of its swarm is left. 0 for machines that have none. */
   swarm: number;
@@ -201,10 +203,10 @@ class Reader {
 }
 
 function putPlayer(w: Writer, p: PlayerState) {
-  w.u8(p.id); w.u8(p.flags); w.vec(p.pos); for (const v of p.vel) w.i16(v * 100); w.turn(p.yaw); w.vec(p.aim); w.part(p.hp); w.i16(p.engine * 1000); w.u8(p.salvo & 255); w.u8(p.special & 255); w.u8(p.dash & 255); w.part(p.swarm);
+  w.u8(p.id); w.u8(p.flags); w.vec(p.pos); for (const v of p.vel) w.i16(v * 100); w.turn(p.yaw); w.vec(p.aim); w.part(p.hp); w.i16(p.engine * 1000); w.u8(p.salvo & 255); w.u8(p.special & 255); w.u8(p.move); w.u8(p.dash & 255); w.part(p.swarm);
 }
 function getPlayer(r: Reader): PlayerState {
-  return { id: r.u8(), flags: r.u8(), pos: r.vec(), vel: [r.i16() / 100, r.i16() / 100, r.i16() / 100], yaw: r.turn(), aim: r.vec(), hp: r.part(), engine: r.i16() / 1000, salvo: r.u8(), special: r.u8(), dash: r.u8(), swarm: r.part() };
+  return { id: r.u8(), flags: r.u8(), pos: r.vec(), vel: [r.i16() / 100, r.i16() / 100, r.i16() / 100], yaw: r.turn(), aim: r.vec(), hp: r.part(), engine: r.i16() / 1000, salvo: r.u8(), special: r.u8(), move: r.u8(), dash: r.u8(), swarm: r.part() };
 }
 
 export function encodePlayer(p: PlayerState): Uint8Array<ArrayBuffer> { const w = new Writer(); putPlayer(w, p); return w.bytes as Uint8Array<ArrayBuffer>; }

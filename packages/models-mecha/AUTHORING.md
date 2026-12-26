@@ -95,7 +95,8 @@ Files starting with `_` are shared helpers, not parts. Look there first:
 - `arms/_hand.ts` `hand(b)`: fingers, `grip` and the weapon socket
 - `heads/_neck.ts` `neck`, `pelvises/_waist.ts` `waist`, `mounts/_turret.ts` `swivel`, `forearms/_saddle.ts` `saddle`:
   ready-made joints and mounts
-- `weapons/_kit.ts`: `edge` (curved blades), `horn`, `grip`, `gunLoop`, `slash` (makes FIRE swing the weapon)
+- `weapons/_kit.ts`: `edge` (curved blades), `horn`, `grip`, `gunLoop`, `slash` (makes FIRE swing the weapon, in the style you name)
+- `legs/_rig.ts`: the leg joint chain, for legs that only want to draw their looks
 - `torsos/_shapes.ts`: `sweep`, `shell`, `lames`, `rope`, `spine`
 
 Legs nest `hipPitch` (x, -120..60) > `hipRoll` (z, -20..80) > `hipTwist` (y, -45..60) > `knee` (x, -5..145) > `ankle`
@@ -146,7 +147,7 @@ on anything that should respond to FIRE:
 | `bolt` `shell` | a quick bright streak, a slow heavy one |
 | `missile` `homing` | flies out with a smoke trail, or as a laser that curves round and forward |
 | `pulse` | an expanding ring across the line of fire |
-| `slash` | the arm swings the weapon, which leaves a trail and throws a crescent. `len` is how far the blade reaches along +Z |
+| `slash` | the arm swings the weapon, which leaves a trail and throws a crescent. `len` is how far the blade reaches along +Z, `style` how it is used: `sword` `katana` `great` `spear` `scythe` `whip` `fist` `twin` `staff` `reaper` |
 
 FIRE also unfolds the unit, and a muzzle in a part with a `deploy` joint waits until it is open. Any effect except `flame`
 takes `deployed: true` to show only in combat mode.
@@ -186,7 +187,10 @@ These live in `src/content/`, one entry each:
   and tags a random unit needs to be given it (`[]` for any unit, leave it out for never). `grounded: true` stands on the
   deck, otherwise `height` is how far the lowest foot hovers above it. A weapon that hangs lower than that lifts the whole
   mech. `plant` is for lunges and only moves two-legged mechs: with more legs, the legs stand still and the body leans.
-- `swings` in the same file: what FIRE does with a blade, as evenly spaced joint angles. `hit` is when the blade comes through.
+- `swings.ts`: how a blade is swung. A clip is a list of moments, each with the arm, the chest and, if you like, the legs and
+  the whole body. `hit` says when the blade comes through, once or several times. `swings` lists for each style what FIRE goes
+  through. The playground builds its combos from the same `clips`, in its `src/content/melee.ts`. Write them for the right hand.
+- `stunts.ts`: the same without a blade: darts, rolls, flips and landings. Written for a move to the right.
 - `presets.ts`: a tree of socket ids and part ids. Emblems: serpent, star, delta, eclipse, cross, skull, wings, hex.
 - `crew.ts`: the people on the deck. Written like a part, passed to `startLab` as `scenery`. Whatever sits in a joint called
   `reach` is pushed out by the width of the feet, so nobody gets stepped on.

@@ -80,4 +80,37 @@ export const presets: Blueprint[] = [
     'arm.L': 'arm.relic', 'arm.R': part('arm.relic', { hand: 'weapon.whipblade' }),
     waist: part('pelvis.naga', {}, { rear: 1.2, coil: 1.15, turns: 1.6 }),
   }, { ribs: 6, gape: 0.5, spines: 1.2 })),
+
+  mech('16', 'FENRISULFR', 'MOONLIT WOLF', 'eclipse', 'standby', part('torso.fenrir', {
+    'arm.L': part('arm.fenrir', { forearm: null }), 'arm.R': part('arm.fenrir', { forearm: part('forearm.tonfa', {}, { length: 4 }) }),
+    waist: part('pelvis.fenrir', sides({ leg: 'leg.fenrir' })),
+  })),
+
+  mech('27', 'NOCTURNE', 'HIGH ALTITUDE', 'wings', 'descend', part('torso.fenrir', {
+    head: part('head.fenrir', {}, { beak: 1.8, crest: 1.7, face: 'sealed', gem: false }), core: 'core.orb', back: part('backpack.fenrir', sides({ wing: part('wing.binders', {}, { length: 4.2, count: 2, fan: 14, seams: false }) })),
+    'arm.L': part('arm.fenrir', { forearm: null }), 'arm.R': part('arm.fenrir', { forearm: null, hand: bent({ bladeHinge: -4, headRoll: 72 }, part('weapon.war-scythe', {}, { haft: 4.4, reach: 4.2 })) }),
+    waist: part('pelvis.fenrir', sides({ leg: part('leg.fenrir', {}, { foot: 'stiletto', wings: 0.4 }) }), { tails: 1.5 }),
+  })),
+
+  mech('44', 'OLD GOLIATH', 'FIELD DEPOT', 'hex', 'standby', part('torso.goliath', {
+    back: 'backpack.booster',
+    'arm.L': 'arm.goliath', 'arm.R': part('arm.goliath', { forearm: 'forearm.gauntlet' }),
+    waist: part('pelvis.goliath', sides({ leg: 'leg.goliath' })),
+  })),
+
+  mech('21', 'GREENHOUSE', 'CLEAN ROOM', 'cross', 'standby', part('torso.canopy', {
+    ...sides({ mount: 'mount.missile-rack' }), back: 'backpack.booster', core: null,
+    'arm.L': part('arm.goliath', { pauldron: 'pauldron.turbine', hand: null }, { slab: 'skeleton' }), 'arm.R': part('arm.goliath', { pauldron: 'pauldron.turbine', hand: 'weapon.greatsword' }, { slab: 'skeleton' }),
+    waist: part('pelvis.goliath', sides({ leg: part('leg.goliath', { knee: 'knee.lamp' }, { disc: 0.6 }) })),
+  })),
+
+  mech('03', 'PALE SIGNAL', 'PORCELAIN', 'delta', 'descend', part('torso.wraith', {
+    'arm.L': 'arm.wraith', 'arm.R': part('arm.wraith', { hand: 'weapon.gunblade' }), back: null,
+    waist: part('pelvis.wraith', sides({ leg: 'leg.wraith' })),
+  })),
+
+  mech('99', 'RED HARVEST', 'OPEN FURNACE', 'skull', 'standby', part('torso.ravager', {
+    'arm.L': 'arm.ravager', 'arm.R': part('arm.ravager', { forearm: 'forearm.reaper' }),
+    waist: part('pelvis.ravager', sides({ leg: 'leg.ravager' })),
+  })),
 ];

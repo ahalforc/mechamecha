@@ -40,6 +40,7 @@ export const pileBunker = definePart({
           b.radial(5, () => b.cyl(r * 0.6, 0.4, { axis: 'z', at: [0, r * 1.15, L * 0.86 + 0.28], r2: 0.01, mat: 'gold', seg: 5, panel: 0 }), { axis: 'z' });
         }
       });
+      b.muzzle({ at: [x, 0, 0.7], shot: 'slash', len: 0.4 + p.stake, rate: 1.2, color: 'heat', style: 'fist' });
       b.muzzle({ at: [x, 0, 0.85 + p.stake], shot: 'pulse', rate: 1.2, size: 0.8, color: 'heat' });
     }, { len: 1.1, wide: 0.42 });
   },

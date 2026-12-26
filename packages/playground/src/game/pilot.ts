@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { resolve, totalStats, type Blueprint, type BlueprintNode } from '#engine';
 import type { Unit } from '../engine/assembly/unit.ts';
+import { stunts } from '../models/mecha/content/stunts.ts';
 import { catalogues, type Craft } from '../roster.ts';
 import { FLAG, type Machine, type PlayerState } from '../net/protocol.ts';
 import { Actor } from './actor.ts';
@@ -16,8 +17,9 @@ export interface Controls {
   up: boolean;
   down: boolean;
   boost: boolean;
-  /** Boost was pressed in this very frame. */
+  /** Boost was pressed in this very frame, or up was. */
   dash: boolean;
+  jump: boolean;
   /** Where the camera looks, in radians. */
   yaw: number;
 }
@@ -91,7 +93,7 @@ export abstract class Pilot {
   /** Seconds left of the bonus speed and damage. */
   overdrive = 0;
   /** Things the game reacts to with dust, noise and shaking. */
-  events: { kind: 'step' | 'land' | 'jump' | 'dash'; force: number; side?: number }[] = [];
+  events: { kind: 'step' | 'land' | 'jump' | 'dash' | 'kick'; force: number; side?: number }[] = [];
   /** Balls that shots can hit, in the world. */
   readonly balls: Ball[];
   private hull: { at: THREE.Vector3; r: number }[];
@@ -106,11 +108,11 @@ export abstract class Pilot {
   dashes = 0;
 
   constructor(protected view: View, readonly bp: Blueprint, craft: Craft, prepare: (unit: Unit) => void, rows: number) {
-    const { registry, swings } = catalogues[craft], root = resolve(registry, loosen(bp.root));
+    const { registry } = catalogues[craft], root = resolve(registry, loosen(bp.root));
     this.stats = totalStats(registry, root);
     this.tuning = tune(craft, this.stats);
     this.hp = this.tuning.hp;
-    this.actor = new Actor(view, registry, swings);
+    this.actor = new Actor(view, registry);
     this.actor.groundKinds = craft === 'mecha' ? ['leg', 'knee', 'pelvis'] : [];
     this.actor.pose.grounded = craft === 'mecha';
     this.coat = view.coat(bp, root, rows);
@@ -180,16 +182,28 @@ const LEGS = ['L.hipPitch', 'R.hipPitch', 'L.knee', 'R.knee', 'L.ankle', 'R.ankl
 const STAND: Angles = { 'L.hipPitch': -8, 'R.hipPitch': -2, 'L.knee': 14, 'R.knee': 10, 'L.ankle': -7, 'R.ankle': -8, hipRoll: 8, hipTwist: 12 };
 /** Sliding along the ground on thrusters, one leg ahead. */
 const SKATE: Angles = { 'L.hipPitch': -44, 'R.hipPitch': 10, 'L.knee': 62, 'R.knee': 44, 'L.ankle': -20, 'R.ankle': -30, hipRoll: 11, hipTwist: 8 };
+/** Feet dug in, to lose all that speed. */
+const SKID: Angles = { 'L.hipPitch': -62, 'R.hipPitch': -22, 'L.knee': 34, 'R.knee': 74, 'L.ankle': 24, 'R.ankle': -34, hipRoll: 16, hipTwist: 16 };
 const RISE: Angles = { 'L.hipPitch': 12, 'R.hipPitch': -20, 'L.knee': 40, 'R.knee': 44, 'L.ankle': 44, 'R.ankle': 36, hipRoll: 7, hipTwist: 6 };
 const FALL: Angles = { 'L.hipPitch': -34, 'R.hipPitch': -12, 'L.knee': 52, 'R.knee': 30, 'L.ankle': -4, 'R.ankle': 4, hipRoll: 15, hipTwist: 12 };
+/** Flat out through the air, legs trailing. */
+const SOAR: Angles = { 'L.hipPitch': 16, 'R.hipPitch': 26, 'L.knee': 14, 'R.knee': 46, 'L.ankle': 52, 'R.ankle': 50, hipRoll: 5, hipTwist: 4 };
 
 const GRAVITY = 34;
-/** Energy that a mech burns per second to go fast, to go up, and on top of the first to do both. A dash costs its share at once. */
-const BURN = { boost: 11, lift: 8, both: 4, dash: 7 };
+/** Energy that a mech burns per second to go fast, to go up, and on top of the first to do both. A dash costs its share at once, and so does a kick off a wall. */
+const BURN = { boost: 11, lift: 8, both: 4, dash: 7, kick: 3 };
 /** Height above the ground at which the thrusters of a mech give out. */
 const CEILING = 66;
-/** Seconds a mech needs to spin around once. */
-const SPIN = 0.36;
+
+/** A value that hangs on a spring. It runs past where it is going, and settles. That is all it takes to give a machine some weight. */
+class Spring {
+  v = 0;
+  constructor(private stiff: number, private loss: number, public x = 0) {}
+  to(goal: number, dt: number) {
+    for (let left = dt; left > 1e-6; left -= 1 / 120) { const h = Math.min(left, 1 / 120); this.v += ((goal - this.x) * this.stiff - this.v * this.loss) * h; this.x += this.v * h; }
+    return this.x;
+  }
+}
 
 export class MechPilot extends Pilot {
   readonly craft = 'mecha' as const;
@@ -197,20 +211,34 @@ export class MechPilot extends Pilot {
   readonly camera: { height: number; distance: number; side: number };
   /** Position in the walk cycle, in radians. One step is half a turn. */
   private gait = 0;
-  private crouch = 0;
+  /** How far the knees give, 1 for a hard landing. */
+  private crouch = new Spring(150, 13);
+  private leanX = new Spring(95, 12);
+  private leanY = new Spring(80, 10);
   private air = 0;
   private skate = 0;
-  private dashing = 0;
-  private lean = new THREE.Vector2();
+  private soar = 0;
+  /** 0..1: feet dug in. */
+  skid = 0;
+  /** Seconds left of a dash. */
+  dashing = 0;
   private raise = { L: 0, R: 0 };
   private was = new THREE.Vector3();
+  /** Speed and heading of the last frame, and what they changed by, evened out. */
+  private before = { vel: new THREE.Vector3(), yaw: 0 };
+  private push = new THREE.Vector3();
+  private turning = 0;
+  /** A wall it touched, which way that faces, and how many seconds ago. */
+  private wall = { x: 0, z: 0, ago: 9 };
   /** Seconds of a melee lunge that is still pushing forward, and how much of its speed is left after it. */
   lunge = 0;
   stop = 1;
   /** Seconds that it hangs in the air after a cut. */
   hang = 0;
-  /** 1 starts a whole turn around itself, 0 is the end of it. */
-  spin = 0;
+  /** 0..1: how much of its own speed it gives up, because it is busy with a blade. */
+  rooted = 0;
+  /** On its way down with the blade first. Nothing but the ground, or somebody's back, ends it. */
+  diving = false;
 
   constructor(view: View, bp: Blueprint, prepare: (unit: Unit) => void, rows: number) {
     super(view, bp, 'mecha', prepare, rows);
@@ -219,125 +247,164 @@ export class MechPilot extends Pilot {
   }
 
   move(dt: number, c: Controls, world: World, aim: THREE.Vector3) {
-    const { pos, vel, actor, tuning } = this, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+    const { pos, vel, actor, tuning, wall } = this, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
     // The unit's left is +X, so right is the other way.
     let wx = fx * c.z - fz * c.x, wz = fz * c.z + fx * c.x;
     const l = Math.hypot(wx, wz), moving = l > 0.05;
     if (l > 1) { wx /= l; wz /= l; }
 
-    this.boosting = c.boost && (moving || !this.grounded) && this.spend(BURN.boost, dt);
+    this.boosting = c.boost && !this.diving && (moving || !this.grounded) && this.spend(BURN.boost, dt);
     if (c.dash && this.energy > BURN.dash) {
       const dx = moving ? wx / Math.max(l, 1) : fx, dz = moving ? wz / Math.max(l, 1) : fz;
       vel.x = dx * tuning.speed * 3.1; vel.z = dz * tuning.speed * 3.1;
-      this.dashing = 0.22; this.dashes++;
+      if (!this.grounded) vel.y = Math.max(vel.y * 0.3, 1.5);
+      this.dashing = 0.22; this.lunge = 0; this.diving = false; this.dashes++;
       if (this.overdrive <= 0) this.energy = Math.max(0, this.energy - BURN.dash);
       this.events.push({ kind: 'dash', force: 1 });
+      this.stunt(dx * fx + dz * fz, dx * fz - dz * fx);
     }
     this.dashing = Math.max(0, this.dashing - dt);
     if (this.lunge > 0 && (this.lunge -= dt) <= 0) { this.lunge = 0; vel.multiplyScalar(this.stop); }
     this.hang = Math.max(0, this.hang - dt);
 
-    const haste = this.overdrive > 0 ? 1.35 : 1, top = tuning.speed * haste * (this.boosting ? 2.1 : 1);
-    if (!this.dashing && !this.lunge) {
-      const rate = this.grounded ? (this.boosting ? 5 : moving ? 9 : 12) : moving ? 4 : 2.2;
+    const haste = this.overdrive > 0 ? 1.35 : 1, top = tuning.speed * haste * (this.boosting ? 2.1 : 1) * (1 - this.rooted * (this.boosting ? 0.25 : 0.6)), fast = Math.hypot(vel.x, vel.z);
+    // Letting go at speed does not stop five storeys of steel. It digs its feet in.
+    const against = moving && vel.x * wx + vel.z * wz < -0.3 * fast, sliding = this.grounded && !this.boosting && !this.dashing && !this.lunge && (!moving || against) && fast > tuning.speed * (this.skid > 0.3 ? 0.35 : 1.15);
+    this.skid = damp(this.skid, sliding ? 1 : 0, sliding ? 16 : 9, dt);
+    if (!this.dashing && !this.lunge && !this.diving) {
+      const rate = this.grounded ? (sliding ? 3.6 : this.boosting ? 5 : moving ? 9 : 12) : moving ? 4 : 2.2;
       vel.x = damp(vel.x, wx * top, rate, dt);
       vel.z = damp(vel.z, wz * top, rate, dt);
     }
 
-    // Up: a hop off the ground, then thrusters for as long as there is energy.
+    // Up: a hop off the ground or off a wall, then thrusters for as long as there is energy.
     let lifting = false;
-    if (c.up && this.grounded) {
-      vel.y = 15; this.grounded = false; this.crouch = 0.2;
-      this.events.push({ kind: 'jump', force: 1 });
-    } else if (c.up && !this.lunge && (lifting = this.spend(this.boosting ? BURN.both : BURN.lift, dt))) {
+    if (c.jump && !this.grounded && wall.ago < 0.22 && !this.diving && this.energy > BURN.kick) {
+      const away = tuning.speed * 1.9;
+      vel.x = wall.x * away + wx * tuning.speed * 0.8; vel.z = wall.z * away + wz * tuning.speed * 0.8; vel.y = 21;
+      wall.ago = 9; this.lunge = 0; this.hang = 0;
+      if (this.overdrive <= 0) this.energy = Math.max(0, this.energy - BURN.kick);
+      this.events.push({ kind: 'kick', force: 1 });
+      actor.unit.act(stunts.flip, null);
+    } else if (c.up && this.grounded) {
+      // Out of a dash it goes far, not high.
+      const leap = this.dashing > 0 || fast > tuning.speed * 1.7;
+      vel.y = leap ? 17 : 15; this.grounded = false; this.crouch.v -= 5;
+      this.events.push({ kind: 'jump', force: leap ? 1.4 : 1 });
+      if (this.dashing > 0) { this.dashing = 0; actor.unit.act(stunts.vault, null); }
+    } else if (c.up && !this.lunge && !this.diving && (lifting = this.spend(this.boosting ? BURN.both : BURN.lift, dt))) {
       const most = 16 * clamp((world.height(pos.x, pos.z) + CEILING - pos.y) / 12, 0, 1);
       vel.y = vel.y < most ? Math.min(most, vel.y + (GRAVITY + 34) * dt) : damp(vel.y, most, 5, dt);
     }
-    if (c.down && !this.grounded) vel.y -= 40 * dt;
+    if (c.down && !this.grounded && !this.lunge) vel.y -= 40 * dt;
     // Under full thrust it holds its height by itself. A cut in the air holds it for a moment too.
     const cruise = this.boosting && !this.grounded && !c.down;
     if (cruise && !lifting && vel.y < 0) vel.y = damp(vel.y, -0.6, 6, dt);
-    vel.y -= GRAVITY * dt * (this.lunge ? 0 : cruise && vel.y <= 0 ? 0 : this.hang > 0 && vel.y < 4 ? 0.12 : 1);
+    if (this.hang > 0 && !this.lunge && vel.y < -1) vel.y = damp(vel.y, -1, 9, dt);
+    vel.y -= GRAVITY * dt * (this.lunge || this.diving ? 0 : cruise && vel.y <= 0 ? 0 : this.hang > 0 && vel.y < 4 ? 0.12 : 1);
     // Out of energy, what is left in the tanks still breaks the fall.
     if (c.up && this.spent && vel.y < -9) vel.y = damp(vel.y, -9, 5, dt);
 
     this.was.copy(pos);
     pos.addScaledVector(vel, dt);
-    world.collide(pos, 1.5);
+    const gx = pos.x, gz = pos.z;
+    wall.ago += dt;
+    if (world.collide(pos, 1.5)) { const nx = pos.x - gx, nz = pos.z - gz, n = Math.hypot(nx, nz); if (n > 1e-4) Object.assign(wall, { x: nx / n, z: nz / n, ago: 0 }); }
     const ground = world.floor(pos.x, pos.z, this.was.y), slope = ground - world.floor(this.was.x, this.was.z, this.was.y);
     if (pos.y <= ground || (this.grounded && vel.y <= 0 && pos.y - ground < Math.max(0.5, -slope + 0.3))) {
-      if (!this.grounded && vel.y < -8) {
-        const force = clamp(-vel.y / 40, 0.2, 1);
-        this.crouch = Math.max(this.crouch, force);
-        this.events.push({ kind: 'land', force });
-      }
+      if (!this.grounded && vel.y < -8) this.touch(clamp(-vel.y / 40, 0.2, 1), fast);
       pos.y = ground; vel.y = 0; this.grounded = true;
     } else this.grounded = false;
 
     if (!this.boosting && !lifting) this.regain(tuning.recharge * (this.grounded ? 1.5 : 1.1), dt);
-    this.throttle = damp(this.throttle, this.dashing ? 1.3 : this.boosting || lifting ? 1.15 : moving ? 0.4 : 0.18, 12, dt);
+    this.throttle = damp(this.throttle, this.dashing || this.diving ? 1.3 : this.boosting || lifting ? 1.15 : moving ? 0.4 : 0.18, 12, dt);
 
     actor.yaw = c.yaw;
     this.animate(dt, c.yaw, aim);
   }
 
+  /** Feet on the ground again. */
+  private touch(force: number, fast: number) {
+    this.crouch.v += force * 21;
+    this.events.push({ kind: 'land', force });
+    if (force > 0.72 && !this.diving && !this.lunge && fast < this.tuning.speed * 0.6) this.actor.unit.act(stunts.touchdown, null);
+  }
+
+  /** What the body does in a dash that goes `ahead` and to the `left`. */
+  private stunt(ahead: number, left: number) {
+    const { unit } = this.actor, side = left > 0 ? 'L' : 'R';
+    if (Math.abs(left) > Math.abs(ahead) * 1.2) unit.act(this.grounded ? stunts.slip : stunts.roll, null, side); else unit.act(ahead > 0 ? stunts.dart : stunts.recoil, null, side);
+  }
+
   protected trace(dt: number, _: PlayerState, __: number, aim: THREE.Vector3) {
-    for (const e of this.events) { if (e.kind === 'dash') this.dashing = 0.22; else if (e.kind === 'land') this.crouch = Math.max(this.crouch, e.force); }
+    const { vel, tuning } = this, fx = Math.sin(this.actor.yaw), fz = Math.cos(this.actor.yaw), fast = Math.hypot(vel.x, vel.z);
+    for (const e of this.events) { if (e.kind === 'dash') { this.dashing = 0.22; this.stunt(vel.x * fx + vel.z * fz, vel.x * fz - vel.z * fx); } else if (e.kind === 'land') this.crouch.v += e.force * 21; }
     this.dashing = Math.max(0, this.dashing - dt);
-    const moving = Math.hypot(this.vel.x, this.vel.z) > 2;
+    const moving = fast > 2;
+    this.skid = damp(this.skid, this.grounded && !this.boosting && !this.dashing && !this.lunge && fast > tuning.speed * 1.5 ? 1 : 0, 10, dt);
+    this.lunge = Math.max(0, this.lunge - dt);
     this.throttle = damp(this.throttle, this.dashing ? 1.3 : this.boosting || (!this.grounded && this.vel.y > 1) ? 1.15 : moving ? 0.4 : 0.18, 12, dt);
     this.animate(dt, this.actor.yaw, aim);
   }
 
   private animate(dt: number, yaw: number, aim: THREE.Vector3) {
-    const { vel, pos, actor } = this, { joints } = actor.pose, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const { vel, pos, actor, before, push } = this, { joints } = actor.pose, fx = Math.sin(yaw), fz = Math.cos(yaw);
     const ahead = vel.x * fx + vel.z * fz, left = vel.x * fz - vel.z * fx, speed = Math.hypot(ahead, left);
+    if (dt > 0) {
+      const k = 1 - Math.exp(-13 * dt), spin = yaw - before.yaw, clip = 120;
+      push.x += (clamp((vel.x - before.vel.x) / dt, -clip, clip) - push.x) * k; push.z += (clamp((vel.z - before.vel.z) / dt, -clip, clip) - push.z) * k;
+      this.turning += (clamp((spin - Math.PI * 2 * Math.round(spin / (Math.PI * 2))) / dt, -6, 6) - this.turning) * k;
+      before.vel.copy(vel); before.yaw = yaw;
+    }
+    const shoveAhead = push.x * fx + push.z * fz, shoveLeft = push.x * fz - push.z * fx;
 
     // The legs turn toward where the mech is going and the body keeps facing its target. Backwards, they walk in reverse.
     let turn = speed > 0.8 ? Math.atan2(left, ahead) * DEG : 0, way = 1;
     if (Math.abs(turn) > 100) { turn -= Math.sign(turn) * 180; way = -1; }
-    const reach = this.size.y / 11, stride = (8.4 + Math.min(1, speed / 22) * 5) * reach, before = this.gait;
+    const reach = this.size.y / 11, stride = (8.4 + Math.min(1, speed / 22) * 5) * reach, was = this.gait;
     this.gait += (way * speed * dt * Math.PI * 2) / stride;
     this.air = damp(this.air, this.grounded ? 0 : 1, 10, dt);
     this.skate = damp(this.skate, this.grounded && (this.boosting || this.dashing > 0 || this.lunge > 0) ? 1 : 0, 10, dt);
-    this.crouch = damp(this.crouch, 0, 5.5, dt);
-    if (this.grounded && this.skate < 0.5 && speed > 2 && Math.floor(before / Math.PI) !== Math.floor(this.gait / Math.PI)) this.events.push({ kind: 'step', force: Math.min(1, speed / 14), side: Math.floor(this.gait / Math.PI) & 1 ? -1 : 1 });
+    this.soar = damp(this.soar, !this.grounded && this.boosting && ahead > this.tuning.speed ? 1 : 0, this.boosting ? 5 : 8, dt);
+    const crouch = clamp(this.crouch.to(0, dt), -0.22, 1.15), { air, skate, skid, soar } = this;
+    if (this.grounded && skate < 0.5 && skid < 0.4 && speed > 2 && Math.floor(was / Math.PI) !== Math.floor(this.gait / Math.PI)) {
+      this.events.push({ kind: 'step', force: Math.min(1, speed / 14), side: Math.floor(this.gait / Math.PI) & 1 ? -1 : 1 });
+      this.crouch.v += Math.min(1, speed / 14) * 1.9; // the knees take every step
+    }
 
-    const s = Math.sin(this.gait), k = Math.cos(this.gait), go = Math.min(1, speed / 5), A = 30 + 12 * Math.min(1, speed / 16);
+    const s = Math.sin(this.gait), k = Math.cos(this.gait), go = Math.min(1, speed / 5), run = clamp((speed - 9) / 7, 0, 1), A = 30 + 12 * Math.min(1, speed / 16) + 6 * run, lift = 62 + 26 * run;
     const walk: Angles = {
-      'L.hipPitch': -9 + s * A, 'R.hipPitch': -9 - s * A, 'L.knee': 14 + Math.max(0, -k) * 62, 'R.knee': 14 + Math.max(0, k) * 62,
-      'L.ankle': -5 - s * 16, 'R.ankle': -5 + s * 16, hipRoll: 4, hipTwist: 4,
+      'L.hipPitch': -9 - 5 * run + s * A, 'R.hipPitch': -9 - 5 * run - s * A, 'L.knee': 14 + Math.max(0, -k) * lift, 'R.knee': 14 + Math.max(0, k) * lift,
+      'L.ankle': -5 - s * 16 + Math.max(0, s) * 14 * run, 'R.ankle': -5 + s * 16 + Math.max(0, -s) * 14 * run, hipRoll: 4, hipTwist: 4,
     };
     const up = clamp((vel.y + 4) / 12, 0, 1);
     for (const j of LEGS) {
-      const land = (STAND[j]! + (walk[j]! - STAND[j]!) * go) * (1 - this.skate) + SKATE[j]! * this.skate, fly = FALL[j]! + (RISE[j]! - FALL[j]!) * up;
-      joints[j] = land + (fly - land) * this.air;
+      const step = STAND[j]! + (walk[j]! - STAND[j]!) * go, glide = step + (SKATE[j]! - step) * skate, land = glide + (SKID[j]! - glide) * skid, hover = FALL[j]! + (RISE[j]! - FALL[j]!) * up, fly = hover + (SOAR[j]! - hover) * soar;
+      joints[j] = land + (fly - land) * air;
     }
-    for (const side of ['L', 'R']) { joints[`${side}.hipPitch`]! -= 38 * this.crouch; joints[`${side}.knee`]! += 70 * this.crouch; joints[`${side}.ankle`]! -= 30 * this.crouch; }
+    for (const side of ['L', 'R']) { joints[`${side}.hipPitch`]! -= 38 * crouch; joints[`${side}.knee`]! += 70 * crouch; joints[`${side}.ankle`]! -= 30 * crouch; }
 
-    // Lean into the motion, and back a little to look up.
+    // It leans into its speed, further into any change of it, into turns, and back a little to look up.
     const dy = aim.y - (pos.y + this.size.y * 0.72), flat = Math.max(4, Math.hypot(aim.x - pos.x, aim.z - pos.z)), pitch = clamp(Math.atan2(dy, flat) * DEG, -50, 70);
-    this.lean.x = damp(this.lean.x, clamp(ahead * (this.boosting || this.dashing ? 0.95 : 0.55), -14, 26) - pitch * 0.22 + this.crouch * 12, 8, dt);
-    this.lean.y = damp(this.lean.y, clamp(-left * 0.55, -16, 16), 7, dt);
-    const sway = go * (1 - this.skate) * (1 - this.air);
-    actor.pose.attitude = [this.lean.x, 0, this.lean.y + s * 2.2 * sway];
-    joints.waistYaw = clamp(turn, -48, 48) + s * 6 * sway;
-    joints.waistPitch = clamp(-this.lean.x * 0.75, -24, 24);
-    joints.neckPitch = -this.lean.x * 0.5;
+    const brisk = this.boosting || this.dashing;
+    const leanX = this.leanX.to(clamp(ahead * (brisk ? 0.95 : 0.55 + run * 0.2) + shoveAhead * 0.13, -20, 28) * (1 - skid) + soar * 26 - skid * 17 * Math.sign(ahead || 1) - pitch * 0.22 * (1 - soar) + Math.max(0, crouch) * 12, dt);
+    const leanY = this.leanY.to(clamp(-left * (brisk ? 0.62 : 0.5) - shoveLeft * 0.11 - this.turning * Math.min(speed, 30) * 0.3, -27, 27), dt);
+    const sway = go * (1 - skate) * (1 - air) * (1 - skid);
+    actor.pose.attitude = [leanX, 0, leanY + s * 2.2 * sway];
+    joints.waistYaw = clamp(turn * (1 - soar * 0.6), -48, 48) + s * (6 + 5 * run) * sway;
+    joints.waistPitch = clamp(-leanX * 0.75 * (1 - soar * 0.8), -24, 24);
+    joints.neckPitch = -leanX * (0.5 + soar * 0.35);
 
     for (const [side, sign] of [['L', -1], ['R', 1]] as const) {
       this.raise[side] = damp(this.raise[side], this.arms[side], this.arms[side] ? 16 : 4, dt);
       const r = this.raise[side], put = (name: string, rest: number, aimed: number) => { joints[`${side}.${name}`] = rest + (aimed - rest) * r; };
-      put('shoulderPitch', 2 + sign * s * 30 * sway + 34 * this.air * up + 26 * this.skate, -88 - pitch - this.lean.x);
-      put('shoulderRoll', 14 + 16 * this.air + 8 * this.skate, 5);
-      put('elbow', -22 - 22 * go - 10 * this.skate, -4);
-      put('weaponPitch', 34, 88);
+      put('shoulderPitch', 2 + sign * s * (30 + 14 * run) * sway + 34 * air * up * (1 - soar) + 26 * skate + 44 * soar - 34 * skid - 10 * crouch, -88 - pitch - leanX);
+      // Arms fly out in a fall, and with the side that is pushed.
+      put('shoulderRoll', 14 + 16 * air + 8 * skate + 26 * skid + 12 * air * (1 - up) * (1 - soar) + clamp(-sign * shoveLeft * 0.2, 0, 22), 5);
+      put('elbow', -22 - 22 * go - 34 * run * sway - 10 * skate + 12 * soar - 14 * skid, -4);
+      put('weaponPitch', 34 + 22 * soar, 88);
     }
-
-    // Slow to start and slow to end, or it would look like a top.
-    this.spin = Math.max(0, this.spin - dt / SPIN);
     this.heading = yaw;
-    actor.yaw = yaw + (1 - this.spin) ** 2 * (1 + 2 * this.spin) * Math.PI * 2 * (this.spin > 0 ? 1 : 0);
   }
 }
 

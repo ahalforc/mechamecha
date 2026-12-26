@@ -10,6 +10,8 @@ import type { Ball } from './hull.ts';
 import { deployed, rigOf } from './rig-of.ts';
 import { ROW, type Coat } from './view.ts';
 
+const TREMBLE = new THREE.Vector3();
+
 /** A monster as the page shows it. What it does is up to the server, see `server/brains.ts`. */
 export class Foe {
   readonly actor: Actor;
@@ -33,6 +35,9 @@ export class Foe {
   private marks: { at: THREE.Vector3; on: THREE.Object3D }[];
   private rig: readonly string[];
   private blink = 0;
+  /** Seconds of trembling that are left after a blow, how hard, and where it came from. */
+  private hurt = 0;
+  private jolt = new THREE.Vector3();
   private coat: Coat | null = null;
   private was = new THREE.Vector3();
 
@@ -81,7 +86,15 @@ export class Foe {
   /** Something this big fills the screen, so it blinks less often than the small ones. */
   blinkWhite() { if (this.blink <= 0) { this.actor.flash(0.05); this.blink = this.kaiju ? 0.5 : 0.14; } }
 
+  /** A blow goes through it: it gives way, and trembles for a moment. Only for show, the server knows nothing of it. */
+  stagger(dir: THREE.Vector3, hard: number) {
+    const weight = this.kaiju ? 0.35 : 1 / (1 + this.kind.radius * 0.18);
+    this.hurt = Math.max(this.hurt, 0.1 + hard * 0.08);
+    this.jolt.addScaledVector(dir, (0.7 + hard * 0.8) * weight).clampLength(0, 2.6);
+  }
+
   wake(p: FoePose) {
+    this.hurt = 0; this.jolt.set(0, 0, 0);
     this.id = p.id;
     this.vel.set(0, 0, 0); this.was.set(...p.pos);
     for (const k of Object.keys(this.angles)) delete this.angles[k];
@@ -105,6 +118,11 @@ export class Foe {
     this.blink -= dt;
     if (dt > 0) this.vel.lerp(this.was.subVectors(this.pos, this.was).divideScalar(dt), 1 - Math.exp(-12 * dt));
     this.was.copy(this.pos);
+    if (this.hurt > 0 || this.jolt.lengthSq() > 1e-4) {
+      this.hurt = Math.max(0, this.hurt - dt); this.jolt.multiplyScalar(Math.exp(-9 * dt));
+      const t = this.g.view.time * 95, shake = Math.min(1, this.hurt * 7) * (this.kaiju ? 0.22 : 0.16);
+      this.pos.add(this.jolt).add(TREMBLE.set(Math.sin(t) * shake, 0, Math.cos(t * 1.27) * shake));
+    }
     this.actor.update(dt, this.g.link.time + this.id, { deploy: deployed(this.state, this.move), aim: this.kaiju ? this.spot : null, throttle: 0, power: 1, idle: true });
     this.place();
     aura(this, dt, this.g);

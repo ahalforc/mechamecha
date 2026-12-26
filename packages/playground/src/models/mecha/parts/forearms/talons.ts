@@ -34,6 +34,7 @@ export const talons = definePart({
           });
         });
       }
+      b.muzzle({ at: [0.16, 0, 0.5], shot: 'slash', len: p.length, rate: 2.2, color: 'energy', style: 'fist' });
       if (p.spurs) for (const k of [0, 1]) horn(b, [[0.14, 0.06 - k * 0.1, -0.5 + k * 0.2, 0.09], [0.24, 0.1 - k * 0.14, -0.86 + k * 0.1, 0.06], [0.26, 0.24 - k * 0.2, -1.26 + k * 0.24, 0.006]], { mat: 'white' });
     }, { len: 0.7 });
   },

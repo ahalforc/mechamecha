@@ -23,7 +23,7 @@ export const foldingBlade = definePart({
       hub(b, 0.18, 0.34, { at: [0.26, 0, 0.6], cap: 'gold' });
       b.joint('bladeSwing', { at: [0.32, 0, 0.6], axis: 'x', min: -200, max: 200, rest: 176, deploy: 4, label: 'Blade swing' }, () => {
         b.box([0.14, 0.3 * w, 0.42], { at: [0, 0, 0.1], mat: 'secondary', bevel: 0.04, panel: 0 });
-        b.muzzle({ shot: 'slash', len: L, rate: 0.95, color: p.lit ? 'glow' : 'energy' });
+        b.muzzle({ shot: 'slash', len: L, rate: 0.95, color: p.lit ? 'glow' : 'energy', style: 'reaper' });
         const y = (t: number) => p.curve * t * t * L * 0.2;
         edge(b, [...sample(7, (t): Cut => [0.1 + L * t * 0.94, y(t), (0.3 - 0.06 * t + 0.05 * Math.sin(t * 3)) * w, 0.13 * w * (1 - t * 0.5), 0.12 - t * 0.04]), [0.12 + L, y(1) + 0.06 * w, 0.01, 0.02, 0.02]], { mat: 'steel', bias: 0.4, ridge: 0.7, flat: 0.1, spine: 0.4 });
         if (p.lit) edge(b, sample(7, (t): Cut => [0.3 + L * t * 0.82, y(0.08 + t * 0.84), (0.305 - 0.06 * t + 0.05 * Math.sin(t * 3)) * w, (-0.245 + 0.055 * t) * w, 0.05]), { mat: 'glow', bias: -0.7, ridge: 0.9, spine: 1 });

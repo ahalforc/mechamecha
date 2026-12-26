@@ -343,17 +343,20 @@ registerFx('muzzle', (h) => {
   const pos = new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3), uv = new THREE.BufferAttribute(new Float32Array(TRAIL * 4), 2);
   const geo = new THREE.BufferGeometry().setAttribute('position', pos).setAttribute('uv', uv);
   geo.setIndex(Array.from({ length: TRAIL - 1 }, (_, i) => [0, 1, 3, 0, 3, 2].map((k) => i * 2 + k)).flat());
-  const mesh = new THREE.Mesh(geo, h.material(/* glsl */ `void main(){ depthTest(0.); float y = vUv.y, line = noise2(vec2(y * 26. + uSeed, 3.)); float x = vUv.x, i = x * x * smoothstep(.1, 1., y) * (.25 + .9 * line) + smoothstep(.93, 1., y) * x * .8 + smoothstep(.72, 1., x) * smoothstep(.2, .9, y) * .7; if (i < .07) discard; o = vec4(heat(i), 1.); }`, {}, TRAIL_VERT));
+  const mesh = new THREE.Mesh(geo, h.material(/* glsl */ `void main(){ depthTest(0.); float y = vUv.y, line = noise2(vec2(y * 26. + uSeed, 3.)); float x = vUv.x, i = x * x * smoothstep(.1, 1., y) * (.25 + .9 * line) + smoothstep(.93, 1., y) * x * .8 + smoothstep(.72, 1., x) * smoothstep(.2, .9, y) * .7; if (i < .07) discard; o = vec4(heat(i) * min(1., .55 / max(.01, dot(uColor, vec3(.3, .59, .11)))), 1.); }`, {}, TRAIL_VERT));
   const past: { base: THREE.Vector3; tip: THREE.Vector3; time: number; heat: number }[] = [];
   const len = num(h.def, 'len');
   return {
     object: mesh,
     update(f) {
       const m = h.mount.object.matrixWorld;
-      const base = new THREE.Vector3(0, 0, len * 0.15).applyMatrix4(m), tip = new THREE.Vector3(0, 0, len).applyMatrix4(m), last = past[0];
+      const base = new THREE.Vector3(0, 0, len * 0.15).applyMatrix4(m), tip = new THREE.Vector3(0, 0, len).applyMatrix4(m);
+      // A blade that was thrown, or caught again, starts a new trail.
+      if (past[0] && past[0].base.distanceTo(base) > len * 0.8 + 45 * f.dt) past.length = 0;
+      const last = past[0];
       if (f.dt > 0) {
         const speed = last ? tip.distanceTo(last.tip) / f.dt : 0;
-        const heat = Math.min(1, Math.max(0, speed / len - 6) / 6);
+        const heat = Math.min(1, Math.max(0, speed / len - 6) / 6) * (h.mount.inst.limb?.edge ?? 1);
         // The tip goes around the hand, not straight from one place to the next.
         const fill = last && heat > 0 ? FILL : 1, reach = tip.distanceTo(base), from = last?.tip.clone().sub(last.base), to = tip.clone().sub(base);
         for (let i = 1; i < fill; i++) {
@@ -456,9 +459,11 @@ export class FxSystem {
       const delay = num(m.mount.def, 'delay', 0) + (m.mount.def.shot === 'slash' ? blades++ * 0.17 : 0);
       if (!f.firing) { m.next = delay; continue; }
       if (m.folds && f.deploy < 0.75) { m.next = this.held + delay; continue; }
-      if (this.held >= m.next && this.shots.length < 160) {
+      const blade = m.mount.def.shot === 'slash';
+      if (this.held >= m.next && this.shots.length < 160 && !(blade && unit.busy(m.mount))) {
         m.next = Math.max(m.next + 1 / num(m.mount.def, 'rate', 1), this.held);
-        this.fire(m.mount, unit, f.aim);
+        // A blade first has to swing, and may come through more than once.
+        for (const wait of blade ? unit.strike(m.mount) : [0]) this.fire(m.mount, unit, f.aim, wait);
         unit.recoil(m.mount);
       }
     }
@@ -470,8 +475,8 @@ export class FxSystem {
     });
   }
 
-  private fire(mount: FxMount, unit: Unit, aim: THREE.Vector3 | null) {
-    const kind = mount.def.shot as ShotKind, blade = kind === 'slash', size = blade ? num(mount.def, 'len') : num(mount.def, 'size');
+  private fire(mount: FxMount, unit: Unit, aim: THREE.Vector3 | null, wait: number) {
+    const kind = mount.def.shot as ShotKind, size = kind === 'slash' ? num(mount.def, 'len') : num(mount.def, 'size');
     const from = mount.object.matrixWorld.clone(), ahead = new THREE.Vector3().setFromMatrixColumn(unit.object.matrixWorld, 2).normalize();
     const swerve = (Math.random() - 0.5) * 2;
     const color = this.palette.color((mount.def.color as Slot) ?? 'energy', mount.inst.row);
@@ -499,8 +504,6 @@ export class FxSystem {
       },
     }[kind]();
     for (const m of [mesh, flash]) { m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.layers.set(LAYER.fx); this.world.add(m); }
-    // A blade first has to swing, and has no muzzle flash.
-    const wait = blade ? unit.strike(mount) : 0;
     this.shots.push({ kind, age: -wait, life: SHOT_LIFE[kind], size, color, mesh, flash, from, mount, swerve, ahead });
   }
 

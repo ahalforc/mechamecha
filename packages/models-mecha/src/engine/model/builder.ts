@@ -361,11 +361,11 @@ export class PartBuilder {
    *
    * `homing` is a laser that leaves along +Z and bends toward the target. `slash` is for blades: put it at the
    * guard with +Z toward the tip and `len` as the blade length. The limb swings, the blade leaves a trail and
-   * throws a crescent.
+   * throws a crescent. `style` names the moves it is used with, from the list of swings the app hands to the lab.
    */
-  muzzle(o: Placement & { shot: ShotKind; rate?: number; delay?: number; size?: number; len?: number; color?: Slot }) {
+  muzzle(o: Placement & { shot: ShotKind; rate?: number; delay?: number; size?: number; len?: number; color?: Slot; style?: string }) {
     if (!SHOTS.includes(o.shot)) throw new Error(`there is no shot "${o.shot}". Shots: ${SHOTS.join(', ')}`);
-    return this.fx('muzzle', { shot: o.shot, rate: o.rate ?? 1, delay: o.delay ?? 0, size: o.size ?? 1, len: o.len ?? 1, color: o.color ?? 'energy' }, o);
+    return this.fx('muzzle', { shot: o.shot, rate: o.rate ?? 1, delay: o.delay ?? 0, size: o.size ?? 1, len: o.len ?? 1, color: o.color ?? 'energy', ...(o.style ? { style: o.style } : {}) }, o);
   }
 
   /* ---- finish ---- */

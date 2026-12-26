@@ -14,6 +14,7 @@ import { Ghost } from './ghost.ts';
 import { sweepAll } from './hit.ts';
 import { Input } from './input.ts';
 import { board, type Controls, type MechPilot, type ShipPilot } from './pilot.ts';
+import { across } from './ray.ts';
 import { Rig } from './rig.ts';
 import { Shots } from './shots.ts';
 import { Sound } from './sound.ts';
@@ -34,8 +35,8 @@ const TENDER: Record<Craft, number> = { mecha: 1.2, dreadnought: 2.1, swarm: 1.5
 const WRECKER: Record<Craft, number> = { mecha: 1, dreadnought: 3, swarm: 1.4 };
 const CALL: Record<Craft, string> = { mecha: '出撃 // SORTIE', dreadnought: '抜錨 // WEIGH ANCHOR', swarm: '群飛 // SWARM OUT' };
 
-const STILL: Controls = { x: 0, z: 0, up: false, down: false, boost: false, dash: false, yaw: 0 };
-const HEAL = new THREE.Vector3(0.3, 1, 0.6), LAMP = new THREE.Vector3(0.62, 0.64, 0.7);
+const STILL: Controls = { x: 0, z: 0, up: false, down: false, boost: false, dash: false, jump: false, yaw: 0 };
+const SPARK = new THREE.Vector3(1, 0.7, 0.3), HEAL = new THREE.Vector3(0.3, 1, 0.6), LAMP = new THREE.Vector3(0.62, 0.64, 0.7);
 const v = new THREE.Vector3();
 
 /** What this page adds to the battle: the own machine, and a picture of everything else. */
@@ -307,10 +308,12 @@ export class Game implements Shooter {
     const flags = FLAG.on | (this.firing ? FLAG.fire : 0) | (pilot.boosting ? FLAG.boost : 0) | (pilot.grounded ? FLAG.ground : 0) | (pilot.overdrive > 0 ? FLAG.overdrive : 0);
     return {
       id: this.me, flags, pos: pilot.pos.toArray(), vel: pilot.vel.toArray(), yaw: pilot.heading, aim: this.aim.toArray(), hp: pilot.hp / pilot.tuning.hp, engine: 'engine' in pilot ? pilot.engine : 0,
-      salvo: arsenal.used.salvo, special: arsenal.used.special, dash: pilot.dashes, swarm: arsenal.share ?? 0,
+      salvo: arsenal.used.salvo, special: arsenal.used.special, move: arsenal.move ?? 0, dash: pilot.dashes, swarm: arsenal.share ?? 0,
     };
   }
   private firing = false;
+  /** When each machine last left an outline of itself. */
+  private echoes = new WeakMap<object, number>();
   /** Seconds that the own machine still holds its breath, because its blade went through something. */
   private hitch = 0;
 
@@ -336,9 +339,11 @@ export class Game implements Shooter {
     for (const [wide, tint, life] of [[0.5, color, 0.2], [0.18, WHITE, 0.13]] as const) sprites.emit('beam', at.clone().addScaledVector(along, long), { size: wide * (heavy ? 1.7 : 1), color: tint, life, axis: along.clone().multiplyScalar(-2 * long) });
     for (let i = 0; i < (heavy ? 16 : 9); i++) sprites.emit('spark', at, { size: 0.11, color, life: 0.2 + Math.random() * 0.25, vel: along.clone().multiplyScalar(-(20 + Math.random() * 45)).addScaledVector(scatter(), 9).addScaledVector(dir, 12), gravity: 30, drag: 2 });
     sprites.emit('burst', at, { size: 1.5 + size * (heavy ? 0.5 : 0.25), color, life: 0.12 });
+    if (heavy) { sprites.emit('ring', at, { size: 2 + size * 0.4, grow: 3.4, color, life: 0.24 }); this.view.spark(at, 18, color, 0.12); }
     this.sound.play('bite', at, heavy ? 1.6 : 1);
+    foe.stagger(dir, heavy ? 1 : 0.35);
     if (!mine) return;
-    this.hitch = Math.max(this.hitch, heavy ? 0.1 : 0.05);
+    this.hitch = Math.max(this.hitch, heavy ? 0.115 : 0.055);
     this.rig.shake(heavy ? 0.35 : 0.14);
     this.strike(foe, amount, at, dir, false);
   }
@@ -529,19 +534,20 @@ export class Game implements Shooter {
     pilot.overdrive = Math.max(0, pilot.overdrive - dt);
     const dash = input.hit('ShiftLeft', 'ShiftRight'), before = pilot.actor.yaw;
     if (dash) this.safe = Math.max(this.safe, mech ? 0.22 : 0);
-    pilot.move(dt, { x: input.axis('KeyA', 'KeyD'), z: input.axis('KeyS', 'KeyW'), up: input.held('Space'), down: input.held('KeyC'), boost: input.held('ShiftLeft', 'ShiftRight'), dash, yaw: rig.yaw }, world, this.aim);
+    pilot.move(dt, { x: input.axis('KeyA', 'KeyD'), z: input.axis('KeyS', 'KeyW'), up: input.held('Space'), down: input.held('KeyC'), boost: input.held('ShiftLeft', 'ShiftRight'), dash, jump: input.hit('Space'), yaw: rig.yaw }, world, this.aim);
     // The view comes along when a ship turns.
     if (!mech) rig.turn(pilot.actor.yaw - before, 0);
     this.react(pilot, true);
     rig.follow(pilot, dt, world);
     this.takeAim();
-    const still = this.hitch > 0 ? 0.12 : 1;
+    const still = this.hitch > 0 ? 0.05 : 1;
     this.hitch = Math.max(0, this.hitch - dt);
     pilot.actor.update(dt * still, view.time, { deploy: 1, aim: this.aim, throttle: pilot.throttle, power: pilot.overdrive > 0 ? 1.6 : 1, idle: true });
     pilot.placeBalls();
     this.firing = input.held('Mouse0', 'KeyJ');
-    // Held down, a blade keeps cutting. The big gun of a ship wants to be asked every time.
-    arsenal.update(dt * still, { main: this.firing, salvo: input.hit('Mouse2', 'KeyR'), melee: input.hit('KeyE', 'KeyF') || (mech && input.held('KeyE', 'KeyF')) }, this.aim);
+    // Held down, a blade keeps cutting. The heavy blows of a mech and the big gun of a ship want to be asked every time.
+    const fresh = mech ? input.hit('KeyE') : input.hit('KeyE', 'KeyF');
+    arsenal.update(dt * still, { main: this.firing, salvo: input.hit('Mouse2', 'KeyR'), melee: fresh || (mech && input.held('KeyE')), fresh, heavy: mech && input.hit('KeyF', 'Mouse1'), down: input.held('KeyC') }, this.aim);
     this.wash(pilot, dt);
     sound.engine(pilot.throttle, !mech);
   }
@@ -551,13 +557,26 @@ export class Game implements Shooter {
     const { effects, sound, view } = this, c = pilot.coat.color('glow'), shake = (n: number) => { if (mine) this.rig.shake(n); };
     for (const e of pilot.events) {
       if (e.kind === 'step') { sound.play('step', pilot.pos, 0.5 + e.force * 0.4); effects.puff(pilot.pos, 0.9, 3); shake(0.035 * e.force); }
-      else if (e.kind === 'land') { sound.play('land', pilot.pos, 0.6 + e.force); effects.shockwave(pilot.pos, 3 + e.force * 6); shake(0.12 + e.force * 0.3); }
-      else if (e.kind === 'jump') { sound.play('jump', pilot.pos, 1); effects.puff(pilot.pos, 1.8, 9); }
-      else {
+      else if (e.kind === 'land') { sound.play('land', pilot.pos, 0.6 + e.force); effects.shockwave(pilot.pos, 3 + e.force * 6); shake(0.12 + e.force * 0.3); if (mine) this.rig.push(new THREE.Vector3(0, -5 - e.force * 17, 0)); if (e.force > 0.8) effects.scorch(pilot.pos, 3.4, effects.dust); }
+      else if (e.kind === 'jump') { sound.play('jump', pilot.pos, e.force); effects.puff(pilot.pos, 1.8, 9); if (mine) this.rig.push(new THREE.Vector3(0, -5, 0)); }
+      else if (e.kind === 'kick') {
+        // The wall pays for it.
+        const back = pilot.vel.clone().setY(0).normalize(), at = pilot.center(new THREE.Vector3()).addScaledVector(back, -2.4);
+        sound.play('kick', at, 1.2); shake(0.16); effects.impact(at, back, 2.4, c);
+        view.sprites.emit('pulse', at, { size: 1.6, grow: 3, color: c, life: 0.26, ...across(back) });
+        for (let i = 0; i < 8; i++) view.sprites.emit('smoke', at.clone().addScaledVector(scatter(), 1.4), { size: 0.8, grow: 2.4, color: effects.dust, life: 0.7, vel: back.clone().multiplyScalar(4 + Math.random() * 6), drag: 3 });
+      } else {
         sound.play('dash', pilot.pos, e.force); shake(0.08);
         const back = pilot.vel.clone().normalize(), p = pilot.center(new THREE.Vector3());
         view.sprites.emit('ring', p.clone().addScaledVector(back, -2), { size: pilot.scale * 0.5, grow: 2, color: c, life: 0.28 });
         for (let i = 0; i < 12; i++) view.sprites.emit('spark', p.clone().addScaledVector(scatter(), pilot.scale * 0.5), { size: 0.12, color: c, life: 0.3, vel: back.clone().multiplyScalar(-20 - Math.random() * 26) });
+        if (pilot.craft === 'mecha') {
+          // Cones of thrust behind it, and the camera has to catch up.
+          for (const k of [1, 2.2]) view.sprites.emit('pulse', p.clone().addScaledVector(back, -1.5 - k * 1.6), { size: 2.2 / k, grow: 1.8, color: c.clone().multiplyScalar(0.45), life: 0.16 + k * 0.05, ...across(back) });
+          view.sprites.emit('beam', p, { size: 0.8, color: c.clone().multiplyScalar(0.6), life: 0.14, axis: back.clone().multiplyScalar(-9) });
+          view.spark(p, 22, c.clone().multiplyScalar(0.6), 0.16);
+          if (mine) this.rig.push(back.clone().multiplyScalar(-8));
+        }
         if (pilot.grounded) effects.puff(pilot.pos, 2, 8);
       }
     }
@@ -569,6 +588,15 @@ export class Game implements Shooter {
     const { world, effects, view } = this, h = world.height(pilot.pos.x, pilot.pos.z), low = pilot.pos.y - h;
     if (pilot.overdrive > 0 && Math.random() < dt * 40) view.sprites.emit('spark', pilot.center(new THREE.Vector3()).addScaledVector(scatter(), pilot.size.y * 0.5), { size: 0.12, color: pilot.coat.color('glow'), life: 0.5, vel: { x: 0, y: 12, z: 0 }, gravity: -10 });
     if (pilot.craft === 'mecha') {
+      // A machine that moves faster than the eye leaves its outline behind.
+      if ((pilot.dashing > 0 || pilot.lunge > 0.02 || pilot.diving) && (this.echoes.get(pilot) ?? 0) < view.time - 0.045) { this.echoes.set(pilot, view.time); effects.echo(pilot.actor.unit, pilot.coat.color('glow').clone().multiplyScalar(0.42)); }
+      const fast = Math.hypot(pilot.vel.x, pilot.vel.z);
+      if (pilot.grounded && fast > 13 && (pilot.skid > 0.3 || pilot.boosting) && Math.random() < dt * (pilot.skid > 0.3 ? 90 : 46)) {
+        // Steel on stone.
+        const side = (Math.random() < 0.5 ? -1 : 1) * 1.3, at = v.set(pilot.pos.x + Math.cos(pilot.actor.yaw) * side, pilot.pos.y + 0.3, pilot.pos.z - Math.sin(pilot.actor.yaw) * side);
+        view.sprites.emit('spark', at, { size: 0.13, color: SPARK, life: 0.3 + Math.random() * 0.3, vel: { x: pilot.vel.x * 0.25 + (Math.random() - 0.5) * 9, y: 5 + Math.random() * 9, z: pilot.vel.z * 0.25 + (Math.random() - 0.5) * 9 }, gravity: 34 });
+        if (pilot.skid > 0.3) { if (Math.random() < 0.5) effects.puff(pilot.pos, 1.6, 2); this.sound.play('skid', pilot.pos, 1); }
+      }
       if ((pilot.boosting || (!pilot.grounded && pilot.throttle > 0.9)) && low < 7 && Math.random() < dt * 34) effects.puff(v.set(pilot.pos.x, h, pilot.pos.z), 1.5, 2);
     } else if (low < pilot.scale * 1.8 && Math.random() < dt * 16) effects.puff(v.set(pilot.pos.x + (Math.random() - 0.5) * 12, h, pilot.pos.z + (Math.random() - 0.5) * 20), 3, 3);
   }

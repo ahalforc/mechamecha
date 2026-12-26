@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { PartRegistry, ResolvedNode, Swing } from '#engine';
+import type { PartRegistry, ResolvedNode } from '#engine';
 import type { Instance, Unit } from '../engine/assembly/unit.ts';
 import { FxSystem, type FxFrame } from '../engine/render/fx.ts';
 import { Body } from './body.ts';
@@ -37,8 +37,8 @@ export class Actor extends Body {
   /** Has the last word on where bones are, before the lights are put on them. A swarm sends its drones out with it. */
   after: ((dt: number) => void) | null = null;
 
-  constructor(private view: View, registry: PartRegistry, swings: readonly Swing[] = []) {
-    super(registry, swings);
+  constructor(private view: View, registry: PartRegistry) {
+    super(registry);
     this.fx = new FxSystem(view.shared, view.palette);
     this.lamps.matrixAutoUpdate = false;
     view.enter(this);

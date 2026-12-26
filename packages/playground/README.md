@@ -32,7 +32,7 @@ What a build can do comes from its parts and stats:
 | --- | --- |
 | every muzzle | fires from where it is, in its own colour. More guns share the same damage, so `firepower` decides, not the count |
 | missile racks | the salvo. A build without any throws a cutting wave from its blade, a carrier sends its fighters |
-| blades | melee. A mech without one rams |
+| blades | how a mech fights up close, see below. Without one it boxes |
 | prow weapon | one very big shot. A ship without one fires a broadside |
 | drones | the weapons of a swarm. They shoot from all sides, fly straight through, grind, or shield the core, depending on their part |
 | emitter | the formation of a swarm: spear, gate, nova or hammer |
@@ -48,12 +48,33 @@ What a build can do comes from its parts and stats:
 | mouse | aim | aim | aim |
 | left click | main guns | batteries | hold to send the drones out |
 | right click | missiles or cutting wave | missiles or fighters | martyrs: seven drones dive and explode |
-| `E` | blade, hold for a string of four cuts; or ram | prow or broadside | formation |
+| `E` | light blows, hold to chain them | prow or broadside | formation |
+| `F` | heavy blow | | |
 | `Shift` | dash, hold to boost | afterburner | afterburner |
 | `Space` `C` | jump, hold to fly, drop | climb, dive | climb, dive |
 
 `Q` is overdrive, once SYNC is full: double damage for nine seconds. `B` changes the machine, `Tab` shows who is here and
 their scores, `Esc` the menu with mouse speed, sound, frame rate and detail. The battle does not wait.
+
+### Fighting up close
+
+What a mech holds decides its school, and each of the ten has its own moves: sword, katana, great weapon, polearm, scythe,
+whip, twin blades, twinblade, arm blades, and fists for everybody else. Two swords, two katanas or two tanto make twin blades.
+The keys are the same for all of them:
+
+| input | what happens |
+| --- | --- |
+| `E` `E` `E` ... | the light run, three to five blows long. The last one is the big one |
+| `F` | a heavy blow. A different one after none, one, two or three light ones |
+| `E` or `F` in the air | another run, and another heavy blow. The machine hangs there while it lasts |
+| `C` + `E` on the ground | up into the air, and the run goes on there |
+| `C` + `E` in the air | straight down. The deeper the fall, the harder it lands |
+| `Shift`, then `E` | an attack out of the dash. `Shift` also breaks off any move |
+| `Space` at a wall | kicks off from it, so do it again at the next one |
+| `Space` in a dash | a vault: further and faster than a jump |
+
+A press that comes a little early waits for its turn. With something in the sights the machine closes in by itself, just far
+enough. Scythes, twinblades and polearms have a move that throws the weapon, and it comes back.
 
 Weapons keep their own time. Clicking faster than a gun can load does nothing, so hold the button.
 
@@ -69,6 +90,7 @@ src/
   main.ts       the page: loop, join screen, menu
   roster.ts     the catalogues, reading builds, random builds
   content/      monsters, kaiju, waves, cities, sectors: mostly numbers, the place to start tuning
+    melee.ts    the schools: which moves there are, how fast, how far, how hard
   monsters/     models of the small monsters, made with the same PartBuilder as the mechs
   scenery/      houses, landmarks, bridges, trees, rocks, the landing pad
   net/
@@ -84,6 +106,7 @@ src/
     game.ts     what one page shows and what its player does
     ghost.ts    the machines of the others
     pilot.ts  arsenal.ts    how machines move, and their weapons
+    melee.ts    which blow comes next, how it gets there, and what it hits
     swarm.ts    the drones: what each one does by itself, and the formations
     plan.ts  ground.ts    turn the map of a city into plots, houses and land
     foes.ts  cues.ts  auras.ts    monsters and their attacks, as told by the server

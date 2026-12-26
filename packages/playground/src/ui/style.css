@@ -125,6 +125,11 @@ html, body, #app { margin: 0; height: 100%; background: #000; overflow: hidden; 
 .boss.many b { display: block; font-size: 8px; line-height: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .boss.many .gauge { height: 8px; padding: 1px; }
 .boss.many .on b { color: #fff; }
+.flair { position: absolute; left: 0; right: 0; bottom: 21%; text-align: center; opacity: 0; font: 20px/1 Silkscreen, monospace; letter-spacing: 1px; }
+.flair i { display: block; height: 14px; margin-top: 4px; font-style: normal; color: var(--accent); letter-spacing: 3px; }
+.flair.heavy { font-size: 26px; color: var(--accent); }
+.flair.show { animation: flair 0.9s steps(18) both; }
+@keyframes flair { 0% { opacity: 0; transform: translateX(-26px) skewX(-24deg); } 12% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateX(12px); } }
 .banner { position: absolute; left: 0; right: 0; top: 24%; text-align: center; opacity: 0; }
 .banner b { display: block; font: 48px/1 Silkscreen, monospace; }
 .banner span { display: inline-block; margin-top: 10px; padding: 2px 12px; background: var(--ink); color: #000; text-shadow: none; }
@@ -140,7 +145,7 @@ html, body, #app { margin: 0; height: 100%; background: #000; overflow: hidden; 
 .tips.gone { opacity: 0; }
 
 /* ---- sheets over the battle ---- */
-.hud.behind :is(.banner, .tips, .arms) { visibility: hidden; }
+.hud.behind :is(.banner, .flair, .tips, .arms) { visibility: hidden; }
 .veil { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / .5); }
 .sheet { width: min(460px, 92vw); max-height: 92vh; overflow: auto; padding: 18px; background: rgb(3 6 8 / .92); }
 .veil.join { background: linear-gradient(rgb(0 0 0 / .1), rgb(0 0 0 / .55)); }

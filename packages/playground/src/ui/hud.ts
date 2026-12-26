@@ -22,13 +22,16 @@ export class Hud {
   private board = h('div', { class: 'board panel', hidden: true });
   private score = h('b'); private combo = h('em');
   private boss = h('div', { class: 'corner boss', hidden: true });
+  /** Name of the last blow, and how far into a run it was. */
+  private flair = h('div', { class: 'flair' }, h('b'), h('i'));
+  private struck = '';
   private guns: { el: HTMLElement; name: HTMLElement; info: HTMLElement; bar: HTMLElement }[] = ['L CLICK', 'R CLICK', 'E'].map((key) => {
     const name = h('span'), info = h('em'), bar = h('div', { class: 'gauge' }, h('i'));
     return { el: h('div', { class: 'arm' }, h('kbd', {}, key), name, info, bar), name, info, bar };
   });
   private banner = h('div', { class: 'banner' });
   private tips = h('div', { class: 'tips' });
-  readonly el = h('div', { class: 'hud' }, this.vitals, h('div', { class: 'corner status' }, this.wave, this.left, this.next, this.crew), h('div', { class: 'corner points' }, this.score, this.combo), this.boss, h('div', { class: 'corner arms' }, this.guns.map((g) => g.el)), this.banner, this.news, this.board, this.tips);
+  readonly el = h('div', { class: 'hud' }, this.vitals, h('div', { class: 'corner status' }, this.wave, this.left, this.next, this.crew), h('div', { class: 'corner points' }, this.score, this.combo), this.boss, h('div', { class: 'corner arms' }, this.guns.map((g) => g.el)), this.flair, this.banner, this.news, this.board, this.tips);
   private ctx = this.glass.getContext('2d')!;
   private accent = '#2ff5a6';
   private ghost = 1;
@@ -42,6 +45,7 @@ export class Hud {
   begin(accent: string) {
     this.accent = accent; this.ghost = 1; this.shown = 0;
     this.tips.className = 'tips';
+    this.guns[2]!.el.firstChild!.textContent = this.game.pilot.craft === 'mecha' ? 'E  F' : 'E';
     this.tips.replaceChildren(...KEYS[this.game.pilot.craft].map(([k, v]) => h('span', {}, h('kbd', {}, k), v)));
   }
 
@@ -112,6 +116,14 @@ export class Hud {
       g.el.classList.toggle('wait', v < 1 && i > 0);
       g.el.classList.toggle('low', i === 0 && pilot.craft === 'swarm' && v < 0.4);
     });
+    const { flair } = arsenal, blow = flair ? `${flair.name}/${flair.step}/${arsenal.used.special}` : '';
+    if (flair && blow !== this.struck) {
+      put(this.flair.firstChild as HTMLElement, flair.name); put(this.flair.lastChild as HTMLElement, flair.heavy ? '' : '/'.repeat(flair.step));
+      this.flair.className = `flair ${flair.heavy ? 'heavy' : ''}`;
+      void this.flair.offsetWidth; // starts the animation again
+    }
+    this.struck = blow;
+    this.flair.classList.toggle('show', !!flair && flair.age < 0.9);
     const now = [arsenal.salvo >= 1, arsenal.special >= 1];
     if ((now[0] && !this.ready[0] && arsenal.hasSalvo) || (ship && now[1] && !this.ready[1])) game.sound.play('ready');
     this.ready = now;

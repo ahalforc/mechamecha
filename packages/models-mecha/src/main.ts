@@ -2,8 +2,9 @@ import { PartRegistry, startLab } from '#engine';
 import './content/backdrops.ts';
 import { crew } from './content/crew.ts';
 import { liveries } from './content/liveries.ts';
-import { poses, swings } from './content/poses.ts';
+import { poses } from './content/poses.ts';
 import { presets } from './content/presets.ts';
+import { swings } from './content/swings.ts';
 
 /** Every file under src/parts registers itself. */
 export const registry = PartRegistry.fromModules(import.meta.glob('./parts/**/*.ts', { eager: true }));
@@ -44,7 +45,7 @@ const lab = await startLab({
     mount: { label: 'Shoulder mount', jp: '副兵装' },
     core: { label: 'Energy core', jp: '動力炉' },
   },
-  styles: ['seraph', 'bastion', 'oni', 'relic', 'vulture'],
+  styles: ['seraph', 'bastion', 'oni', 'relic', 'vulture', 'fenrir', 'goliath', 'wraith', 'ravager'],
   stats: [
     { key: 'armor', label: 'ARMOUR', max: 180 },
     { key: 'firepower', label: 'FIREPOWER', max: 220 },

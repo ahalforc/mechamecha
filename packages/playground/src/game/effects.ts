@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Unit } from '../engine/assembly/unit.ts';
 import type { Sprites } from './sprites.ts';
 import type { View } from './view.ts';
 
@@ -21,6 +22,23 @@ export class Effects {
   constructor(private view: View) { this.s = view.sprites; }
 
   setGround(hex: string) { const c = new THREE.Color(hex); this.dust.set(c.r, c.g, c.b).multiplyScalar(0.9).addScalar(0.02); }
+
+  /** What the eye still sees of a machine that has moved on: its limbs, drawn as light. */
+  echo(unit: Unit, color: THREE.Vector3, life = 0.24) {
+    const { s } = this, a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (const i of unit.instances) {
+      if (i.limb !== i) continue;
+      const chain = i.joints.filter((j) => /^(shoulderPitch|elbow|wrist|hipPitch|knee|ankle)$/.test(j.def.channel));
+      chain.forEach((j, n) => {
+        const next = chain[n + 1];
+        if (!next) return;
+        a.setFromMatrixPosition(j.bone.object.matrixWorld); b.setFromMatrixPosition(next.bone.object.matrixWorld);
+        s.emit('beam', a, { size: 0.62, color, life, axis: b.sub(a) });
+      });
+    }
+    const [torso] = unit.instances, head = unit.instances.find((i) => i.def.kind === 'head');
+    if (torso && head) { a.setFromMatrixPosition(torso.object.matrixWorld); b.setFromMatrixPosition(head.object.matrixWorld); s.emit('beam', a, { size: 1.5, color, life, axis: b.sub(a) }); }
+  }
 
   /** Something hits armour or stone. */
   impact(at: THREE.Vector3, back: THREE.Vector3, size: number, color: THREE.Vector3) {

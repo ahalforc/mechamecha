@@ -4,6 +4,7 @@ import type { FxMount, Instance, Unit } from '../engine/assembly/unit.ts';
 import type { ShotKind } from '../engine/model/builder.ts';
 import type { Foe } from './foes.ts';
 import type { Game } from './game.ts';
+import { Melee } from './melee.ts';
 import type { MechPilot, ShipPilot } from './pilot.ts';
 import { across, shine } from './ray.ts';
 
@@ -66,7 +67,19 @@ export function addVulcans(unit: Unit) {
   }
 }
 
-export interface Trigger { main: boolean; salvo: boolean; melee: boolean }
+export interface Trigger {
+  main: boolean;
+  salvo: boolean;
+  /** The big gun of a ship, or the light blows of a mech, for as long as it is held. */
+  melee: boolean;
+  /** `melee` was pressed in this very frame. */
+  fresh?: boolean;
+  /** The heavy blow of a mech, and the key that makes it start low or go down. */
+  heavy?: boolean;
+  down?: boolean;
+  /** Somebody else's page has chosen the move already. */
+  move?: number;
+}
 
 /** Who holds the triggers. The machines of other players fire as well, but only for show. */
 export interface Shooter {
@@ -97,6 +110,9 @@ export interface Weapons {
   absorb?(amount: number, from: THREE.Vector3): number;
   /** Something heavy comes down at a place, no higher than `up`. */
   caught?(at: THREE.Vector3, r: number, up: number): void;
+  /** The latest move of a mech up close, by its number, and what to print about it. */
+  readonly move?: number;
+  readonly flair?: { readonly name: string; readonly heavy: boolean; readonly step: number; readonly age: number } | null;
   /** 0..1, how much of a swarm is left, and the same as told by the page of somebody else. */
   readonly share?: number;
   match?(share: number, dt: number): void;
@@ -105,20 +121,6 @@ export interface Weapons {
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 interface Lance { gun: Gun; age: number; life: number; tick: number }
-interface Cut { gun: Gun; at: number; step: number; weight: number; far?: boolean }
-
-/**
- * A run of cuts, as long as the button is held or pressed again in time. `tilt` is where the blade comes from, in radians
- * around the line of sight: 0 is from the right, -1.57 from above. `way` -1 starts at the other end.
- */
-const STEPS = [
-  { pause: 0.3, power: 1, reach: 1, tilt: -0.85, way: 1 },
-  { pause: 0.28, power: 1, reach: 1, tilt: -0.6, way: -1 },
-  { pause: 0.32, power: 1.15, reach: 1.15, tilt: -0.08, way: 1 },
-  { pause: 0.66, power: 2.6, reach: 1.55, tilt: -1.5, way: 1 },
-] as const;
-const LAST = STEPS.length - 1;
-
 /** What the main guns of a ship add when they all fire at once: how often, how hard, how many seconds. */
 const BROADSIDE = { haste: 3, power: 1.8, time: 2.4 };
 /** Seconds a prow gun gathers light before it fires. */
@@ -136,17 +138,8 @@ export class Arsenal implements Weapons {
   private beat = 0;
   /** Seconds since the main trigger was last down. */
   private since = 9;
-  private stroke = 0;
-  /** Which cut of the run was the last one, and when. */
-  private step = LAST;
-  private struck = -9;
-  /** Seconds that a press which came too early still counts. */
-  private eager = 0;
   private queue: { gun: Gun; at: number; target: Foe | null }[] = [];
-  private cuts: Cut[] = [];
   private lances: Lance[] = [];
-  private ram = 0;
-  private rammed = new Set<Foe>();
   private clock = 0;
   private broadside = 0;
   /** How often each has been used. Other pages watch these go up. */
@@ -154,6 +147,8 @@ export class Arsenal implements Weapons {
   /** Seconds between two salvos, and between two specials. */
   readonly pause: { salvo: number; special: number };
   readonly ship: boolean;
+  /** What a mech does up close. */
+  private melee: Melee | null = null;
 
   constructor(private g: Game, private pilot: MechPilot | ShipPilot, private by: Shooter) {
     const { unit } = pilot.actor;
@@ -178,7 +173,7 @@ export class Arsenal implements Weapons {
     // One salvo is worth a few seconds of the main guns.
     const rounds = this.rounds(), sizes = salvo.reduce((a, b) => a + b.size, 0) || 1;
     for (const gun of salvo) gun.damage = (damage * (this.ship ? 5 : 3.4) * gun.size) / sizes / rounds;
-    for (const gun of blade) gun.damage = damage * 0.8;
+    if (pilot.craft === 'mecha') this.melee = new Melee(g, pilot, by, blade, new Set([...main, ...salvo].flatMap((x) => (x.arm ? [x.arm] : []))));
     // The one thing a ship waits for: worth sixteen seconds of all its batteries, and it goes through everything.
     for (const gun of prow) gun.damage = (damage * 16) / prow.length;
   }
@@ -188,16 +183,18 @@ export class Arsenal implements Weapons {
 
   get hasSalvo() { return this.guns.salvo.length > 0 || this.guns.blade.length > 0; }
   get names() {
-    const { salvo, blade, prow } = this.guns;
-    return { main: this.ship ? 'BATTERIES' : 'MAIN GUNS', salvo: !salvo.length ? 'CUTTING WAVE' : salvo[0]!.mount.inst.def.kind === 'escort' ? 'FIGHTERS' : 'MISSILES', special: this.ship ? (prow.length ? 'PROW' : 'BROADSIDE') : blade.length ? 'BLADE' : 'RAM' };
+    const { salvo, prow } = this.guns;
+    return { main: this.ship ? 'BATTERIES' : 'MAIN GUNS', salvo: !salvo.length ? 'CUTTING WAVE' : salvo[0]!.mount.inst.def.kind === 'escort' ? 'FIGHTERS' : 'MISSILES', special: this.melee ? this.melee.set.title : prow.length ? 'PROW' : 'BROADSIDE' };
   }
 
+  get move() { return this.melee?.move ?? 0; }
+  get flair() { return this.melee?.flair ?? null; }
   get ready(): [number, number] { return [this.bearing, this.guns.main.length]; }
   get sheet() {
     const { guns: { main, salvo, blade, flak, prow }, names } = this, out: [string, string][] = [];
     if (main.length) out.push(['MAIN', count(main.length, 'gun')]);
     if (this.hasSalvo) out.push([names.salvo, !salvo.length ? 'from the blade' : names.salvo === 'FIGHTERS' ? `${salvo.length} on call` : count(salvo.length, 'tube')]);
-    out.push([names.special, this.ship ? (prow.length ? 'one very big shot' : 'all batteries at once') : blade.length ? count(blade.length, 'edge') : 'shoulder first']);
+    out.push([names.special, this.melee ? `${this.melee.set.all.length - 1} moves, ${blade.length ? count(blade.length, 'edge') : 'bare hands'}` : prow.length ? 'one very big shot' : 'all batteries at once']);
     if (flak.length) out.push(['FLAK', `${count(flak.length, 'barrel')}, automatic`]);
     return out;
   }
@@ -206,13 +203,13 @@ export class Arsenal implements Weapons {
     const boost = this.pilot.overdrive > 0 ? 1.5 : 1;
     this.clock += dt;
     this.salvo = Math.min(1, this.salvo + (dt / this.pause.salvo) * boost);
-    this.special = Math.min(1, this.special + (dt / this.pause.special) * boost);
+    if (!this.melee) this.special = Math.min(1, this.special + (dt / this.pause.special) * boost);
 
     this.fireMain(dt, t.main || this.broadside > 0, aim, boost * (this.broadside > 0 ? BROADSIDE.haste : 1));
     this.broadside = Math.max(0, this.broadside - dt);
-    if (t.salvo && this.salvo >= 1 && this.hasSalvo) { this.salvo = 0; this.used.salvo++; if (this.guns.salvo.length) this.loadSalvo(); else this.wave(); }
-    this.eager = t.melee ? (this.ship ? 0.01 : 0.2) : Math.max(0, this.eager - dt);
-    if (this.eager > 0 && this.special >= 1) { this.special = this.eager = 0; this.used.special++; if (this.ship) this.fireProw(); else this.strike(aim); }
+    if (t.salvo && this.salvo >= 1 && this.hasSalvo) { this.salvo = 0; this.used.salvo++; if (this.guns.salvo.length) this.loadSalvo(); else this.melee?.sever(aim); }
+    if (this.melee) { this.melee.update(dt * boost, t, aim); this.special = this.melee.ready; this.used.special = this.melee.used; this.pause.special = this.melee.pause; }
+    else if (t.melee && this.special >= 1) { this.special = 0; this.used.special++; this.fireProw(); }
     if (this.ship) this.fireFlak();
 
     this.queue = this.queue.filter((q) => {
@@ -220,13 +217,7 @@ export class Arsenal implements Weapons {
       this.launch(q.gun, q.target);
       return false;
     });
-    this.cuts = this.cuts.filter((c) => {
-      if (this.clock < c.at) return true;
-      this.cut(c, aim);
-      return false;
-    });
     this.lances = this.lances.filter((l) => this.burn(l, dt, aim));
-    if (this.ram > 0) this.doRam(dt);
   }
 
   /** Only the own guns shake the own camera. */
@@ -341,89 +332,6 @@ export class Arsenal implements Weapons {
     g.effects.muzzle(pos, fwd, 0.7, gun.color);
     pilot.actor.unit.recoil(gun.mount);
     g.sound.play(homing ? 'homing' : 'missile', pos, gun.size);
-  }
-
-  /* ---- a mech up close ---- */
-
-  private strike(aim: THREE.Vector3) {
-    const { pilot, g } = this, { blade } = this.guns, { lock } = this.by;
-    // Pressed again in time, the next cut of the run follows. Otherwise it starts over.
-    const step = blade.length && this.clock - this.struck < 1 ? (this.step + 1) % STEPS.length : 0, last = step === LAST, { pause, reach } = STEPS[step]!;
-    this.step = step; this.struck = this.clock;
-    this.pause.special = blade.length ? pause : 0.62;
-    const gap = lock ? Math.max(0, lock.center.distanceTo(pilot.center(pos)) - lock.reach) : Infinity, near = gap < (last ? 40 : 32), dir = to.subVectors(near ? lock!.center : aim, pilot.center(pos)).normalize().clone();
-    if (pilot.craft === 'mecha') {
-      if (this.by.mine) { // others come with their speed already
-        // Just far enough to have it in front of the blade, however far that is.
-        const speed = near ? Math.min(66, Math.max(9, (gap - 2.5) / 0.15)) : last ? 34 : 24;
-        pilot.vel.x = dir.x * speed; pilot.vel.z = dir.z * speed;
-        if (!pilot.grounded || dir.y * gap > 7) { pilot.vel.y = dir.y * speed * 0.9; pilot.grounded = false; }
-        pilot.lunge = near ? 0.16 : 0.2; pilot.stop = near ? 0.25 : 0.7; pilot.hang = 0.4;
-      }
-      if (last) pilot.spin = 1;
-    }
-    if (!blade.length) { this.ram = 0.34; this.rammed.clear(); if (this.by.mine) pilot.vel.multiplyScalar(1.4); g.sound.play('dash', pilot.pos, 1); return; }
-    const { unit } = pilot.actor, lead = blade[this.stroke++ % blade.length]!;
-    this.cuts.push({ gun: lead, at: this.clock + unit.strike(lead.mount, step), step, weight: 1 });
-    // The other blades follow at its heels, weaker.
-    blade.filter((b) => b !== lead).slice(0, 2).forEach((b, i) => this.cuts.push({ gun: b, at: this.clock + unit.strike(b.mount, step) + 0.07 * (i + 1), step, weight: 0.35 }));
-    g.sound.play(last ? 'heave' : 'swing', pilot.pos, reach);
-    this.trail(dir);
-  }
-
-  /** Air that is torn along by a lunge. */
-  private trail(dir: THREE.Vector3) {
-    const { pilot, g } = this, c = pilot.center(new THREE.Vector3()), color = pilot.coat.color('glow').clone().multiplyScalar(0.6);
-    for (let i = 0; i < 9; i++) {
-      const p = c.clone().add(new THREE.Vector3((Math.random() - 0.5) * pilot.size.x, (Math.random() - 0.5) * pilot.size.y, (Math.random() - 0.5) * pilot.size.z).multiplyScalar(0.9));
-      g.view.sprites.emit('beam', p.addScaledVector(dir, -5 - Math.random() * 4), { size: 0.07 + Math.random() * 0.07, color, life: 0.12 + Math.random() * 0.14, axis: dir.clone().multiplyScalar(4 + Math.random() * 6), vel: pilot.vel });
-    }
-    if (pilot.grounded) g.effects.puff(pilot.pos, 1.4, 5);
-  }
-
-  /** The blade comes through: a sweep around the mech, and an arc that flies a short way and cuts everything in it. */
-  private cut(c: Cut, aim: THREE.Vector3) {
-    const { pilot, g } = this, { gun, weight, far = false } = c, { power, reach, tilt, way } = STEPS[c.step]!, last = c.step === LAST, { sprites } = g.view, { lock } = this.by;
-    const at = pilot.center(new THREE.Vector3()), close = lock && lock.center.distanceTo(at) - lock.reach < 14, dir = new THREE.Vector3().subVectors(close ? lock.center : aim, at).normalize();
-    // Where the blade comes from. A left hand cuts the other way around.
-    const from = new THREE.Vector3(-dir.z, 0, dir.x).normalize().applyAxisAngle(dir, gun.mount.inst.side === 'L' ? -Math.PI - tilt : tilt).multiplyScalar(way), size = Math.min(8, 2.8 + gun.size * 0.58) * reach * (far ? 1.4 : 1), wide = 3.6 + gun.size * 1.05 * reach;
-    const white = gun.color.clone().lerp(new THREE.Vector3(1, 1, 1), 0.6);
-    sprites.emit('sweep', at, { size: wide, grow: 1.12, color: gun.color, life: last ? 0.34 : 0.24, axis: dir, side: from, vel: pilot.vel, drag: 4 });
-    sprites.emit('sweep', at, { size: wide * 0.72, grow: 1.2, color: white, life: last ? 0.26 : 0.17, axis: dir, side: from, vel: pilot.vel, drag: 4 });
-    const touched = new Set<Foe>(), damage = gun.damage * weight * (far ? 4.2 : power);
-    if (last && !far) {
-      // The last cut goes all the way around.
-      const flat = new THREE.Vector3(dir.x, 0, dir.z).normalize(), side = new THREE.Vector3(-flat.z, 0, flat.x);
-      sprites.emit('sweep', at, { size: wide * 1.15, grow: 1.25, color: gun.color, life: 0.3, axis: flat, side, vel: pilot.vel, drag: 4 });
-      sprites.emit('sweep', at, { size: wide * 1.15, grow: 1.25, color: gun.color, life: 0.3, axis: flat.clone().negate(), side: side.clone().negate(), vel: pilot.vel, drag: 4 });
-      const ground = g.world.height(at.x, at.z);
-      if (pilot.pos.y - ground < 5) { const p = new THREE.Vector3(at.x, ground, at.z).addScaledVector(flat, 4); g.effects.shockwave(p, wide * 1.3, gun.color, 0.35); g.effects.scorch(p, wide * 0.4, gun.color); }
-      for (const f of [...g.foes.live]) if (f.solid && f.balls.some((b) => b.p.distanceTo(at) < b.r + wide * 0.95)) { touched.add(f); g.bite(f, damage, at.clone().lerp(f.center, 0.7), dir, from, size, gun.color, true, this.by.mine); }
-    }
-    g.shots.fire({ mine: this.by.mine, look: 'slash', p: at.clone().addScaledVector(dir, 2), v: dir.clone().multiplyScalar(far ? 86 : 70), damage, size, color: gun.color, life: far ? 1.1 : last ? 0.32 : 0.22, r: size * 0.75, pierce: true, side: from, touched });
-    g.view.spark(at.clone().addScaledVector(dir, wide * 0.8), 13 + size, gun.color.clone().multiplyScalar(0.45), 0.16);
-    if (this.by.mine) g.rig.swing(way * (gun.mount.inst.side === 'L' ? -1 : 1) * (last || far ? 1.5 : 0.7), last || far ? 1 : 0.35);
-    this.shake(far || last ? 0.4 : 0.14 * weight + 0.02);
-    g.sound.play(last || far ? 'cleave' : 'slash', at, reach);
-  }
-
-  /** For a build without launchers: a cut that keeps going. */
-  private wave() {
-    const { pilot, g } = this, gun = this.guns.blade[0]!, wait = pilot.actor.unit.strike(gun.mount, 2);
-    g.sound.play('charge', pilot.pos, 0.5);
-    this.cuts.push({ gun, at: this.clock + wait, step: 2, weight: 1, far: true });
-  }
-
-  private doRam(dt: number) {
-    const { pilot, g } = this, at = pilot.center(pos).clone();
-    this.ram -= dt;
-    for (const f of g.foes.live) if (f.solid && !this.rammed.has(f) && f.balls.some((b) => b.p.distanceTo(at) < b.r + 4.6)) {
-      this.rammed.add(f);
-      if (this.by.mine) g.strike(f, pilot.tuning.damage * 1.6, at.clone().lerp(f.center, 0.5), pilot.vel.clone().normalize(), false);
-      g.effects.shockwave(new THREE.Vector3(at.x, g.world.height(at.x, at.z), at.z), 7);
-      this.shake(0.4);
-      g.sound.boom(at, 2);
-    }
   }
 
   /* ---- a ship's biggest gun ---- */

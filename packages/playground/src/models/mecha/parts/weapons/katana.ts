@@ -58,6 +58,6 @@ export const katana = definePart({
         });
       });
     }
-    slash(b, z0 + L, p.temper ? 'heat' : 'energy');
+    slash(b, z0 + L, p.temper ? 'heat' : 'energy', 'katana');
   },
 });

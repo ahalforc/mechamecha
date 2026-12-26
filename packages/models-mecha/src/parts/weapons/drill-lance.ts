@@ -1,5 +1,5 @@
 import { definePart, nozzle, range, toggle, vent, type V2 } from '#engine';
-import { grip, horn, sample } from './_kit.ts';
+import { grip, horn, sample, slash } from './_kit.ts';
 
 /** Four-lobed cutter section, twisted along the cone to form flutes. */
 const LOBES: V2[] = sample(23, (t, i) => {
@@ -51,6 +51,7 @@ export const drillLance = definePart({
         }), { mat: 'hazard', seg: 5 });
       }
     });
+    slash(b, z0 + L, 'heat', 'spear');
     b.muzzle({ at: [0, 0, z0 + L + 0.2], shot: 'pulse', rate: 3, size: 0.5, color: 'heat' });
   },
 });

@@ -1,6 +1,5 @@
-import { PartRegistry, cleanBlueprint, decodeBlueprint, missingParts, randomUnit, seeded, type Blueprint, type Livery, type Swing } from '#engine';
+import { PartRegistry, cleanBlueprint, decodeBlueprint, missingParts, randomUnit, seeded, type Blueprint, type Livery } from '#engine';
 import { liveries as mechaLiveries } from './models/mecha/content/liveries.ts';
-import { swings } from './models/mecha/content/poses.ts';
 import { presets as mechaPresets } from './models/mecha/content/presets.ts';
 import { liveries as shipLiveries } from './models/dreadnought/content/liveries.ts';
 import { presets as shipPresets } from './models/dreadnought/content/presets.ts';
@@ -18,21 +17,20 @@ export interface Catalogue {
   rootKind: string;
   presets: readonly Blueprint[];
   liveries: readonly { name: string; livery: Livery }[];
-  swings: readonly Swing[];
 }
 
 /** Part ids repeat between the catalogues (both have a `wing.delta`), so each keeps its own registry. */
 export const catalogues: Record<Craft, Catalogue> = {
   mecha: {
-    craft: 'mecha', rootKind: 'torso', presets: mechaPresets, liveries: mechaLiveries, swings,
+    craft: 'mecha', rootKind: 'torso', presets: mechaPresets, liveries: mechaLiveries,
     registry: PartRegistry.fromModules(import.meta.glob('./models/mecha/parts/**/*.ts', { eager: true })),
   },
   dreadnought: {
-    craft: 'dreadnought', rootKind: 'hull', presets: shipPresets, liveries: shipLiveries, swings: [],
+    craft: 'dreadnought', rootKind: 'hull', presets: shipPresets, liveries: shipLiveries,
     registry: PartRegistry.fromModules(import.meta.glob('./models/dreadnought/parts/**/*.ts', { eager: true })),
   },
   swarm: {
-    craft: 'swarm', rootKind: 'core', presets: swarmPresets, liveries: swarmLiveries, swings: [],
+    craft: 'swarm', rootKind: 'core', presets: swarmPresets, liveries: swarmLiveries,
     registry: PartRegistry.fromModules(import.meta.glob('./models/swarm/parts/**/*.ts', { eager: true })),
   },
 };

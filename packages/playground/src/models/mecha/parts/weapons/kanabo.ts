@@ -34,6 +34,6 @@ export const kanabo = definePart({
     // Horned crown.
     b.cyl(r(1) * 0.7, 0.14, { axis: 'z', at: [0, 0, z0 + L + 0.04], mat: 'steel', seg: 8, bevel: 0.05, panel: 0 });
     b.radial(4, () => horn(b, [[0, r(1) * 0.8, z0 + L * 0.93, r(1) * 0.26], [0, r(1) * 1.5, z0 + L + 0.06, r(1) * 0.2], [0, r(1) * 1.6, z0 + L + 0.42 * p.girth, 0.008]], { mat: 'steel' }), { axis: 'z', start: 45 });
-    slash(b, z0 + L, 'heat');
+    slash(b, z0 + L, 'heat', 'great');
   },
 });

@@ -56,7 +56,7 @@ export class Ghost implements Shooter {
     this.salvo = b.salvo; this.special = b.special;
     if (salvo) this.arsenal.salvo = 1;
     if (melee) this.arsenal.special = 1;
-    this.arsenal.update(dt, { main: !!(b.flags & FLAG.fire), salvo, melee }, aim);
+    this.arsenal.update(dt, { main: !!(b.flags & FLAG.fire), salvo, melee, ...(melee ? { move: b.move } : {}) }, aim);
     this.arsenal.match?.(b.swarm, dt);
     g.wash(pilot, dt);
   }

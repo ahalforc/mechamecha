@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { EMBLEMS, PATTERNS, PartRegistry, SLOTS, fxKinds, randomParams, renderProblems, resolve, resolveParams, seeded, walk, type ParamSchema, type ParamValue, type Swing } from '#engine';
 import { liveries } from '../src/content/liveries.ts';
-import * as moves from '../src/content/poses.ts';
+import { poses } from '../src/content/poses.ts';
 import { presets } from '../src/content/presets.ts';
 
 const registry = PartRegistry.fromModules(import.meta.glob('../src/parts/**/*.ts', { eager: true }));
 registry.strict = true; // a part that fails to build fails its test instead of turning into a crate
 const kinds = new Set(registry.kinds());
-const { poses } = moves, swings = (moves as { swings?: readonly Swing[] }).swings ?? [];
+/** Only a catalogue with blades has these. */
+const swings = Object.values(import.meta.glob<{ swings?: readonly Swing[] }>(['../src/content/swings.ts', '../src/content/poses.ts'], { eager: true })).flatMap((m) => m.swings ?? []);
 
 /** Defaults, every slider at each end and in the middle, every option of every choice, and a few random rolls. */
 function* variants(schema: ParamSchema = {}): Generator<Record<string, ParamValue>> {
@@ -130,8 +131,21 @@ describe('content', () => {
       maps.flatMap((m) => Object.keys(m ?? {})).filter((k) => !channels.has(k.replace(/^[LR]\./, ''))).map((k) => `${where}: no part has a joint "${k}"`);
     expect([
       ...poses.flatMap((p) => missing(p.name, p.joints, p.plant?.channels, p.loop?.(0.3).joints)),
-      ...swings.flatMap((s, i) => missing(`swing ${i}`, s.limb, s.body)),
+      ...swings.flatMap((s, i) => missing(`swing ${i}`, s.limb, s.body, s.rest)),
     ]).toEqual([]);
+  });
+
+  it('swings have a value for every key, and suit blades that exist', () => {
+    const styles = new Set(registry.all().flatMap((p) => registry.template(p.id).fx.flatMap((f) => (f.def.shot === 'slash' ? [f.def.style] : []))));
+    for (const [i, s] of swings.entries()) {
+      const n = s.at?.length ?? Object.values(s.limb)[0]!.length, hits = [s.hit].flat();
+      for (const track of [s.limb, s.body ?? {}, s.rest ?? {}].flatMap((m) => Object.values(m))) expect(track.length, `swing ${i}`).toBe(n);
+      if (s.turn) expect(s.turn.length, `swing ${i}`).toBe(n);
+      if (s.at) { expect([s.at[0], s.at.at(-1)], `swing ${i} starts at 0 and ends at 1`).toEqual([0, 1]); expect([...s.at].sort((a, b) => a - b)).toEqual(s.at); }
+      expect(hits.every((h, k) => h > 0 && h < 1 && h > (hits[k - 1] ?? 0)), `swing ${i} comes through in the right order`).toBe(true);
+      if (s.style) expect(styles, `no blade has the style "${s.style}"`).toContain(s.style);
+    }
+    if (swings.length) for (const style of styles) expect(swings.some((s) => !s.style || s.style === style), `no swing suits "${style}"`).toBe(true);
   });
 
   it('poses suit kinds and tags that exist', () => {

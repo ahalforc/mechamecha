@@ -1,7 +1,7 @@
 import type { ViteDevServer } from 'vite';
 import { defineConfig } from 'vite';
 
-/** Runs the battle inside the dev server, so that `npm run dev` is all it takes. Editing something that only the server uses starts it afresh. */
+/** Runs the battle inside the dev server, so that `npm run dev` is all it takes. Editing something that only the server uses, or the protocol, starts it afresh. */
 function battle() {
   type Host = import('./src/server/host.ts').Host;
   let host: Promise<Host> | null = null;
@@ -16,7 +16,8 @@ function battle() {
       });
       server.httpServer?.on('close', () => void host?.then((h) => h.close()));
       server.watcher.on('change', (file) => {
-        if (!host || !file.includes('/src/server/')) return;
+        // A page that speaks another version of the protocol would be turned away.
+        if (!host || !(file.includes('/src/server/') || file.endsWith('/src/net/protocol.ts'))) return;
         const old = host;
         host = null;
         server.config.logger.info('The battle starts over with new rules.');

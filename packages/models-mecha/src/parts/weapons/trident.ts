@@ -56,6 +56,6 @@ export const trident = definePart({
         });
       });
     });
-    slash(b, H + P);
+    slash(b, H + P, 'energy', 'spear');
   },
 });

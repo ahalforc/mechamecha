@@ -50,6 +50,6 @@ export const whipblade = definePart({
       });
     };
     link(0);
-    slash(b, 0.56 + n * (0.27 + 0.17 * p.reach), 'glow');
+    slash(b, 0.56 + n * (0.27 + 0.17 * p.reach), 'glow', 'whip');
   },
 });

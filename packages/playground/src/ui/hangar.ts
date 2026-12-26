@@ -7,7 +7,7 @@ import { keep, recall } from './store.ts';
 interface Guest { craft: Craft; bp: Blueprint }
 
 export const KEYS: Record<Craft, readonly (readonly [string, string])[]> = {
-  mecha: [['W A S D', 'move'], ['MOUSE', 'aim'], ['LEFT CLICK', 'main guns'], ['RIGHT CLICK', 'missiles'], ['E', 'blade, hold to chain'], ['SHIFT', 'dash, hold to boost'], ['SPACE', 'jump, hold to fly'], ['C', 'drop'], ['Q', 'overdrive'], ['B', 'change machine'], ['TAB', 'scores'], ['ESC', 'menu']],
+  mecha: [['W A S D', 'move'], ['MOUSE', 'aim'], ['LEFT CLICK', 'main guns'], ['RIGHT CLICK', 'missiles'], ['E', 'light blows, hold to chain'], ['F', 'heavy blow, different after every light one'], ['C E', 'launch upward, or dive out of the air'], ['SHIFT', 'dash, hold to boost, E for a dash attack'], ['SPACE', 'jump, hold to fly, press at a wall to kick off'], ['C', 'drop'], ['Q', 'overdrive'], ['B', 'change machine'], ['TAB', 'scores'], ['ESC', 'menu']],
   dreadnought: [['W S', 'throttle'], ['A D', 'turn'], ['MOUSE', 'aim'], ['LEFT CLICK', 'batteries'], ['RIGHT CLICK', 'missiles'], ['E', 'prow or broadside'], ['SHIFT', 'afterburner'], ['SPACE C', 'climb, dive'], ['Q', 'overdrive'], ['B', 'change machine'], ['TAB', 'scores'], ['ESC', 'menu']],
   swarm: [['W S', 'throttle'], ['A D', 'turn'], ['MOUSE', 'aim'], ['LEFT CLICK', 'send the swarm, let go to call it back'], ['RIGHT CLICK', 'martyrs: some dive in and blow up'], ['E', 'formation'], ['SHIFT', 'afterburner'], ['SPACE C', 'climb, dive'], ['Q', 'overdrive'], ['B', 'change machine'], ['TAB', 'scores'], ['ESC', 'menu']],
 };

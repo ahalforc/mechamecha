@@ -185,13 +185,22 @@ export interface Pose {
 }
 
 /**
- * A cut with a blade, played by FIRE. Values are joint angles spread evenly over `time` seconds. The limb that
- * holds the blade follows `limb`. Joints in the middle of the body follow `body`, mirrored for a left-handed cut.
+ * A cut with a blade, or a blow of any other kind. Values are joint angles, one for each key. The limb that strikes
+ * follows `limb`. Everything is written for the right hand, and mirrored for a left-handed cut.
  */
 export interface Swing {
+  /** Goes with muzzles of this `style`. FIRE takes all that suit a blade in turn. Without a style it suits every blade. */
+  style?: string;
   time: number;
-  /** When the blade comes through, 0..1. The crescent leaves at that moment. */
-  hit: number;
+  /** When the blade comes through, 0..1, once or several times. A crescent leaves at each of those moments. */
+  hit: number | readonly number[];
+  /** Moment of each key, 0..1. Without it they are spread evenly. A short gap between two keys is what makes a cut snap. */
+  at?: readonly number[];
   limb: Record<string, readonly number[]>;
+  /** Joints in the middle of the body. */
   body?: Record<string, readonly number[]>;
+  /** The other arm and the legs, addressed as in a pose: `hipRoll`, `L.knee`. */
+  rest?: Record<string, readonly number[]>;
+  /** Turns the whole unit around its middle: degrees of pitch, yaw and roll at each key. Yaw is around its own length, wherever that points. A flip ends at 360, not back at 0. */
+  turn?: readonly (readonly [pitch: number, yaw: number, roll: number])[];
 }

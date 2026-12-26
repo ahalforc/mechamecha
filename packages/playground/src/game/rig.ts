@@ -20,6 +20,13 @@ export class Rig {
   private kick = 0;
   private tilt = 0;
   private lead = new THREE.Vector3();
+  /** Knocks from blows and landings, on a spring, and the slow lean into a curve. */
+  private knock = new THREE.Vector3();
+  private drift = new THREE.Vector3();
+  private bank = 0;
+  private was = 0;
+  /** Leans in while a blow is on its way. */
+  private focus = 0;
   private clock = 0;
 
   constructor(private view: View) {}
@@ -35,8 +42,14 @@ export class Rig {
   /** Goes along with a blow: tips the horizon to one side, and lets the picture jump. */
   swing(tilt: number, kick: number) { this.tilt = tilt * 0.03; this.kick = Math.min(2.5, this.kick + kick); }
 
+  /** Knocks the camera, in metres per second. It swings back by itself. */
+  push(v: THREE.Vector3) { this.drift.add(v).clampLength(0, 26); }
+
+  /** Holds its breath for a blow. */
+  brace(amount: number) { this.focus = Math.max(this.focus, amount); }
+
   /** Jump to the player instead of gliding there. */
-  snap(p: Pilot) { this.pivot.copy(p.pos); this.lead.set(0, 0, 0); this.reach = p.camera.distance; this.trauma = this.widen = this.kick = this.tilt = 0; }
+  snap(p: Pilot) { this.pivot.copy(p.pos); this.lead.set(0, 0, 0); this.reach = p.camera.distance; this.trauma = this.widen = this.kick = this.tilt = this.bank = this.focus = 0; this.knock.set(0, 0, 0); this.drift.set(0, 0, 0); this.was = this.yaw; }
 
   follow(p: Pilot, dt: number, world: World) {
     const { camera } = this.view, { height, distance, side } = p.camera, c = Math.cos(this.pitch);
@@ -54,13 +67,21 @@ export class Rig {
     this.eye.y = Math.max(this.eye.y, world.height(this.eye.x, this.eye.z) + 1.2);
 
     this.trauma = Math.max(0, this.trauma - dt * 1.5);
+    // Swings back past the middle once, which is what makes a knock feel like one.
+    for (let left = dt; left > 1e-6; left -= 1 / 120) { const h = Math.min(left, 1 / 120); this.drift.addScaledVector(this.knock, -190 * h).multiplyScalar(Math.exp(-15 * h)); this.knock.addScaledVector(this.drift, h); }
+    if (dt > 0 && p.craft === 'mecha') {
+      const across = -(p.vel.x * right.x + p.vel.z * right.z), turn = (this.yaw - this.was) / dt;
+      this.bank = damp(this.bank, Math.max(-0.075, Math.min(0.075, -across * 0.0014 - turn * Math.min(30, Math.hypot(p.vel.x, p.vel.z)) * 0.0011)), 5, dt);
+    } else this.bank = damp(this.bank, 0, 5, dt);
+    this.was = this.yaw;
+    this.focus = damp(this.focus, 0, 6, dt);
     const k = this.trauma ** 2, t = this.clock * 31, wobble = (n: number) => Math.sin(t * (1 + n * 0.37) + n * 4) * Math.sin(t * 0.71 + n * 2.3);
-    camera.position.copy(this.eye).add(new THREE.Vector3(wobble(1), wobble(2), wobble(3)).multiplyScalar(k * p.scale * 0.16));
-    camera.up.copy(UP).applyAxisAngle(this.dir, wobble(4) * k * 0.06 + this.tilt);
+    camera.position.copy(this.eye).add(this.knock).add(new THREE.Vector3(wobble(1), wobble(2), wobble(3)).multiplyScalar(k * p.scale * 0.16));
+    camera.up.copy(UP).applyAxisAngle(this.dir, wobble(4) * k * 0.06 + this.tilt + this.bank);
     camera.lookAt(this.look.copy(camera.position).add(this.dir));
     this.widen = damp(this.widen, p.boosting ? 1 : 0, 5, dt);
     this.kick = damp(this.kick, 0, 7, dt); this.tilt = damp(this.tilt, 0, 8, dt);
-    camera.fov = 56 + this.widen * 9 + this.kick * 5;
+    camera.fov = 56 + this.widen * 9 + this.kick * 5 - this.focus * 3;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }

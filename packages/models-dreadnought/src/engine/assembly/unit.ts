@@ -47,6 +47,8 @@ export interface Instance {
   trail?: Instance;
   /** Degrees a trailing part is swung up to stay off the deck. */
   raise: number;
+  /** For a limb in the middle of a cut: 1 while the blade comes through, 0 while it winds up. Decides how bright its trail is. */
+  edge?: number;
   object: THREE.Object3D;
   bones: Bone[];
   joints: Joint[];
@@ -86,6 +88,22 @@ type Stand = Pick<UnitInput, 'pose' | 'groundKinds'>;
 const within = (d: JointDef, v: number) => (d.max - d.min < 360 ? Math.min(d.max, Math.max(d.min, v)) : v);
 const damp = (a: number, b: number, rate: number, dt: number) => b + (a - b) * Math.exp(-rate * dt);
 
+/** Brings an angle into -180..180. */
+const wrap = (v: number) => v - 360 * Math.round(v / 360);
+
+/** Which two keys a moment lies between, and how far along. */
+function between(at: readonly number[] | undefined, n: number, k: number): [i: number, t: number] {
+  if (!at) { const x = k * (n - 1), i = Math.min(n - 2, Math.floor(x)); return [i, x - i]; }
+  let i = 0;
+  while (i < n - 2 && k >= at[i + 1]!) i++;
+  return [i, Math.min(1, Math.max(0, (k - at[i]!) / Math.max(1e-4, at[i + 1]! - at[i]!)))];
+}
+
+/** Seconds a limb takes to join a cut, and to leave it again. */
+const JOIN = 0.05, LEAVE = 0.13;
+
+interface Cut { swing: Swing; age: number; limb: Instance | null; side: Instance['side']; flows: boolean; /** How the unit was still turned when it began. */ from: readonly number[] }
+
 /** The live scene-graph of a blueprint: bones, joints, sockets and effect mounts. */
 export class Unit {
   readonly object = new THREE.Group();
@@ -103,11 +121,15 @@ export class Unit {
   /** Height of the body in the hovering pose it was worked out for, with weapons folded and unfolded. */
   private hover: { pose: Pose; y: readonly [number, number] } | null = null;
   private settled = false;
-  /** Sword cuts, taken in turn. */
+  /** What FIRE does with blades, taken in turn. */
   swings: readonly Swing[] = [];
   private strokes = 0;
-  /** Cuts in progress, by limb. */
-  private cuts = new Map<Instance, { swing: Swing; age: number; side: Instance['side']; flows: boolean }>();
+  /** Cuts in progress, by limb, the newest one last. */
+  private cuts = new Map<Instance | null, Cut>();
+  /** Degrees that a cut has turned the whole unit by. */
+  private whirl: [number, number, number] = [0, 0, 0];
+  /** Kinds of limb that there are more than two of. Nothing written for two legs suits them. */
+  private crowd = new Set<string>();
 
   constructor(private registry: PartRegistry) {
     this.object.matrixAutoUpdate = false;
@@ -136,6 +158,8 @@ export class Unit {
       this.instances.push(inst);
       this.byPath.set(n.path, inst);
     }
+    const limbs = this.instances.filter((i) => i.limb === i).map((i) => i.def.kind);
+    this.crowd = new Set(limbs.filter((k) => limbs.filter((x) => x === k).length > 2));
   }
 
   private instantiate(n: ResolvedNode, index: number, row: number, material: THREE.Material, before: Map<string, Joint>, parent?: Instance): Instance {
@@ -201,11 +225,13 @@ export class Unit {
     this.deploy = damp(this.deploy, s.deploy, 5, dt);
     const loop = s.idle ? pose.loop?.(s.time) : undefined;
     const ease = this.settled ? 9 : 1e6;
-    for (const [limb, cut] of this.cuts) if ((cut.age += dt) > cut.swing.time) this.cuts.delete(limb);
+    for (const i of this.instances) if (i.limb === i) delete i.edge;
+    for (const [limb, cut] of this.cuts) if ((cut.age += dt) > cut.swing.time) this.cuts.delete(limb); else this.whet(cut);
 
     const extra = loop?.attitude ?? LEVEL;
     for (let i = 0; i < 3; i++) this.attitude[i] = damp(this.attitude[i]!, (pose.attitude ?? LEVEL)[i]! + extra[i]!, ease, dt);
-    this.place(this.lift, this.attitude);
+    this.turn(dt);
+    this.place(this.lift, this.attitude, this.whirl);
     this.lay((j) => this.solveJoint(j, dt, ease, s, loop?.joints));
 
     const leg = this.instances.find((i) => i.limb === i && groundKinds.includes(i.def.kind)), crawler = !!leg && this.crawls(leg, s);
@@ -215,7 +241,8 @@ export class Unit {
     // Standing, height is measured from the lowest foot. Without feet it is measured from the origin.
     const low = pose.grounded ? this.lowest((i) => groundKinds.includes(i.def.kind)) : Infinity;
     const hover = this.hover && this.hover.y[0] + (this.hover.y[1] - this.hover.y[0]) * this.deploy;
-    const want = this.pinned ? this.lift : (hover !== null && !pose.grounded ? hover : Number.isFinite(low) ? this.lift + floorY - low : floorY) + (loop?.height ?? 0);
+    const flips = Math.max(Math.abs(wrap(this.whirl[0])), Math.abs(wrap(this.whirl[2]))) > 30; // the feet say nothing about where the ground is
+    const want = this.pinned || flips ? this.lift : (hover !== null && !pose.grounded ? hover : Number.isFinite(low) ? this.lift + floorY - low : floorY) + (loop?.height ?? 0);
     if (plant && !crawler && !this.pinned) {
       const side = (l: 'L' | 'R') => this.lowest((i) => groundKinds.includes(i.def.kind) && i.side === l), gap = side(plant.side) - side(plant.side === 'L' ? 'R' : 'L');
       // About 28 degrees of thigh per unit of height, approached over a few frames.
@@ -233,9 +260,28 @@ export class Unit {
     this.settled = true;
   }
 
-  /** Puts the body at a height and an attitude. */
-  private place(y: number, attitude: readonly [number, number, number]) {
+  /** Lights up the blades of a cut around the moments at which it comes through. */
+  private whet({ swing, age, limb }: Cut) {
+    if (!limb) { for (const i of this.instances) if (i.limb === i) i.edge ??= 0.25; return; }
+    const near = Math.min(...[swing.hit].flat().map((h) => { const d = age - h * swing.time; return d < 0 ? -d / 0.07 : d / 0.13; })), edge = Math.min(1, Math.max(0, 2 - near));
+    limb.edge = Math.max(limb.edge ?? 0, edge);
+    if (swing.rest) for (const i of this.instances) if (i.limb === i && i !== limb && i.def.kind === limb.def.kind && !this.cuts.has(i)) i.edge = edge;
+  }
+
+  /** Follows the newest cut that turns the whole unit, or finds the short way back once it is over. */
+  private turn(dt: number) {
+    const { whirl } = this;
+    let cut: Cut | undefined;
+    for (const c of this.cuts.values()) if (c.swing.turn) cut = c;
+    if (!cut) { for (let i = 0; i < 3; i++) whirl[i] = damp(wrap(whirl[i]!), 0, 11, dt); return; }
+    const { swing: { turn, at, time }, age, side, from } = cut, [i, t] = between(at, turn!.length, age / time), left = Math.max(0, 1 - age / 0.12);
+    for (let n = 0; n < 3; n++) { const a = turn![i]![n]!, b = turn![i + 1]![n]!; whirl[n] = (a + (b - a) * t) * (side === 'L' && n ? -1 : 1) + from[n]! * left; }
+  }
+
+  /** Puts the body at a height and an attitude, and turns it on from there. It spins around its own length, however far it is tipped over. */
+  private place(y: number, attitude: readonly [number, number, number], whirl: readonly [number, number, number] = LEVEL) {
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(attitude[0] * RAD, attitude[1] * RAD, attitude[2] * RAD, 'YXZ'));
+    if (whirl[0] || whirl[1] || whirl[2]) q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(whirl[0] * RAD, whirl[1] * RAD, whirl[2] * RAD, 'XZY')));
     this.object.matrix.compose(tmpV.set(0, y, 0), q, tmpA.set(1, 1, 1));
     this.object.matrixWorld.copy(this.object.matrix);
   }
@@ -341,18 +387,13 @@ export class Unit {
       target = this.turnToward(j, tmpB.set(Math.sin(a), 0, Math.cos(a)).transformDirection(this.object.matrixWorld).transformDirection(this.socketFrame(j)));
       rate = Math.min(ease, 5);
     }
-    const cut = this.cutOf(j);
-    if (cut) {
-      const { swing: { time, limb, body }, age, flows } = cut, own = !!j.inst.limb;
-      const keys = (own ? limb : body)?.[d.channel];
-      if (keys) {
-        const k = age / time, at = k * (keys.length - 1), i = Math.min(keys.length - 2, Math.floor(at));
-        const flip = !own && cut.side === 'L' && !d.axis[0] ? -1 : 1;
-        const want = (keys[i]! + (keys[i + 1]! - keys[i]!) * (at - i)) * flip;
-        // A cut that follows another one starts from wherever that one left the arm.
-        target += (want - target) * Math.min(1, flows ? 1 : k * 8, (1 - k) * 5);
-        rate = Math.max(ease, 34, 24 / time);
-      }
+    const led = this.cuts.size ? this.cutOf(j) : undefined;
+    if (led) {
+      const { cut: { swing: { time, at }, age, flows }, keys, flip } = led, [i, t] = between(at, keys.length, age / time);
+      const want = (keys[i]! + (keys[i + 1]! - keys[i]!) * t) * flip;
+      // A cut that follows another one starts from wherever that one left the arm.
+      target += (want - target) * Math.min(1, flows ? 1 : age / JOIN, (time - age) / Math.min(LEAVE, time * 0.3));
+      rate = Math.max(ease, 70);
     }
     target += loop?.[`${j.inst.side}.${d.channel}`] ?? loop?.[d.channel] ?? 0;
     if (s.idle && d.sway) target += Math.sin((s.time * d.sway[1] + (d.sway[2] ?? 0)) * Math.PI * 2) * d.sway[0];
@@ -377,20 +418,42 @@ export class Unit {
     return d.max - d.min >= 360 ? j.value + ((((angle - j.value) % 360) + 540) % 360) - 180 : angle;
   }
 
-  /** The cut that moves this joint: its own limb's, or the latest one for joints in the middle of the body. */
+  /** The cut that moves this joint, and how: that of its own limb, or the newest one that has something to say about it. */
   private cutOf(j: Joint) {
-    return this.cuts.size ? (j.inst.limb ? this.cuts.get(j.inst.limb) : [...this.cuts.values()].at(-1)) : undefined;
+    const { def: { channel, axis }, inst: { limb, side } } = j;
+    let led: { cut: Cut; keys: readonly number[]; flip: number } | undefined;
+    for (const cut of this.cuts.values()) {
+      const { swing: { limb: own, body, rest } } = cut, mine = !!limb && limb === cut.limb;
+      const keys = !limb ? body?.[channel] : mine ? own[channel] : rest && !this.crowd.has(limb.def.kind) ? rest[`${cut.side === 'L' ? (side === 'L' ? 'R' : 'L') : side}.${channel}`] ?? rest[channel] : undefined;
+      if (keys) led = { cut, keys, flip: !limb && cut.side === 'L' && !axis[0] ? -1 : 1 };
+      if (keys && mine) break;
+    }
+    return led;
   }
 
-  /** Swings the limb that holds a blade. Returns the seconds until the blade comes through. Cuts are taken in turn, unless `nth` asks for a certain one. */
-  strike(blade: FxMount, nth = this.strokes) {
-    const { limb, side } = blade.inst;
-    const swing = this.swings[nth % this.swings.length];
-    if (!limb || !swing) return 0;
-    this.strokes = nth + 1;
+  /** Lets a limb follow a swing. Without a limb, everything but `limb` of it is played. */
+  act(swing: Swing, limb: Instance | null, side: Instance['side'] = limb?.side ?? '') {
     const flows = this.cuts.delete(limb); // so that the newest cut is last
-    this.cuts.set(limb, { swing, age: 0, side, flows });
-    return swing.time * swing.hit;
+    this.cuts.set(limb, { swing, age: 0, limb, side, flows, from: this.whirl.map(wrap) });
+  }
+
+  /** Drops what is left of a swing, or of all of them. Joints and body find their way back by themselves. */
+  still(limb?: Instance | null) { if (limb === undefined) this.cuts.clear(); else this.cuts.delete(limb); }
+
+  /** Is the limb that holds this blade still in the middle of a cut, its own or one that the other hand leads? */
+  busy({ inst: { limb } }: FxMount) {
+    for (const { swing, age, limb: by } of this.cuts.values()) {
+      if (by === limb ? age < swing.time * 0.8 : by && by.def.kind === limb?.def.kind && Object.keys(swing.rest ?? {}).some((k) => k.replace(/^[LR]\./, '') in swing.limb)) return true;
+    }
+    return false;
+  }
+
+  /** Swings the limb that holds a blade: `swing`, or the next one that suits it. Returns the seconds until the blade comes through, for each time it does. */
+  strike(blade: FxMount, swing?: Swing): number[] {
+    const { def: { style }, inst: { limb } } = blade, suits = swing ? [swing] : this.swings.filter((s) => !s.style || s.style === style), next = suits[this.strokes++ % suits.length];
+    if (!limb || !next) return [0];
+    this.act(next, limb);
+    return (typeof next.hit === 'number' ? [next.hit] : next.hit).map((k) => k * next.time);
   }
 
   /** Kicks every recoil joint between a muzzle and the root of its part, so twin barrels can alternate. */

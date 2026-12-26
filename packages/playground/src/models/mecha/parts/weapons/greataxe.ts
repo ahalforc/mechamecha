@@ -56,6 +56,6 @@ export const greataxe = definePart({
       // Top spike out of the haft.
       b.blade([[0.4, -0.13, 0.13, 0.14], [0.62, -0.17, 0.17, 0.12], [1.05, -0.01, 0.01, 0.01]], { rot: [90, 0, 0], mat: 'steel', panel: 0 });
     }));
-    slash(b, H + k, 'heat');
+    slash(b, H + k, 'heat', 'great');
   },
 });

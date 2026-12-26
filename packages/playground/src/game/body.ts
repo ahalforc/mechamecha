@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { PartRegistry, Pose, ResolvedNode, Swing } from '#engine';
+import type { PartRegistry, Pose, ResolvedNode } from '#engine';
 import { Unit, attach, type Joint } from '../engine/assembly/unit.ts';
 
 const inverse = new THREE.Matrix4(), aimed = new THREE.Vector3(), size = new THREE.Vector3(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
@@ -21,10 +21,7 @@ export class Body {
   readonly pose: Pose = { id: 'live', name: '', joints: {}, grounded: false, attitude: [0, 0, 0] };
   groundKinds: readonly string[] = [];
 
-  constructor(registry: PartRegistry, swings: readonly Swing[] = []) {
-    this.unit = new Unit(registry);
-    this.unit.swings = swings;
-  }
+  constructor(registry: PartRegistry) { this.unit = new Unit(registry); }
 
   protected assemble(root: ResolvedNode, material: THREE.Material, rowOf: (n: ResolvedNode) => number) {
     this.unit.instances = []; // or it would keep the joint angles of the previous build
