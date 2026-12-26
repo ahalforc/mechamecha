@@ -8,6 +8,7 @@
   "scripts": {
     "mecha": "npm run dev -w models-mecha",
     "dreadnought": "npm run dev -w models-dreadnought",
+    "playground": "npm run dev -w playground",
     "build": "npm run build --workspaces",
     "test": "npm run test --workspaces",
     "engine:check": "node scripts/sync-engine.mjs",

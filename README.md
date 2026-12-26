@@ -7,24 +7,30 @@ own dev server, no imports from its neighbours. Copy one folder out and it still
 npm install
 npm run mecha         # http://localhost:5181
 npm run dreadnought   # http://localhost:5182
+npm run playground    # http://localhost:5183
 ```
 
 | package | what it is |
 | --- | --- |
 | [models-mecha](packages/models-mecha) | Build, paint, pose and fire a humanoid mech |
 | [models-dreadnought](packages/models-dreadnought) | Build, paint and fire a capital ship |
+| [playground](packages/playground) | Pilot the mechs and ships from the other two and fight monsters |
 
-`npm test` type-checks both packages and builds every part of both catalogues at every slider extreme. `npm run build` type-checks and bundles both.
+`npm test` type-checks every package, builds every part of both catalogues at every slider extreme, and checks the
+playground's rules. `npm run build` type-checks and bundles all of them.
 
 ## The engine is copied, on purpose
 
-Both demos use the same renderer, part system and editor. To keep packages standalone, each carries its own copy in
-`src/engine`. The copy in `models-mecha` is the reference:
+All packages use the same renderer and part system. To keep them standalone, each carries its own copy in `src/engine`.
+The copy in `models-mecha` is the reference. The playground also carries the parts and content of both model packages in
+`src/models`, and there the model packages are the reference:
 
 ```sh
 npm run engine:check   # has any copy drifted?
 npm run engine:sync    # bring the other copies up to date
 ```
+
+Run the sync after changing a part or a factory build, or the playground keeps flying the old one.
 
 Syncing skips a copy that was edited by hand and says so. Add `-- --force` to replace it anyway.
 

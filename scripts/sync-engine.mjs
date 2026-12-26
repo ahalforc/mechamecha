@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
- * Packages are standalone, so each one carries its own copy of src/engine.
- * models-mecha holds the reference copy.
+ * Packages are standalone, so each one carries its own copy of what it shares.
+ *
+ *   src/engine             the reference is models-mecha/src/engine
+ *   src/models/<name>      parts and content of models-<name>, for packages that load finished units
  *
  *   npm run engine:check              lists files that differ, exits 1 if any do
  *   npm run engine:sync               brings the other copies up to date
@@ -15,11 +17,11 @@ import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } 
 import { join } from 'node:path';
 
 const packages = join(import.meta.dirname, '..', 'packages');
-const reference = join(packages, 'models-mecha', 'src', 'engine');
 const write = process.argv.includes('--write'), force = process.argv.includes('--force');
 const STAMP = '.synced';
 
-const files = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true })
+/** Paths of the files in some folders of `dir`, or in all of it. */
+const files = (dir, folders = ['']) => folders.flatMap((folder) => (existsSync(join(dir, folder)) ? readdirSync(join(dir, folder), { recursive: true, withFileTypes: true }) : []))
   .filter((e) => e.isFile() && e.name !== STAMP && e.name !== '.DS_Store').map((e) => join(e.parentPath, e.name).slice(dir.length + 1)).sort();
 const fingerprint = (dir) => {
   const hash = createHash('sha256');
@@ -28,29 +30,39 @@ const fingerprint = (dir) => {
 };
 
 let failed = false;
-for (const name of readdirSync(packages)) {
-  const copy = join(packages, name, 'src', 'engine'), stamp = join(copy, STAMP);
-  if (copy === reference || !existsSync(copy)) continue;
-  const changed = [...new Set([...files(reference), ...files(copy)])].filter((f) => {
+/** Compares one copy with its reference and replaces it if asked to. `folders` limits what is copied. */
+function sync(label, reference, copy, folders) {
+  if (copy === reference || !existsSync(copy)) return;
+  const stamp = join(copy, STAMP);
+  const changed = [...new Set([...files(reference, folders), ...files(copy)])].filter((f) => {
     const a = join(reference, f), b = join(copy, f);
     return !existsSync(a) || !existsSync(b) || !readFileSync(a).equals(readFileSync(b));
   });
   if (!changed.length) {
     if (write) writeFileSync(stamp, `${fingerprint(copy)}\n`); // a new package, copied by hand
-    console.log(`${name}: engine matches`);
-    continue;
+    console.log(`${label} matches`);
+    return;
   }
-  console.log(`${name}: ${changed.length} file(s) differ\n  ${changed.join('\n  ')}`);
-  const edited = !existsSync(stamp) || readFileSync(stamp, 'utf8').trim() !== fingerprint(copy);
-  if (!write) { failed = true; continue; }
+  console.log(`${label}: ${changed.length} file(s) differ\n  ${changed.join('\n  ')}`);
+  const edited = files(copy).length > 0 && (!existsSync(stamp) || readFileSync(stamp, 'utf8').trim() !== fingerprint(copy));
+  if (!write) { failed = true; return; }
   if (edited && !force) {
-    console.log(`${name}: left alone, this copy was edited by hand. Move the edits to models-mecha, or replace the copy with: npm run engine:sync -- --force`);
+    console.log(`${label}: left alone, this copy was edited by hand. Move the edits to the reference, or replace the copy with: npm run engine:sync -- --force`);
     failed = true;
-    continue;
+    return;
   }
   rmSync(copy, { recursive: true });
-  cpSync(reference, copy, { recursive: true });
+  for (const folder of folders ?? ['']) cpSync(join(reference, folder), join(copy, folder), { recursive: true });
   writeFileSync(stamp, `${fingerprint(copy)}\n`);
-  console.log(`${name}: engine replaced with the reference copy`);
+  console.log(`${label}: replaced with the reference copy`);
+}
+
+for (const name of readdirSync(packages)) {
+  const src = join(packages, name, 'src'), models = join(src, 'models');
+  sync(`${name}: engine`, join(packages, 'models-mecha', 'src', 'engine'), join(src, 'engine'));
+  if (existsSync(models)) for (const kind of readdirSync(models)) {
+    const reference = join(packages, `models-${kind}`, 'src');
+    if (existsSync(reference)) sync(`${name}: ${kind} catalogue`, reference, join(models, kind), ['parts', 'content']);
+  }
 }
 process.exit(failed ? 1 : 0);
