@@ -12,9 +12,9 @@ export const catalogue = PartRegistry.fromModules(import.meta.glob('../models/ka
 export const GROUND = ['leg', 'body'];
 
 /** What a kaiju can do is up to its parts: these tags on them are moves. */
-const TAGS = ['breath', 'barrage', 'swipe', 'slam', 'sweep', 'stomp', 'leap', 'charge', 'gale', 'brood'] as const satisfies readonly Move[];
+const TAGS = ['breath', 'barrage', 'swipe', 'slam', 'sweep', 'stomp', 'leap', 'charge', 'gale', 'brood', 'nova', 'rain', 'rupture'] as const satisfies readonly Move[];
 /** Reaches what is far away or in the air. */
-const RANGED = new Set<Move>(['breath', 'barrage', 'gale']);
+const RANGED = new Set<Move>(['breath', 'barrage', 'gale', 'rain']);
 
 export interface KaijuKind extends Kind {
   id: 'kaiju';
@@ -43,7 +43,7 @@ export function rollKaiju(seed: string): { seed: string; title: string; bp: Blue
     const bp: Blueprint = { v: 1, name, number: String(Math.floor(rng() * 90) + 10), emblem: 'serpent', pose: '', livery: liveries[Math.floor(rng() * liveries.length)]!.livery, root: randomUnit(catalogue, 'body', key, 0.85) };
     const root = resolve(catalogue, bp.root), moves = movesOf(root), triangles = [...walk(root)].reduce((n, x) => n + catalogue.template(x.node.part, x.node.params).triangles, 0);
     // A boss needs something to do up close and something to do from afar, and has to fit on a graphics card.
-    const good = moves.length >= 4 && moves.some((m) => RANGED.has(m)) && moves.some((m) => !RANGED.has(m) && m !== 'brood') && triangles < 90_000;
+    const good = moves.length >= 5 && moves.some((m) => RANGED.has(m)) && moves.some((m) => !RANGED.has(m) && m !== 'brood') && triangles < 90_000;
     if (good || i >= 40) return { seed: key, title, bp };
   }
 }

@@ -153,7 +153,7 @@ export class Arsenal implements Weapons {
   private melee: Melee | null = null;
   /** The guns of an exo, which float. */
   private halo: Halo | null = null;
-  /** Small guns make small flashes. */
+  /** Small guns make small flashes, and those of a ship are as big as a house. */
   private readonly fine: number;
 
   constructor(private g: Game, private pilot: MechPilot | ShipPilot, private by: Shooter) {
@@ -161,7 +161,7 @@ export class Arsenal implements Weapons {
     this.ship = pilot.craft === 'dreadnought';
     this.pause = this.ship ? { salvo: 6, special: 14 } : { salvo: 4.5, special: 0.62 };
     this.halo = pilot instanceof ExoPilot ? new Halo(g, pilot) : null;
-    this.fine = this.halo ? 0.42 : 1;
+    this.fine = this.halo ? 0.42 : this.ship ? 1.6 : 1;
     for (const inst of unit.instances) for (const mount of inst.fx) {
       if (this.halo && !this.halo.fed(inst)) continue;
       const { def } = mount;
@@ -278,7 +278,7 @@ export class Arsenal implements Weapons {
   /** In a broadside the guns on the far side fire too. Their shots come around the ship. */
   private bend(gun: Gun, power: number) {
     const { g } = this;
-    g.effects.muzzle(pos, fwd, 0.35 + Math.min(2.4, gun.size) * 0.55, gun.color);
+    g.effects.muzzle(pos, fwd, (0.35 + Math.min(2.4, gun.size) * 0.55) * this.fine, gun.color);
     g.shots.fire({ mine: this.by.mine, look: 'homing', p: pos, v: fwd.clone().multiplyScalar(70), damage: gun.damage * power, size: 0.5 + gun.size * 0.5, color: gun.color, life: 3, turn: 8, top: 130, target: this.by.lock, r: 0.5 });
     g.sound.play('homing', pos, gun.size);
   }
@@ -368,7 +368,7 @@ export class Arsenal implements Weapons {
     if (off > limit) dir.copy(fwd.clone().lerp(dir, limit / off).normalize());
     if (l.age < CHARGE) {
       const t = l.age / CHARGE;
-      g.effects.gather(at, 1.3 + size * 0.75, gun.color, t, dt);
+      g.effects.gather(at, (1.3 + size * 0.75) * this.fine, gun.color, t, dt);
       // Rings close in on the muzzle, and the whole ship trembles.
       if (Math.floor(before / 0.15) !== Math.floor(l.age / 0.15)) sprites.emit('ring', at, { size: 9 + size * 3, grow: 0.08, color: gun.color, life: 0.32 });
       this.shake(dt * t * 1.6 * some);

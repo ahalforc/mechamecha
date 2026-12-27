@@ -45,29 +45,29 @@ export const DEG = 180 / Math.PI;
 export function tune(craft: Craft, s: Record<string, number>): Tuning {
   const stat = (k: string, or: number) => (Number.isFinite(s[k]) ? s[k]! : or);
   if (craft === 'mecha') return {
-    hp: Math.round(700 + clamp(stat('armor', 100), 0, 400) * 3.2),
+    hp: Math.round(525 + clamp(stat('armor', 100), 0, 400) * 2.4),
     damage: 120 + clamp(stat('firepower', 80), 0, 320) * 0.55,
     speed: clamp(9.5 + stat('mobility', 60) * 0.03 - Math.max(0, stat('mass', 80) - 90) * 0.015, 8, 15),
     recharge: clamp(26 + stat('thrust', 80) * 0.09, 26, 52),
   };
   // Half the plate of a mech and a little less punch. In return nothing on the field keeps up with it. What the core has left after its guns goes into the thrusters.
   if (craft === 'exo') return {
-    hp: Math.round(400 + clamp(stat('armor', 80), 0, 200) * 2.4),
+    hp: Math.round(300 + clamp(stat('armor', 80), 0, 200) * 1.8),
     damage: 84 + clamp(stat('firepower', 180), 0, 360) * 0.345,
-    speed: clamp(14.5 + stat('mobility', 90) * 0.024 - Math.max(0, stat('mass', 30) - 25) * 0.05, 13, 19.5),
+    speed: clamp(16.7 + stat('mobility', 90) * 0.0276 - Math.max(0, stat('mass', 30) - 25) * 0.0575, 15, 22.4),
     recharge: clamp(30 + stat('thrust', 100) * 0.06 + clamp(stat('output', 100) + stat('power', -100), 0, 120) * 0.15, 30, 60),
   };
   // The core is no tougher than a mech and far easier to hit. What keeps it alive is the swarm, see `Swarm.absorb`.
   if (craft === 'swarm') return {
-    hp: Math.round(850 + clamp(stat('armor', 80), 0, 200) * 4.5),
+    hp: Math.round(640 + clamp(stat('armor', 80), 0, 200) * 3.4),
     damage: 135 + clamp(stat('firepower', 250), 0, 480) * 0.36,
     speed: clamp(18 + (stat('thrust', 150) / Math.max(60, stat('mass', 110))) * 6, 20, 34),
     recharge: clamp(20 + stat('output', 200) * 0.05, 24, 44),
   };
   return {
-    hp: Math.round(3200 + clamp(stat('armor', 300), 0, 900) * 5),
+    hp: Math.round(2400 + clamp(stat('armor', 300), 0, 900) * 3.75),
     damage: 140 + clamp(stat('firepower', 500), 0, 1200) * 0.15,
-    speed: clamp(15 + (stat('thrust', 300) / Math.max(200, stat('mass', 900))) * 20, 16, 30),
+    speed: clamp(13.2 + (stat('thrust', 300) / Math.max(200, stat('mass', 900))) * 17.6, 14, 26.4),
     recharge: 24,
   };
 }
@@ -458,7 +458,7 @@ export class MechPilot extends Pilot {
 /** How something that flies handles: radians per second, how quickly it takes up a new course, metres per second upward, energy that the afterburner takes, and how far it leans. */
 interface Handling { turn: number; grip: number; rise: number; burn: number; lean: number }
 const HANDLING: Record<Flyer, Handling> = {
-  dreadnought: { turn: 0.62, grip: 1.5, rise: 15, burn: 24, lean: 1 },
+  dreadnought: { turn: 0.54, grip: 1.5, rise: 13, burn: 24, lean: 1 },
   swarm: { turn: 1.2, grip: 2.6, rise: 22, burn: 21, lean: 1.7 },
 };
 export type Flyer = 'dreadnought' | 'swarm';
@@ -478,8 +478,9 @@ export class ShipPilot extends Pilot {
     super(view, bp, craft, prepare, rows);
     const small = craft === 'swarm';
     this.hand = HANDLING[craft];
-    this.scale = small ? 7 : 11;
-    this.camera = small ? { height: this.box.max.y + 5, distance: 27, side: 0 } : { height: this.box.max.y + 7, distance: clamp(this.size.z * 1.75, 44, 70), side: 0 };
+    this.scale = small ? 7 : 22;
+    // Twice the ship does not get twice the distance, or it would look no bigger than before.
+    this.camera = small ? { height: this.box.max.y + 5, distance: 27, side: 0 } : { height: this.box.max.y + 6, distance: clamp(this.size.z * 1.3, 64, 100), side: 0 };
   }
 
   override get bulk() { return this.craft === 'swarm' ? 9 : super.bulk; }

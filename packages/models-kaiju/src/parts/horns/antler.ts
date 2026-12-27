@@ -2,7 +2,7 @@ import { definePart, range, toggle } from '#engine';
 import { lerp, horn, flesh, type Knot } from '../_shape.ts';
 
 export const antlerHorn = definePart({
-  id: 'horn.antler', kind: 'horn', name: 'WINTER ORCHARD', blurb: 'Still growing. The points are where lightning got in.', tags: ['umbral', 'primal'],
+  id: 'horn.antler', kind: 'horn', name: 'WINTER ORCHARD', blurb: 'Still growing. The points are where lightning got in.', tags: ['umbral', 'primal', 'rain'],
   stats: { mass: 2, dread: 8, senses: 6 },
   params: { height: range('Height', 0.5, 1.7, 1), points: range('Points', 2, 6, 4), spread: range('Spread', 0.4, 1.5, 1), lit: toggle('Lit tips', true) },
   build(b, p) {

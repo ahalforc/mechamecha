@@ -17,11 +17,11 @@ const land = new World(null);
 let front = '';
 const total = { snapshots: 0, bytes: 0, wounds: 0, downs: 0, kaiju: 0, gaps: [] as number[] };
 
-const BOX: Record<Machine['craft'], Pick<Machine, 'low' | 'high'>> = { mecha: { low: [-3, 0, -2], high: [3, 11, 2] }, exo: { low: [-0.5, 0, -0.4], high: [0.5, 1.4, 0.4] }, swarm: { low: [-3, -3, -4], high: [3, 3, 4] }, dreadnought: { low: [-6, -4, -16], high: [6, 6, 16] } };
+const BOX: Record<Machine['craft'], Pick<Machine, 'low' | 'high'>> = { mecha: { low: [-3, 0, -2], high: [3, 11, 2] }, exo: { low: [-0.5, 0, -0.4], high: [0.5, 1.4, 0.4] }, swarm: { low: [-3, -3, -4], high: [3, 3, 4] }, dreadnought: { low: [-18, -16, -30], high: [18, 16, 30] } };
 
 function bot(i: number) {
   const craft = (['mecha', 'exo', 'swarm', 'dreadnought'] as const)[i % 4]!, ship = craft === 'swarm' || craft === 'dreadnought', ws = new WebSocket(url), presets = { mecha: mechs, exo: exos, swarm: swarms, dreadnought: ships }[craft];
-  const machine: Machine = { craft, bp: presets[i % presets.length]!, hp: { mecha: 1200, exo: 600, swarm: 1300, dreadnought: 5000 }[craft], damage: ship ? 230 : 180, ...BOX[craft] };
+  const machine: Machine = { craft, bp: presets[i % presets.length]!, hp: { mecha: 900, exo: 450, swarm: 950, dreadnought: 3700 }[craft], damage: ship ? 230 : 180, ...BOX[craft] };
   let snap: Snapshot | null = null, hp = machine.hp, up = false, salvo = 0, dash = 0, special = 0, move = 0, last = 0, me = 0;
   const say = (m: ToServer) => ws.send(JSON.stringify(m)), phase = i * 1.7, wide = 40 + (i * 23) % 90, way = i % 2 ? 1 : -1;
   const launch = () => { hp = machine.hp; up = true; say({ k: 'launch', machine }); };
@@ -51,7 +51,7 @@ function bot(i: number) {
     const prey = snap.foes.filter((f) => f.state !== 'dying').map((f) => ({ f, d: Math.hypot(f.pos[0] - x, f.pos[2] - z) })).sort((p, q) => p.d - q.d)[0], fire = !!prey && prey.d < 110;
     if (Math.random() < 0.004) salvo++; if (Math.random() < 0.006) dash++; if (fire && prey.d < 14 && Math.random() < 0.05) { special++; move = Math.floor(Math.random() * 11); }
     const yaw = Math.atan2(Math.cos(a) * way, -Math.sin(a) * way);
-    ws.send(encodePlayer({ id: me, flags: FLAG.on | (fire ? FLAG.fire : 0) | (ship ? 0 : FLAG.ground), pos: [x, ship ? 38 : land.height(x, z), z], vel: [Math.cos(a) * way * v, 0, -Math.sin(a) * way * v], yaw: ship || !prey ? yaw : Math.atan2(prey.f.pos[0] - x, prey.f.pos[2] - z), aim: fire ? [prey.f.pos[0], prey.f.pos[1] + 2, prey.f.pos[2]] : [x + Math.sin(yaw) * 60, 6, z + Math.cos(yaw) * 60], hp: hp / machine.hp, engine: 0.6, salvo, special, move, dash, swarm: 1 }));
+    ws.send(encodePlayer({ id: me, flags: FLAG.on | (fire ? FLAG.fire : 0) | (ship ? 0 : FLAG.ground), pos: [x, craft === 'dreadnought' ? 46 : ship ? 38 : land.height(x, z), z], vel: [Math.cos(a) * way * v, 0, -Math.sin(a) * way * v], yaw: ship || !prey ? yaw : Math.atan2(prey.f.pos[0] - x, prey.f.pos[2] - z), aim: fire ? [prey.f.pos[0], prey.f.pos[1] + 2, prey.f.pos[2]] : [x + Math.sin(yaw) * 60, 6, z + Math.cos(yaw) * 60], hp: hp / machine.hp, engine: 0.6, salvo, special, move, dash, swarm: 1 }));
     if (fire && Math.random() < 0.5) say({ k: 'hits', hits: [[prey.f.id, machine.damage * 0.05, 0, 0, 0, 1] as Hit] });
   }, 50);
 }

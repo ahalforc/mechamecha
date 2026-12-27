@@ -4,7 +4,7 @@ import { flesh } from '../_shape.ts';
 export const voidCore = definePart({
   id: 'core.void', kind: 'core', name: 'ABSENCE',
   blurb: 'A hole with a rim of light. Things fall toward it at a speed that depends on who is asking.',
-  tags: ['umbral', 'abyssal'],
+  tags: ['umbral', 'abyssal', 'nova'],
   stats: { vigor: 28, fury: 20, dread: 26 },
   params: { size: range('Size', 0.7, 1.4, 1), disc: range('Disc', 0.6, 1.6, 1), tilt: range('Tilt', 0, 85, 62, 1), dust: toggle('Falling dust', true) },
   build(b, p) {

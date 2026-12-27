@@ -23,7 +23,7 @@ export function hullOf(craft: Craft, low: Vec, high: Vec): { at: THREE.Vector3; 
     const long = Math.max(y, z), r = clamp(Math.min(y, z) * 0.26, 1.2, 2.1), n = clamp(Math.round(long / 2.6), 2, 5), up = y > z, from = up ? low[1] : low[2];
     return Array.from({ length: n }, (_, i) => { const at = from + r * 0.8 + ((long - r * 1.6) * i) / (n - 1); return { at: up ? new THREE.Vector3(0, at, 0) : new THREE.Vector3(0, 0, at), r }; });
   }
-  const n = clamp(Math.round(z / 4.2), 3, 24), r = clamp(x * 0.24, 2.4, 4);
+  const n = clamp(Math.round(z / 8.4), 3, 24), r = clamp(x * 0.24, 4.8, 8);
   return Array.from({ length: n }, (_, i) => ({ at: new THREE.Vector3(0, 0, low[2] + r * 0.6 + ((z - r * 1.2) * i) / (n - 1)), r }));
 }
 

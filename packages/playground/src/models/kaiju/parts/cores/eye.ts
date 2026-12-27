@@ -4,7 +4,7 @@ import { FLESH, flesh } from '../_shape.ts';
 export const eyeCore = definePart({
   id: 'core.eye', kind: 'core', name: 'THE CONGREGATION',
   blurb: 'One large eye that blinks. The small ones do not.',
-  tags: ['abyssal', 'umbral'],
+  tags: ['abyssal', 'umbral', 'rain'],
   stats: { vigor: 24, senses: 30, dread: 20, mass: 2 },
   params: { size: range('Size', 0.7, 1.4, 1), small: range('Small eyes', 0, 8, 5), slit: toggle('Slit pupil', true) },
   build(b, p) {

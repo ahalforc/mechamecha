@@ -42,6 +42,8 @@ export class Beast {
   readonly seed = Math.random() * 100;
   /** Counts within one attack: shots fired, props broken. */
   n = 0;
+  /** Counts the attacks themselves. */
+  attacks = 0;
   /** Where the beam of a big one ends, or what it looks at. All players see this point. */
   readonly spot = new THREE.Vector3();
   /** Another point it has made up its mind about. */
@@ -99,7 +101,7 @@ export class Beast {
   get gone() { return this.state === 'gone'; }
   get alive() { return this.state !== 'gone' && this.state !== 'dying'; }
 
-  go(state: FoeState, move: Move = '') { if (move) this.last = move; this.state = state; this.t = 0; this.move = move; this.n = 0; }
+  go(state: FoeState, move: Move = '') { if (state === 'wind') this.attacks++; if (move) this.last = move; this.state = state; this.t = 0; this.move = move; this.n = 0; }
   set(name: string, v: number) { this.joints[name] = v; }
 
   /** World position of a point on one of its joints. */

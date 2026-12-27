@@ -2,7 +2,7 @@ import { definePart, range } from '#engine';
 import { flesh } from '../_shape.ts';
 
 export const crystalHorn = definePart({
-  id: 'horn.crystal', kind: 'horn', name: 'SALT CHOIR', blurb: 'Hums a note that empties swimming pools.', tags: ['umbral', 'abyssal'],
+  id: 'horn.crystal', kind: 'horn', name: 'SALT CHOIR', blurb: 'Hums a note that empties swimming pools.', tags: ['umbral', 'abyssal', 'rupture'],
   stats: { mass: 2, fury: 6, senses: 8 },
   params: { length: range('Length', 0.6, 1.7, 1), shards: range('Shards', 1, 5, 3), sweep: range('Swept back', 0, 70, 34, 1) },
   build(b, p) {

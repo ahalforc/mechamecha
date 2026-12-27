@@ -11,8 +11,8 @@ import { presets as swarmPresets } from './models/swarm/content/presets.ts';
 /** The things you can pilot. */
 export const CRAFTS = ['mecha', 'exo', 'dreadnought', 'swarm'] as const;
 export type Craft = (typeof CRAFTS)[number];
-/** Size on the field compared to the size in the editor. A person is 0.62 tall out there, and an exo twice as much. */
-export const SIZE: Record<Craft, number> = { mecha: 1, exo: 0.15, dreadnought: 1, swarm: 1 };
+/** Size on the field compared to the size in the editor. A person is 0.62 tall out there, and an exo twice as much. A ship is as long as a street. */
+export const SIZE: Record<Craft, number> = { mecha: 1, exo: 0.15, dreadnought: 2, swarm: 1 };
 
 export interface Catalogue {
   craft: Craft;

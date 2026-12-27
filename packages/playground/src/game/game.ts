@@ -16,7 +16,7 @@ import { Ghost } from './ghost.ts';
 import { sweepAll } from './hit.ts';
 import { onFoot } from './hull.ts';
 import { Input } from './input.ts';
-import type { Controls, MechPilot, ShipPilot } from './pilot.ts';
+import { clamp, type Controls, type MechPilot, type ShipPilot } from './pilot.ts';
 import { across } from './ray.ts';
 import { Rig } from './rig.ts';
 import { Shots } from './shots.ts';
@@ -37,9 +37,9 @@ const TENDER: Record<Craft, number> = { mecha: 1.2, exo: 1.1, dreadnought: 2.1, 
 /** What the scenery feels of their guns. */
 const WRECKER: Record<Craft, number> = { mecha: 1, exo: 1, dreadnought: 3, swarm: 1.4 };
 /** How far repair cells fly to come to a machine, and how close they have to be to count. */
-const PULL: Record<Craft, number> = { mecha: 14, exo: 14, dreadnought: 50, swarm: 40 }, GRAB: Record<Craft, number> = { mecha: 3.4, exo: 2.4, dreadnought: 11, swarm: 6 };
+const PULL: Record<Craft, number> = { mecha: 14, exo: 14, dreadnought: 66, swarm: 40 }, GRAB: Record<Craft, number> = { mecha: 3.4, exo: 2.4, dreadnought: 20, swarm: 6 };
 /** Nothing closer to the middle of the own machine than this is worth aiming at. */
-const NEAR: Record<Craft, number> = { mecha: 5, exo: 1.6, dreadnought: 16, swarm: 11 };
+const NEAR: Record<Craft, number> = { mecha: 5, exo: 1.6, dreadnought: 30, swarm: 11 };
 const CALL: Record<Craft, string> = { mecha: '出撃 // SORTIE', exo: '着装 // SUIT UP', dreadnought: '抜錨 // WEIGH ANCHOR', swarm: '群飛 // SWARM OUT' };
 
 const STILL: Controls = { x: 0, z: 0, up: false, down: false, boost: false, dash: false, jump: false, yaw: 0, pitch: 0, busy: false };
@@ -272,11 +272,14 @@ export class Game implements Shooter {
   /** In the hangar it stands in the middle. In the battle everybody starts from a place of their own around it. */
   private toPad() {
     const { pilot, world } = this, mech = onFoot(pilot.craft), a = this.me * 2.4, r = this.out ? (mech ? 9 : 26) : 0, x = Math.sin(a) * r, z = Math.cos(a) * r;
-    pilot.pos.set(x, world.height(x, z) + (mech ? 0.35 : this.out ? 40 : 24), z);
+    pilot.pos.set(x, world.height(x, z) + (mech ? 0.35 : this.out ? Math.max(40, 32 - pilot.box.min.y) : this.berth), z);
     pilot.vel.set(0, 0, 0);
     pilot.actor.unit.object.visible = true;
     pilot.placeBalls();
   }
+
+  /** How high a machine that flies hangs over the pad in the hangar. A deep keel needs more room. */
+  private get berth() { return Math.max(24, 9 - this.pilot.box.min.y); }
 
   launch() {
     const { pilot, rig } = this;
@@ -411,9 +414,9 @@ export class Game implements Shooter {
   /** Blows up a machine, the own one or that of somebody else. */
   wreck(pilot: MechPilot | ShipPilot) {
     const big = pilot.craft === 'dreadnought', c = pilot.center(new THREE.Vector3());
-    this.debris.shatter(pilot.actor, pilot.vel, big ? 24 : 15, new THREE.Vector3(1, 0.45, 0.1));
+    this.debris.shatter(pilot.actor, pilot.vel, big ? 36 : 15, new THREE.Vector3(1, 0.45, 0.1));
     pilot.actor.unit.object.visible = false;
-    for (let i = 0; i < 6; i++) this.effects.explode(c.clone().addScaledVector(scatter(), pilot.size.length() * 0.22), big ? 8 : 3.5);
+    for (let i = 0; i < (big ? 10 : 6); i++) this.effects.explode(c.clone().addScaledVector(scatter(), pilot.size.length() * 0.22), big ? 13 : 3.5);
     this.sound.boom(c, 9);
   }
 
@@ -519,7 +522,7 @@ export class Game implements Shooter {
     const { pilot, view } = this, ship = !onFoot(pilot.craft);
     this.turntable += dt * (this.mode === 'join' ? 0.05 : 0.22);
     pilot.arms.L = pilot.arms.R = 0;
-    if (ship) { pilot.pos.y = this.world.height(0, 0) + 24 + Math.sin(view.time * 0.5) * 0.7; pilot.throttle = 0.35; pilot.actor.pose.attitude = [Math.sin(view.time * 0.31), 0, Math.sin(view.time * 0.23) * 1.6]; }
+    if (ship) { pilot.pos.y = this.world.height(0, 0) + this.berth + Math.sin(view.time * 0.5) * 0.7; pilot.throttle = 0.35; pilot.actor.pose.attitude = [Math.sin(view.time * 0.31), 0, Math.sin(view.time * 0.23) * 1.6]; }
     else pilot.move(dt, STILL, this.world, v.set(0, pilot.pos.y + pilot.size.y * 0.72, 60));
     pilot.pos.x = pilot.pos.z = 0;
     pilot.events = [];
@@ -616,7 +619,7 @@ export class Game implements Shooter {
         if (pilot.skid > 0.3) { if (Math.random() < 0.5) effects.puff(pilot.pos, small ? 0.05 : 1.6, 2); this.sound.play('skid', pilot.pos, small ? 0.5 : 1); }
       }
       if ((pilot.boosting || (!pilot.grounded && pilot.throttle > 0.9)) && low < 7 * (small ? 0.5 : 1) && Math.random() < dt * (small ? 20 : 34)) effects.puff(v.set(pilot.pos.x, h, pilot.pos.z), small ? 0.05 : 1.5, 2);
-    } else if (low < pilot.scale * 1.8 && Math.random() < dt * 16) effects.puff(v.set(pilot.pos.x + (Math.random() - 0.5) * 12, h, pilot.pos.z + (Math.random() - 0.5) * 20), 3, 3);
+    } else if (low < pilot.scale * 1.8 && Math.random() < dt * 16) effects.puff(v.set(pilot.pos.x + (Math.random() - 0.5) * Math.max(12, pilot.size.x * 0.65), h, pilot.pos.z + (Math.random() - 0.5) * Math.max(20, pilot.size.z * 0.65)), 3, 3);
   }
 
   /** Fast wings leave a line in the air behind each tip. */
@@ -636,8 +639,8 @@ export class Game implements Shooter {
     // The camera carries a lamp, or a dark machine in front of a dark town would be a hole in the picture.
     const lamp = pilot.center(new THREE.Vector3()), to = new THREE.Vector3().setFromMatrixPosition(view.camera.matrixWorld).sub(lamp).normalize();
     lights.push({ pos: lamp.addScaledVector(to, pilot.scale * 2.2).setY(lamp.y + pilot.scale * 1.3), radius: pilot.scale * (pilot.craft === 'exo' ? 7 : 5.5), color: pilot.craft === 'exo' ? BRIGHT : LAMP });
-    const focus = show ? pilot.center(new THREE.Vector3()) : pilot.center(new THREE.Vector3()).addScaledVector(this.rig.dir, Math.max(16, pilot.scale * 6));
-    const shade = mode === 'join' ? 110 : show ? pilot.bulk * 1.5 : Math.max(42, pilot.scale * 14);
+    const focus = show ? pilot.center(new THREE.Vector3()) : pilot.center(new THREE.Vector3()).addScaledVector(this.rig.dir, clamp(pilot.scale * 6, 16, 90));
+    const shade = mode === 'join' ? 110 : show ? pilot.bulk * 1.5 : clamp(pilot.scale * 14, 42, 210);
     view.render(dt, {
       lights, focus, shade, scale: pilot.scale, power: pilot.overdrive > 0 ? 1.6 : 1,
       // The camera hangs so low behind an exo that every monster in between would fill the picture.

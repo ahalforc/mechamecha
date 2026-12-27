@@ -55,11 +55,12 @@ describe('kaiju', () => {
 
   it('can always reach somebody close and somebody far away', () => {
     for (const { kind, seed } of kinds) {
-      expect(kind.moves.length, seed).toBeGreaterThanOrEqual(4);
-      expect(kind.moves.some((m) => m === 'breath' || m === 'barrage' || m === 'gale'), seed).toBe(true);
+      expect(kind.moves.length, seed).toBeGreaterThanOrEqual(5);
+      expect(kind.moves.some((m) => m === 'breath' || m === 'barrage' || m === 'gale' || m === 'rain'), seed).toBe(true);
+      expect(kind.moves.some((m) => m === 'nova' || m === 'rain' || m === 'rupture'), `${seed} covers an area`).toBe(true);
       for (const m of kind.moves) expect(MOVES).toContain(m);
     }
-    expect(new Set(kinds.flatMap((k) => k.kind.moves)).size).toBe(10); // every part's attack turns up somewhere
+    expect(new Set(kinds.flatMap((k) => k.kind.moves)).size).toBe(13); // every part's attack turns up somewhere
   });
 
   it('have weak spots, muzzles for what they shoot, and numbers that make sense', () => {

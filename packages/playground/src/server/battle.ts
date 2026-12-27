@@ -268,7 +268,7 @@ export class Battle implements Arena {
   }
 
   smite: Arena['smite'] = (f, s) => {
-    this.cues.push(['smite', { at: vec(s.at), r: short(s.r), up: short(s.up), damage: Math.round(s.damage * ferocity(this.level)), shake: s.shake, push: s.push, from: vec(f.pos) }]);
+    this.cues.push(['smite', { at: vec(s.at), r: short(s.r), up: short(s.up), damage: Math.round(s.damage * ferocity(this.level)), shake: s.shake, push: s.push, from: vec(f.pos), ...(s.one ? { one: s.one } : {}) }]);
     for (const p of this.alive) if (Math.hypot(p.pos.x - s.at.x, p.pos.z - s.at.z) < s.r + 4) this.hurtBy.set(p.id, { name: f.kind.name, at: this.time });
   };
 
@@ -468,12 +468,12 @@ export class Battle implements Arena {
 }
 
 /** The most integrity that the best real machines have. */
-const TOUGHEST: Record<Craft, number> = { mecha: 2100, exo: 900, dreadnought: 7800, swarm: 1900 };
+const TOUGHEST: Record<Craft, number> = { mecha: 1575, exo: 675, dreadnought: 5850, swarm: 1425 };
 
 /** Checks a machine that somebody wants to bring. A made-up one can be no stronger than the best real ones. */
 function readMachine(m: unknown): Machine | null {
   const x = (m ?? {}) as Partial<Machine>, craft: Craft = x.craft && Object.hasOwn(TOUGHEST, x.craft) ? x.craft : 'mecha';
   if (!isVec(x.low) || !isVec(x.high)) return null;
-  const box = (v: Vec): Vec => [clamp(v[0], -45, 45), clamp(v[1], -45, 45), clamp(v[2], -60, 60)], number = (v: unknown, a: number, b: number) => (Number.isFinite(v) ? clamp(v as number, a, b) : a);
+  const box = (v: Vec): Vec => [clamp(v[0], -70, 70), clamp(v[1], -70, 70), clamp(v[2], -90, 90)], number = (v: unknown, a: number, b: number) => (Number.isFinite(v) ? clamp(v as number, a, b) : a);
   try { return { craft, bp: cleanBlueprint(x.bp), low: box(x.low), high: box(x.high), hp: number(x.hp, 100, TOUGHEST[craft]), damage: number(x.damage, 50, 340) }; } catch { return null; }
 }

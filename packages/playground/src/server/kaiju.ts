@@ -19,6 +19,9 @@ const { sin, cos, PI, max, min, abs, random } = Math;
 const tmp = new THREE.Vector3(), aim = new THREE.Vector3();
 /** Gravity during a leap. More makes it higher and steeper. */
 const HOP = 170;
+const UP = new THREE.Vector3(0, 1, 0);
+/** How many times the ground breaks open along one line, and when, in seconds after the blow. */
+const CRACKS = 7, CRACK = (i: number) => 0.14 + i * 0.13;
 
 interface Plan {
   /** Seconds of warning, seconds it goes on. */
@@ -39,6 +42,10 @@ const PLANS: Partial<Record<Move, Plan>> = {
   barrage: { wind: 1, act: 1.7, want: (d) => (d < 130 ? (d > 14 ? 2.5 : 1) : 0) },
   gale: { wind: 0.7, act: 1.7, want: (d) => (d < 45 ? 1.5 : 0) },
   brood: { wind: 0.8, act: 0.7, want: (_d, _h, g) => (g.beasts.length < 9 ? 1 : 0) },
+  // These three cover a lot of ground, so they come with a long warning.
+  nova: { wind: 1.8, act: 0.9, want: (d, h) => (d < 26 && h < 20 ? 3 : 0) },
+  rain: { wind: 1.1, act: 2.6, want: (d, _h, g) => (d < 130 ? min(3.5, 2 + g.targets.length * 0.3) : 0) },
+  rupture: { wind: 1.3, act: 1.4, want: (d, h) => (d < 60 && h < 13 ? 3 : 0) },
   hurl: { wind: 0.9, act: 0.6, want: (d) => (d > 18 ? 0.7 : 0) },
   roar: { wind: 0.4, act: 1.3, want: () => 0 },
 };
@@ -75,7 +82,7 @@ export const kaiju: Brain = (f, dt, g) => {
     f.set('jaw', 4);
     if (rage > 1 && !f.angry) { f.angry = true; f.go('wind', 'roar'); return; }
     if (f.calm <= 0 && p.alive && !g.mayRage) f.calm = 0.25 + random() * 0.4;
-    else if (f.calm <= 0 && p.alive) { const m = choose(f, g, d / S, altitude(g, p) / S); if (m) { f.go('wind', m); if (m === 'breath' || m === 'barrage') g.sound('charge', f.pos, 2); else if (m === 'charge' || m === 'leap') g.sound('roar', f.pos, 1.4); } else f.calm = 0.4; }
+    else if (f.calm <= 0 && p.alive) { const m = choose(f, g, d / S, altitude(g, p) / S); if (m) { f.go('wind', m); if (m === 'breath' || m === 'barrage' || m === 'nova') g.sound('charge', f.pos, 2); else if (m === 'charge' || m === 'leap' || m === 'rain' || m === 'rupture') g.sound('roar', f.pos, 1.4); } else f.calm = 0.4; }
     return;
   }
 
@@ -227,6 +234,72 @@ export const kaiju: Brain = (f, dt, g) => {
       halt(); f.set('bodyPitch', winding ? 30 : -8); both('shoulderRoll', 40); f.set('jaw', 40);
       if (winding && !f.n) { f.n = 1; g.sound('roar', f.pos, 1.8); }
       if (!winding && !f.n) { f.n = 1; hatch(f, g, 4 + Math.floor(g.targets.length / 2), f.kind.radius + 5); g.shake(f.pos, 0.4, 120); }
+      break;
+    }
+    case 'nova': {
+      // Curls up around the light in its chest, and then lets go of it. Outside the ring or high above it nothing happens.
+      halt();
+      if (winding) {
+        if (!f.n) { f.n = 1; f.mark.copy(f.pos); g.warn(f.mark, 24 * S, plan.wind / rage + 0.12, f.glow); }
+        f.set('bodyPitch', 34 * at); f.set('neckPitch', 20 * at); f.set('jaw', 8); both('shoulderPitch', -40 * at); both('shoulderRoll', -8 * at); both('elbow', 34 * at); f.set('wingYaw', -20 * at);
+      } else {
+        f.set('bodyPitch', -22); f.set('headPitch', -18); f.set('jaw', 52); both('shoulderPitch', -20); both('shoulderRoll', 74); f.set('wingRoll', 34);
+        if (!f.n && f.t > 0.12) {
+          f.n = 1;
+          const from = f.mark.clone().setY(f.mark.y + 13 * S);
+          g.explode(from, 6 * S, f.glow, false); g.shockwave(f.mark, 24 * S); g.scorch(f.mark, 14 * S, f.glow); g.boom(f.mark, 11); g.shake(f.mark, 1, 240); g.sound('lance', f.mark, 2);
+          for (let i = 0; i < 9; i++) { const a = (i / 9) * PI * 2, p = new THREE.Vector3(f.mark.x + sin(a) * 17 * S, 0, f.mark.z + cos(a) * 17 * S); p.y = g.world.height(p.x, p.z) + 2; g.explode(p, 1.7 * S, f.glow); }
+          g.world.blast(f.mark, 21 * S, 1300);
+          g.smite(f, { at: f.mark, r: 24 * S, up: 22 * S, damage: 125 * hurt, shake: 1, push: [44, 16] });
+          if (rage > 1) g.quake(f.mark, 58 * S, 65 * hurt, f.glow);
+        }
+      }
+      break;
+    }
+    case 'rain': {
+      // Calls something down on everybody at once. The rings on the ground say where, a moment ahead.
+      halt(); f.face(p.pos, 0.5, dt);
+      f.set('bodyPitch', -20); f.set('headPitch', -30); f.set('neckPitch', -14); f.set('jaw', winding ? 30 : 54); both('shoulderPitch', winding ? -60 : -120); both('shoulderRoll', 40); f.set('wingRoll', 24);
+      if (winding) break;
+      const crowd = max(1, g.targets.length), n = Math.round((8 + 4 * min(5, crowd)) * rage);
+      while (f.n < n && f.t > (f.n / n) * plan.act * 0.85) {
+        const prey = g.targets[f.n % crowd] ?? p, T = 1.5 + random() * 0.35, wide = Math.floor(f.n / crowd) % 3 ? 17 : 4, low = altitude(g, prey) < 9;
+        f.n++;
+        // Every third one is meant for somebody, the others are for wherever they run to.
+        const to = prey.center().addScaledVector(prey.vel, T * 0.7 * random()).add(tmp.set((random() - 0.5) * 2 * wide, 0, (random() - 0.5) * 2 * wide));
+        if (low) to.y = g.world.height(to.x, to.z);
+        const from = to.clone().add(tmp.set(-x * 26 + (random() - 0.5) * 16, 78, -z * 26 + (random() - 0.5) * 16)), v = to.clone().sub(from).divideScalar(T);
+        // Aimed at somebody in the air, it goes on down to the ground.
+        const land = T + max(0, to.y - g.world.height(to.x, to.z)) / -v.y, ground = from.clone().addScaledVector(v, land);
+        g.fire(prey, { look: 'meteor', p: from, v, damage: 50 * hurt, splash: 7.5, size: 1.5, color: f.glow, life: land + 0.6, r: 0.9 });
+        g.warn(ground, 7.5, land, f.glow);
+      }
+      break;
+    }
+    case 'rupture': {
+      // Both arms into the ground, and it breaks open away from there. Between the lines, or off the ground, it is safe.
+      halt();
+      const lanes = rage > 1 ? [0, -1, 1, -2, 2] : [0, -1, 1], r = 5.2 * S, start = plan.wind / rage;
+      const crack = (i: number, each: (at: THREE.Vector3, lane: number) => void) => {
+        const far = (10 + i * 8.6) * S;
+        // The outer lines branch off once there is room for them.
+        for (const lane of lanes) if (!lane || i > abs(lane)) {
+          const a = Math.atan2(f.dir.x, f.dir.z) + lane * 0.42, q = new THREE.Vector3(f.mark.x + sin(a) * far, 0, f.mark.z + cos(a) * far);
+          if (Math.hypot(q.x, q.z) < g.world.layout.radius * 1.03) { q.y = g.world.height(q.x, q.z); each(q, lane); }
+        }
+      };
+      if (winding) {
+        if (!f.n) f.face(p.pos, 1.6, dt);
+        if (!f.n && at > 0.3) { f.n = 1; f.mark.copy(f.pos); f.dir.set(sin(f.yaw), 0, cos(f.yaw)); for (let i = 0; i < CRACKS; i++) crack(i, (q) => g.warn(q, r, start - f.t + CRACK(i), f.glow)); }
+        both('shoulderPitch', -140); both('shoulderRoll', 20); both('elbow', -14); f.set('bodyPitch', -20); f.set('jaw', 44);
+      } else {
+        both('shoulderPitch', -30); both('elbow', 26); f.set('bodyPitch', 42); f.set('headPitch', -20); f.set('jaw', 30);
+        while (f.n < CRACKS && f.t > CRACK(f.n)) crack(f.n++, (q, lane) => {
+          g.explode(q.clone().setY(q.y + 2), 1.4 * S, f.glow); g.muzzle(q, UP, 2.2 * S, f.glow); g.shockwave(q, r); g.scorch(q, r * 0.8, f.glow); g.world.blast(q, r, 900);
+          if (!lane) { g.boom(q, 7); g.shake(q, 0.5, 100); }
+          g.smite(f, { at: q, r, up: 11 * S, damage: 95 * hurt, shake: 0.7, push: [12, 24], one: `${f.id}.${f.attacks}` });
+        });
+      }
       break;
     }
     case 'hurl': {

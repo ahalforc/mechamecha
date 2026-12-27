@@ -4,7 +4,7 @@ import { horn, flesh } from '../_shape.ts';
 export const sailDorsal = definePart({
   id: 'dorsal.sail', kind: 'dorsal', name: 'STORM JIB',
   blurb: 'Raised, it steers. Lowered, it sulks.',
-  tags: ['abyssal', 'saurian'],
+  tags: ['abyssal', 'saurian', 'nova'],
   stats: { mass: 3, speed: 8, senses: 4 },
   params: { height: range('Height', 0.5, 1.8, 1.1), rays: range('Rays', 3, 7, 5), torn: range('Torn', 0, 0.6, 0.24), lit: toggle('Lit tips', true) },
   build(b, p) {

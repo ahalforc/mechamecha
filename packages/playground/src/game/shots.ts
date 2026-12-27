@@ -4,7 +4,7 @@ import type { Game } from './game.ts';
 import { steer, sweep, sweepAll } from './hit.ts';
 import { WHITE, scatter } from './effects.ts';
 
-export type ShotLook = 'bolt' | 'shell' | 'missile' | 'homing' | 'pulse' | 'slash' | 'acid' | 'orb' | 'rock';
+export type ShotLook = 'bolt' | 'shell' | 'missile' | 'homing' | 'pulse' | 'slash' | 'acid' | 'orb' | 'rock' | 'meteor';
 
 export interface Shot {
   look: ShotLook;
@@ -197,6 +197,11 @@ export class Shots {
       const l = size * (0.55 + Math.min(1, age * 14) * 0.35 + age * 1.6), dir = q.copy(v).normalize().clone(), t = age / s.life, arc = (back: number, k: number, wide: number, c: THREE.Vector3, fade: number) => sprites.draw('crescent', w.copy(p).addScaledVector(dir, -back).addScaledVector(s.side, -l * k), l * wide, c, fade, s.side.clone().multiplyScalar(l * 2 * k), dir, s.seed);
       arc(size * 0.9, 0.82, 0.7, color, 0.35 + t * 0.65); arc(0, 1, 0.85, color, t); arc(-0.1, 0.8, 0.4, WHITE, t);
       if (Math.random() < dt * 60) sprites.emit('spark', w.copy(p).addScaledVector(s.side, (Math.random() - 0.5) * 2 * l), { size: 0.1, color, life: 0.3, vel: dir.multiplyScalar(26), gravity: 12, drag: 2 });
+    } else if (s.look === 'meteor') {
+      q.copy(v).normalize().multiplyScalar(-Math.min(age * v.length(), 9 + size * 4));
+      sprites.draw('beam', p, size * 0.75, color, 0.35, q, undefined, s.seed);
+      sprites.draw('orb', p, size, color); sprites.draw('glow', p, size * 3, color, 0.3);
+      if (Math.random() < dt * 34) sprites.emit('fire', p, { size: size * 0.7, grow: 0.6, color, life: 0.4, vel: scatter().multiplyScalar(3) });
     } else if (s.look === 'rock') {
       sprites.draw('orb', p, size, color);
       if (Math.random() < dt * 30) sprites.emit('smoke', p, { size, grow: 1.6, color: this.g.effects.dust, life: 0.5 });

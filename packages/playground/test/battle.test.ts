@@ -3,7 +3,7 @@ import { FLAG, KAIJU, VERSION, cleanName, decodePlayer, decodeSnapshot, encodePl
 import { Battle } from '../src/server/battle.ts';
 
 const MECH: Machine = { craft: 'mecha', bp: { v: 1, name: 'TEST', number: '01', emblem: 'delta', pose: '', root: { part: 'torso.x' }, livery: { colors: {}, pattern: 'none', patternAmount: 0, circuit: 0, wear: 0, grime: 0, shadow: '#000000' } }, hp: 1000, damage: 200, low: [-3, 0, -2], high: [3, 11, 2] };
-const SHIP: Machine = { ...MECH, craft: 'dreadnought', hp: 5000, damage: 250, low: [-6, -4, -16], high: [6, 6, 16] };
+const SHIP: Machine = { ...MECH, craft: 'dreadnought', hp: 3700, damage: 250, low: [-18, -16, -30], high: [18, 16, 30] };
 const still = (over: Partial<PlayerState> = {}): PlayerState => ({ id: 0, flags: FLAG.on | FLAG.ground, pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, aim: [0, 5, 60], hp: 1, engine: 0, salvo: 0, special: 0, move: 0, dash: 0, swarm: 0, ...over });
 
 /** A player without a page: remembers what it was told and can be made to say things. */
@@ -175,9 +175,33 @@ describe('the battle', () => {
     const b = new Battle('t'), p = join(b, 'ANNA'), q = join(b, 'BEN');
     p.say({ k: 'launch', machine: { ...SHIP, craft: 'swarm', hp: 7000 } }); q.say({ k: 'launch', machine: { ...SHIP, craft: 'blimp' as Machine['craft'], hp: 7000 } });
     p.move({ swarm: 0.4 }); q.move(); run(b, 0.2);
-    expect(p.seat.machine).toMatchObject({ craft: 'swarm', hp: 1900 });
-    expect(q.seat.machine).toMatchObject({ craft: 'mecha', hp: 2100 });
+    expect(p.seat.machine).toMatchObject({ craft: 'swarm', hp: 1425 });
+    expect(q.seat.machine).toMatchObject({ craft: 'mecha', hp: 1575 });
     expect(q.snaps.at(-1)!.players.find((o) => o.id === p.seat.id)!.swarm).toBeCloseTo(0.4, 2);
+  });
+
+  it('has kaiju that strike whole areas, and says where before it happens', () => {
+    const b = new Battle('t'), p = join(b, 'ANNA');
+    p.say({ k: 'launch', machine: MECH }); p.move(); b.skipTo(5);
+    run(b, 12, () => p.move());
+    const k = b.beasts.find((f) => f.kaiju)!, cues = () => p.of('cues').flatMap((c) => c.cues.map((cue) => ({ t: c.t, cue })));
+    b.beasts = [k];
+    for (const move of ['nova', 'rain', 'rupture'] as const) for (const hp of [1, 0.3]) {
+      k.pos.set(0, 0, 40); k.yaw = Math.PI; k.vel.set(0, 0, 0); k.angry = true; k.hp = k.max * hp;
+      p.news.length = 0; k.go('wind', move);
+      run(b, 6, () => { p.move(); b.beasts = [k]; if (k.state === 'chase') k.calm = 9; });
+      const all = cues(), warned = all.filter((x) => x.cue[0] === 'warn'), struck = all.filter((x) => x.cue[0] === (move === 'rain' ? 'shot' : 'smite'));
+      expect(struck.length, move).toBeGreaterThanOrEqual(move === 'nova' ? 1 : 10); expect(warned.length, move).toBe(struck.length);
+      expect(JSON.stringify(all), move).not.toContain('null');
+      for (const { cue } of warned) if (cue[0] === 'warn') expect(cue[3], `${move} gives time to get away`).toBeGreaterThan(move === 'nova' ? 1.3 : 0.75);
+      for (const { t, cue } of struck) if (cue[0] === 'smite') {
+        // What was marked is what is hit, when it was said to be.
+        const mark = warned.filter((w) => w.cue[0] === 'warn' && Math.hypot(w.cue[1][0] - cue[1].at[0], w.cue[1][2] - cue[1].at[2]) < 0.1).map((w) => (w.cue[0] === 'warn' ? w.t + w.cue[3] - t : 9));
+        expect(Math.min(...mark.map(Math.abs)), move).toBeLessThan(0.12);
+        if (move === 'rupture') expect(cue[1].one).toBeTruthy();
+      }
+      if (move === 'rupture') expect(new Set(struck.map(({ cue }) => cue[0] === 'smite' && cue[1].one)).size).toBe(1);
+    }
   });
 
   it('leaves alone who is down, silent or in the hangar', () => {

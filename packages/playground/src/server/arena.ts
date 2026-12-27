@@ -28,7 +28,7 @@ export interface Arena {
   /** Hurts one player. `push` is a shove in units per second. */
   wound(prey: Prey, damage: number, f: Beast, shake: number, push?: readonly [number, number, number]): void;
   /** Hurts everybody close to a point. */
-  smite(f: Beast, s: Pick<Smite, 'r' | 'up' | 'damage' | 'shake' | 'push'> & { at: V }): void;
+  smite(f: Beast, s: Pick<Smite, 'r' | 'up' | 'damage' | 'shake' | 'push' | 'one'> & { at: V }): void;
   fire(prey: Prey, s: Omit<Bullet, 'id' | 'prey' | 'p' | 'v' | 'color'> & { p: V; v: V; color: V }): void;
   /** Marks the ground where something will come down in `life` seconds. */
   warn(at: V, r: number, life: number, color: V): void;

@@ -4,7 +4,7 @@ import { flesh } from '../_shape.ts';
 export const hiveCore = definePart({
   id: 'core.hive', kind: 'core', name: 'TENEMENT',
   blurb: 'Hexagonal rooms, all let. The tenants come out when you knock.',
-  tags: ['carapace', 'abyssal', 'brood'],
+  tags: ['carapace', 'abyssal', 'brood', 'rain'],
   stats: { vigor: 34, dread: 10, mass: 5 },
   params: { size: range('Size', 0.7, 1.4, 1), rings: range('Rings', 1, 2, 1), wax: toggle('Wax rim', true) },
   build(b, p) {

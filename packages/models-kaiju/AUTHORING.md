@@ -74,6 +74,11 @@ In the playground a kaiju can only do what its parts allow. These tags decide it
 | `charge` | head, horn | runs straight through buildings |
 | `gale` | wing | beats its wings and pushes everybody back |
 | `brood` | dorsal, core | drops skitters |
+| `nova` | core, dorsal | lights up and blows out everything around it, up to the height of its head |
+| `rain` | core, horn | calls fire down from the sky on every player at once |
+| `rupture` | core, dorsal, horn | splits the ground open in three lines, five when it is angry |
+
+Every core carries one of the last three, so there is no kaiju without an attack that covers a wide area.
 
 The core and the head are its weak spots.
 

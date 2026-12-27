@@ -52,6 +52,19 @@ function kaiju(f: Foe, dt: number, g: Game) {
     breath(f, dt, g, mouths.length ? mouths : [f.point('headPitch')], 1.4 / rage, 2.8, 170 * k.fury);
   } else if (move === 'barrage' && winding) {
     for (const m of muzzles(f.actor.unit, 'barrage').slice(0, 6)) effects.gather(tmp.setFromMatrixPosition(m.object.matrixWorld).clone(), 0.8 * S, glow, min(1, t * rage), dt);
+  } else if (move === 'nova' && winding) {
+    // The light in its chest grows until it does not fit any more.
+    const full = min(1, (t * rage) / 1.8);
+    effects.gather(f.center, 4.2 * S, glow, full, dt);
+    g.view.spark(f.center, 30 + 50 * full, glow, 0.06);
+    g.rig.shake(dt * full * 1.4 * near(f, g, 170));
+  } else if (move === 'rain') {
+    const top = f.center.clone().setY(f.center.y + 26 * S);
+    if (winding) effects.gather(top, 2.6 * S, glow, min(1, (t * rage) / 1.1), dt);
+    else if (random() < dt * 40) g.view.sprites.emit('spark', top, { size: 0.3, color: glow, life: 0.6, vel: scatter(0.6).multiplyScalar(70) });
+  } else if (move === 'rupture' && winding) {
+    if (random() < dt * 26) effects.puff(tmp.copy(f.pos).add(scatter(0).multiplyScalar(8 * S)).setY(g.world.height(f.pos.x, f.pos.z)), 2.4 * S, 2);
+    g.rig.shake(dt * 1.2 * near(f, g, 150));
   } else if (move === 'charge' || (move === 'leap' && winding)) {
     if (random() < dt * 30) effects.puff(tmp.copy(f.pos).add(scatter(0).multiplyScalar(5 * S)).setY(g.world.height(f.pos.x, f.pos.z)), 3 * S, 3);
     if (state === 'act') g.rig.shake(dt * 1.6 * near(f, g, 130));

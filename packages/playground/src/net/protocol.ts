@@ -11,7 +11,7 @@ import type { Craft } from '../roster.ts';
  */
 export const PATH = '/battle';
 /** Goes up when an older page could not follow any more. The page then asks to be reloaded. */
-export const VERSION = 4;
+export const VERSION = 5;
 /** Steps of the battle per second, and how many of them go into one snapshot. */
 export const RATE = 40, EVERY = 2;
 /** Seconds that players see the world behind the server, so that there is always a next snapshot to move toward. */
@@ -59,11 +59,11 @@ export type ToServer =
   | { k: 'pop'; shot: number };
 
 /** A hit on everybody within reach. Each player's own page decides whether it got them, so what they dodged on screen is dodged. */
-export interface Smite { at: Vec; r: number; /** Highest it reaches above the ground. */ up: number; damage: number; shake: number; push: readonly [out: number, up: number]; from: Vec }
+export interface Smite { at: Vec; r: number; /** Highest it reaches above the ground. */ up: number; damage: number; shake: number; push: readonly [out: number, up: number]; from: Vec; /** Blows that belong together carry the same name. Nobody is hit by two of them. */ one?: string }
 
 /** A shot of a monster. All pages fly it for themselves, homing in on the same player. */
 export interface Bullet {
-  id: number; look: 'acid' | 'orb' | 'rock'; prey: number; p: Vec; v: Vec; damage: number; size: number; color: Vec; life: number; r: number;
+  id: number; look: 'acid' | 'orb' | 'rock' | 'meteor'; prey: number; p: Vec; v: Vec; damage: number; size: number; color: Vec; life: number; r: number;
   splash?: number; gravity?: number; turn?: number; top?: number;
 }
 
@@ -135,7 +135,7 @@ export interface PlayerState {
 
 export const STATES = ['arrive', 'chase', 'wind', 'act', 'rest', 'dying', 'gone'] as const;
 export type FoeState = (typeof STATES)[number];
-export const MOVES = ['', 'slam', 'charge', 'throw', 'stomp', 'breath', 'spines', 'brood', 'dive', 'volley', 'swipe', 'sweep', 'leap', 'gale', 'barrage', 'hurl', 'roar'] as const;
+export const MOVES = ['', 'slam', 'charge', 'throw', 'stomp', 'breath', 'spines', 'brood', 'dive', 'volley', 'swipe', 'sweep', 'leap', 'gale', 'barrage', 'hurl', 'roar', 'nova', 'rain', 'rupture'] as const;
 export type Move = (typeof MOVES)[number];
 
 export interface FoePose {

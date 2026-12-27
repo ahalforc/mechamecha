@@ -4,7 +4,7 @@ import { horn, flesh, fissure } from '../_shape.ts';
 export const furnaceCore = definePart({
   id: 'core.furnace', kind: 'core', name: 'SECOND SUNRISE',
   blurb: 'Hot enough to read by from the next prefecture.',
-  tags: ['saurian', 'primal'],
+  tags: ['saurian', 'primal', 'nova'],
   stats: { vigor: 30, fury: 14, mass: 4 },
   params: { size: range('Size', 0.7, 1.4, 1), cracks: range('Cracks', 3, 9, 6), grate: toggle('Rib grate', true) },
   build(b, p) {

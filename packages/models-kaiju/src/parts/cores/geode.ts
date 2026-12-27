@@ -4,7 +4,7 @@ import { flesh } from '../_shape.ts';
 export const geodeCore = definePart({
   id: 'core.geode', kind: 'core', name: 'KEEPSAKE',
   blurb: 'Swallowed a mountain shrine in its youth. It has been growing around it ever since.',
-  tags: ['primal', 'umbral', 'carapace'],
+  tags: ['primal', 'umbral', 'carapace', 'rupture'],
   stats: { vigor: 26, hide: 10, fury: 8, mass: 5 },
   params: { size: range('Size', 0.7, 1.4, 1), crystals: range('Crystals', 5, 14, 10), rind: toggle('Rind', true) },
   build(b, p) {

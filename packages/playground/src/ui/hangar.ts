@@ -14,7 +14,7 @@ export const KEYS: Record<Craft, readonly (readonly [string, string])[]> = {
   swarm: [['W S', 'throttle'], ['A D', 'turn'], ['MOUSE', 'aim'], ['LEFT CLICK', 'send the swarm, let go to call it back'], ['RIGHT CLICK', 'martyrs: some dive in and blow up'], ['E', 'formation'], ['SHIFT', 'afterburner'], ['SPACE C', 'climb, dive'], ['Q', 'overdrive'], ['B', 'change machine'], ['TAB', 'scores'], ['ESC', 'menu']],
 };
 /** Full bars in the hangar. */
-const BEST: Record<Craft, { hp: number; damage: number; speed: number }> = { mecha: { hp: 1980, damage: 296, speed: 15 }, exo: { hp: 820, damage: 210, speed: 19 }, dreadnought: { hp: 7700, damage: 320, speed: 30 }, swarm: { hp: 1750, damage: 308, speed: 34 } };
+const BEST: Record<Craft, { hp: number; damage: number; speed: number }> = { mecha: { hp: 1485, damage: 296, speed: 15 }, exo: { hp: 615, damage: 210, speed: 22 }, dreadnought: { hp: 5775, damage: 320, speed: 26 }, swarm: { hp: 1320, damage: 308, speed: 34 } };
 
 /** Picks a machine. It stands on its pad behind this the whole time, and behind that the battle goes on. */
 export class Hangar {

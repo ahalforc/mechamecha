@@ -18,6 +18,8 @@ const v = (a: Vec) => new THREE.Vector3(a[0], a[1], a[2]);
 export class Cues {
   private zones: Zone[] = [];
   private quakes: Quake[] = [];
+  /** Attacks of many blows that have already hit the own machine once, the latest ones. */
+  private felt: string[] = [];
   constructor(private g: Game) {}
 
   play(c: Cue) {
@@ -41,7 +43,8 @@ export class Cues {
         g.arsenal.caught?.(v(s.at), s.r, s.up);
         // A ship is long, so its own size counts too.
         const wide = pilot.craft === 'exo' ? 0.4 : onFoot(pilot.craft) ? 1.2 : pilot.size.z * 0.3, low = pilot.pos.y + (onFoot(pilot.craft) ? 0 : pilot.box.min.y) - world.height(pilot.pos.x, pilot.pos.z);
-        if (!pilot.alive || d > s.r + wide || low > s.up) break;
+        if (!pilot.alive || d > s.r + wide || low > s.up || (s.one && this.felt.includes(s.one))) break;
+        if (s.one) this.felt = [s.one, ...this.felt].slice(0, 12);
         const soft = onFoot(pilot.craft) ? 1 : 0.35;
         g.wound(s.damage, v(s.from), s.shake);
         pilot.shove((dx / d) * s.push[0] * soft, s.push[1] * soft, (dz / d) * s.push[0] * soft);
@@ -72,5 +75,5 @@ export class Cues {
     });
   }
 
-  clear() { this.zones = []; this.quakes = []; }
+  clear() { this.zones = []; this.quakes = []; this.felt = []; }
 }

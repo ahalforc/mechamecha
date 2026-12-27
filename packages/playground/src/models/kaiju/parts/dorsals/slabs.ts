@@ -4,7 +4,7 @@ import { horn, flesh } from '../_shape.ts';
 export const shellDorsal = definePart({
   id: 'dorsal.slabs', kind: 'dorsal', name: 'DRY DOCK',
   blurb: 'Layered slate. Shells go in and are not heard from.',
-  tags: ['primal', 'carapace'],
+  tags: ['primal', 'carapace', 'rupture'],
   stats: { mass: 12, hide: 30, speed: -2 },
   params: { width: range('Width', 0.7, 1.4, 1), rows: range('Rows', 2, 4, 3), spikes: toggle('Spikes', true) },
   build(b, p) {
