@@ -11,7 +11,7 @@ import type { Craft } from '../roster.ts';
  */
 export const PATH = '/battle';
 /** Goes up when an older page could not follow any more. The page then asks to be reloaded. */
-export const VERSION = 5;
+export const VERSION = 6;
 /** Steps of the battle per second, and how many of them go into one snapshot. */
 export const RATE = 40, EVERY = 2;
 /** Seconds that players see the world behind the server, so that there is always a next snapshot to move toward. */
@@ -43,8 +43,8 @@ export interface WaveInfo { level: number; left: number; /** Waves until the nex
 /** One of the next kaiju, known a few waves early so that it can be built in time. */
 export interface Threat { seed: string; title: string; bp: Blueprint }
 
-/** One hit or several on the same monster: id, damage, weak spot, direction. */
-export type Hit = readonly [foe: number, amount: number, weak: 0 | 1, x: number, y: number, z: number];
+/** One hit or several on the same monster: id, damage, weak spot, direction, and how much of it goes against its balance. */
+export type Hit = readonly [foe: number, amount: number, weak: 0 | 1, x: number, y: number, z: number, shock?: number];
 
 export type ToServer =
   | { k: 'hello'; v: number; key: string }
@@ -102,6 +102,10 @@ export type ToPlayer =
   /** A big one has stopped fighting and will blow up in a moment, or does so now. */
   | { k: 'dying'; foe: number; by: number; name: string; points: readonly (readonly [player: number, points: number])[] }
   | { k: 'burst'; foe: number; cells: number }
+  /** A kaiju has had enough and changes its ways. It loses some repair cells over that. */
+  | { k: 'phase'; foe: number; phase: number; cells: number; name: string }
+  /** A big one has lost its balance and is open for some seconds. */
+  | { k: 'reel'; foe: number; by: number; cells: number; name: string }
   | { k: 'down'; id: number; by: string }
   | { k: 'pop'; shot: number }
   /** These wait until the page shows the moment they happened in. */
@@ -133,7 +137,7 @@ export interface PlayerState {
   swarm: number;
 }
 
-export const STATES = ['arrive', 'chase', 'wind', 'act', 'rest', 'dying', 'gone'] as const;
+export const STATES = ['arrive', 'chase', 'wind', 'act', 'rest', 'reel', 'dying', 'gone'] as const;
 export type FoeState = (typeof STATES)[number];
 export const MOVES = ['', 'slam', 'charge', 'throw', 'stomp', 'breath', 'spines', 'brood', 'dive', 'volley', 'swipe', 'sweep', 'leap', 'gale', 'barrage', 'hurl', 'roar', 'nova', 'rain', 'rupture'] as const;
 export type Move = (typeof MOVES)[number];
@@ -154,6 +158,9 @@ export interface FoePose {
   roll: number;
   /** 0..1 */
   hp: number;
+  /** 0..1, how close a big one is to losing its balance, and how often it has changed its ways. */
+  strain: number;
+  phase: number;
   /** What a big one looks at, or where its beam ends. */
   spot: Vec;
   /** Angles by joint, in the order that `rig` of the species has. NaN leaves a joint where it rests. */
@@ -220,14 +227,14 @@ export function encodeSnapshot(s: Snapshot): Uint8Array<ArrayBuffer> {
   w.u8(s.foes.length);
   for (const f of s.foes) {
     w.u16(f.id); w.u8(f.kind); w.u8(STATES.indexOf(f.state)); w.u8(MOVES.indexOf(f.move)); w.u16(Math.min(65_000, f.t * 1000)); w.vec(f.pos); w.turn(f.yaw); w.deg(f.pitch); w.deg(f.roll);
-    w.u16(Math.round(Math.max(0, Math.min(1, f.hp)) * 65_535)); w.vec(f.spot); w.u8(f.joints.length); for (const j of f.joints) w.deg(j);
+    w.u16(Math.round(Math.max(0, Math.min(1, f.hp)) * 65_535)); w.part(f.strain); w.u8(f.phase); w.vec(f.spot); w.u8(f.joints.length); for (const j of f.joints) w.deg(j);
   }
   return w.bytes as Uint8Array<ArrayBuffer>;
 }
 export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
   const r = new Reader(data), t = r.f64(), players = Array.from({ length: r.u8() }, () => getPlayer(r));
   const foes = Array.from({ length: r.u8() }, (): FoePose => ({
-    id: r.u16(), kind: r.u8(), state: STATES[r.u8()] ?? 'gone', move: MOVES[r.u8()] ?? '', t: r.u16() / 1000, pos: r.vec(), yaw: r.turn(), pitch: r.deg(), roll: r.deg(), hp: r.u16() / 65_535, spot: r.vec(),
+    id: r.u16(), kind: r.u8(), state: STATES[r.u8()] ?? 'gone', move: MOVES[r.u8()] ?? '', t: r.u16() / 1000, pos: r.vec(), yaw: r.turn(), pitch: r.deg(), roll: r.deg(), hp: r.u16() / 65_535, strain: r.part(), phase: r.u8(), spot: r.vec(),
     joints: Array.from({ length: r.u8() }, () => r.deg()),
   }));
   return { t, players, foes };

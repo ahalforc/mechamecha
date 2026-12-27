@@ -3,8 +3,21 @@ import type { Foe } from './foes.ts';
 import type { Game } from './game.ts';
 import { steer, sweep, sweepAll } from './hit.ts';
 import { WHITE, scatter } from './effects.ts';
+import { fade } from '../content/weapons.ts';
 
-export type ShotLook = 'bolt' | 'shell' | 'missile' | 'homing' | 'pulse' | 'slash' | 'acid' | 'orb' | 'rock' | 'meteor';
+export type ShotLook = 'bolt' | 'shell' | 'needle' | 'grenade' | 'flame' | 'mine' | 'missile' | 'homing' | 'pulse' | 'slash' | 'acid' | 'orb' | 'rock' | 'meteor';
+
+/** What a hit does besides hurting, see `content/weapons.ts`. */
+export interface Extra {
+  /** Times the damage on a weak spot, and how far it throws a big one off balance. */
+  crit?: number;
+  shock?: number;
+  /** Seconds that it burns, and how many others it jumps on to. */
+  burn?: number;
+  chain?: number;
+  pull?: boolean;
+  color?: THREE.Vector3;
+}
 
 export interface Shot {
   look: ShotLook;
@@ -41,9 +54,22 @@ export interface Shot {
   /** Where it has been, newest first. Only for the ones that draw a tail. */
   tail: THREE.Vector3[];
   seed: number;
+  extra: Extra;
+  /** Metres it has come, how many of those cost it nothing, and what is left of it at twice as many. */
+  flown: number;
+  range: number;
+  far: number;
+  /** Seconds before it starts to turn, how much it winds, and how quickly it gets up to speed. */
+  arm: number;
+  weave: number;
+  haste: number;
+  /** Comes apart into this many when it gets close. */
+  split: number;
+  /** Goes this many metres, and then stays and waits for somebody. */
+  halt: number;
 }
 
-const DEFAULTS = { id: 0, foe: false, mine: true, prey: 0, life: 2, splash: 0, r: 0.2, gravity: 0, turn: 0, target: null, top: 0, pierce: false };
+const DEFAULTS = { id: 0, foe: false, mine: true, prey: 0, life: 2, splash: 0, r: 0.2, gravity: 0, turn: 0, target: null, top: 0, pierce: false, extra: {}, flown: 0, range: Infinity, far: 1, arm: 0.16, weave: 0, haste: 3, split: 0, halt: 0 };
 const LOST = new THREE.Vector3(), q = new THREE.Vector3(), w = new THREE.Vector3();
 
 /** Everything in the air. */
@@ -57,34 +83,46 @@ export class Shots {
     this.live.push({ ...DEFAULTS, age: 0, touched: new Set(), side: new THREE.Vector3(1, 0, 0), tail: [], seed: Math.random(), ...o, p: o.p.clone(), v: o.v.clone() });
   }
 
-  /** Hits at once, everything the ray meets first. Returns where it ends. */
-  beam(from: THREE.Vector3, dir: THREE.Vector3, far: number, damage: number, size: number, color: THREE.Vector3, mine = true) {
-    const { g } = this, reach = g.world.cast(from, dir, far), end = from.clone().addScaledVector(dir, reach);
-    let hit: { foe: Foe; t: number; weak: boolean } | null = null;
+  /** Hits at once: whoever the ray meets first, or all of them if it goes through. Returns where it ends. */
+  beam(from: THREE.Vector3, dir: THREE.Vector3, long: number, damage: number, size: number, color: THREE.Vector3, mine = true, o: { range?: number; far?: number; pierce?: boolean; big?: number; extra?: Extra } = {}) {
+    const { g } = this, { range = Infinity, far = 1, pierce = false, big = 1, extra = {} } = o, reach = g.world.cast(from, dir, long), end = from.clone().addScaledVector(dir, reach);
+    const hits: { foe: Foe; t: number; weak: boolean }[] = [];
     for (const foe of g.foes.live) {
-      if (!foe.solid || sweep(from, end, foe.center, foe.reach) === null) continue;
-      const s = sweepAll(from, end, foe.balls, size * 0.35);
-      if (s && (!hit || s.t < hit.t)) hit = { foe, t: s.t, weak: !!s.ball.weak };
+      if (!foe.solid || sweep(from, end, foe.center, foe.reach + size * big * 0.35) === null) continue;
+      const s = sweepAll(from, end, foe.balls, size * big * 0.35);
+      if (s) hits.push({ foe, t: s.t, weak: !!s.ball.weak });
     }
-    if (hit) end.copy(from).lerp(end, hit.t);
-    const back = dir.clone().negate();
-    g.view.sprites.emit('beam', from, { size: Math.max(0.14, size * 0.55), color, life: 0.16 + size * 0.04, axis: end.clone().sub(from) });
-    if (hit) { g.effects.impact(end, back, 0.7 + size * 0.6, color); if (mine) g.strike(hit.foe, damage, end, dir, hit.weak); }
-    else if (reach < far) {
+    hits.sort((a, b) => a.t - b.t);
+    if (!pierce) hits.length = Math.min(1, hits.length);
+    const back = dir.clone().negate(), wide = Math.max(0.14, size * big * 0.55), first = hits[0], stop = first && !pierce ? from.clone().lerp(end, first.t) : end;
+    g.view.sprites.emit('beam', from, { size: wide, color, life: 0.16 + size * big * 0.04, axis: stop.clone().sub(from) });
+    if (big > 1.4) { g.view.sprites.emit('beam', from, { size: wide * 0.4, color: WHITE, life: 0.12, axis: stop.clone().sub(from) }); g.view.sprites.emit('beam', from, { size: wide * 2.4, color: color.clone().multiplyScalar(0.3), life: 0.3 + big * 0.06, axis: stop.clone().sub(from) }); }
+    for (const h of hits) {
+      const at = from.clone().lerp(end, h.t);
+      g.effects.impact(at, back, 0.7 + size * big * 0.6, color);
+      if (mine) g.strike(h.foe, damage * fade(h.t * reach, range, far), at, dir, h.weak, extra); else if (extra.burn) g.ignite(h.foe, 0, extra.burn, color);
+    }
+    if ((pierce || !first) && reach < long) {
       g.effects.impact(end, back, 0.6 + size * 0.5, color);
       const prop = g.world.solidAt(q.copy(end).addScaledVector(dir, 1.6), 0.6);
       if (prop) { if (mine) g.world.damage(prop, damage, from); } else g.effects.scorch(q.copy(end).setY(g.world.height(end.x, end.z)), 0.6 + size, color);
     }
-    return end;
+    return stop;
   }
 
   update(dt: number) {
-    this.live = this.live.filter((s) => {
+    // Some come apart and make new ones on the way. Those are put in line behind the others.
+    const now = this.live;
+    this.live = [];
+    const left = now.filter((s) => {
       s.age += dt;
       if (s.age > s.life) { if (s.splash && s.look !== 'acid') this.burst(s, s.p, null); return false; }
       if (s.turn) this.home(s, dt);
+      if (s.halt && s.flown >= s.halt) s.v.multiplyScalar(Math.exp(-5 * dt));
+      if (s.split && this.part(s)) return false;
       s.v.y -= s.gravity * dt;
       const to = w.copy(s.p).addScaledVector(s.v, dt).clone();
+      s.flown += s.p.distanceTo(to);
       const done = s.foe ? this.atPlayers(s, to) : this.atFoes(s, to);
       if (done) return false;
       if (!s.pierce || s.look !== 'slash') {
@@ -96,14 +134,31 @@ export class Shots {
       this.draw(s, dt);
       return true;
     });
+    this.live = [...left, ...this.live];
   }
 
   private home(s: Shot, dt: number) {
-    const speed = s.v.length(), next = s.top ? speed + (s.top - speed) * Math.min(1, dt * 3) : speed, dir = s.v.normalize();
+    const speed = s.v.length(), next = s.top && s.age >= s.arm * 0.8 ? speed + (s.top - speed) * Math.min(1, dt * s.haste) : speed, dir = s.v.normalize();
     const prey = s.foe ? this.g.machine(s.prey) : null, goal = s.foe ? (prey?.alive ? prey.center(LOST) : null) : s.target?.solid ? s.target.center : null;
     // It climbs out of its tube before it starts to turn.
-    if (goal && s.age > 0.16) steer(dir, q.subVectors(goal, s.p).normalize(), s.turn * dt * Math.min(1, s.age * 2.2));
+    if (goal && s.age > s.arm) {
+      q.subVectors(goal, s.p);
+      const d = q.length(), a = s.age * 8 + s.seed * 6.3;
+      q.divideScalar(d || 1);
+      // The ones that wind their way in find a straight line only at the very end.
+      if (s.weave && d > 9) { const wide = s.weave * Math.min(1, d / 40); q.x += (Math.sin(a) * dir.z + Math.cos(a * 0.8) * 0.3) * wide; q.y += Math.cos(a) * wide; q.z -= Math.sin(a) * dir.x * wide; q.normalize(); }
+      steer(dir, q, s.turn * dt * Math.min(1, (s.age - s.arm + 0.16) * 2.2));
+    }
     s.v.copy(dir).multiplyScalar(next);
+  }
+
+  /** Comes apart shortly before it arrives. */
+  private part(s: Shot) {
+    const { target } = s, near = target?.solid ? target.center.distanceTo(s.p) - target.reach < 20 : s.age > 0.9;
+    if (s.age < 0.45 || !near) return false;
+    this.g.effects.impact(s.p, w.copy(s.v).normalize(), 1.4, s.color);
+    for (let i = 0; i < s.split; i++) this.fire({ ...s, split: 0, damage: s.damage / s.split, size: s.size * 0.6, life: 2, age: 0, arm: 0.1, turn: 6, v: s.v.clone().addScaledVector(scatter(), s.v.length() * 0.5), touched: new Set(), tail: [], seed: Math.random() } as Shot);
+    return true;
   }
 
   /** Does this page report what the shot does to the scenery? Exactly one page should: the shooter's, or that of the prey. */
@@ -122,10 +177,11 @@ export class Shots {
   }
 
   private atFoes(s: Shot, to: THREE.Vector3) {
-    const { g } = this;
+    // Something that lies in wait goes off as soon as anybody is near.
+    const { g } = this, r = s.look === 'flame' ? s.r + s.flown * 0.11 : s.halt && s.flown >= s.halt ? s.splash * 0.7 : s.r;
     for (const foe of g.foes.live) {
-      if (!foe.solid || s.touched.has(foe) || sweep(s.p, to, foe.center, foe.reach + s.r) === null) continue;
-      const hit = sweepAll(s.p, to, foe.balls, s.r);
+      if (!foe.solid || s.touched.has(foe) || sweep(s.p, to, foe.center, foe.reach + r) === null) continue;
+      const hit = sweepAll(s.p, to, foe.balls, r);
       if (!hit) continue;
       const at = s.p.clone().lerp(to, hit.t);
       if (s.pierce) {
@@ -133,7 +189,8 @@ export class Shots {
         g.effects.impact(at, w.copy(s.v).normalize().negate(), Math.min(3, 1 + s.size * 0.4), s.color);
         // A cut is so wide that it would always find the weak spot, so it never counts.
         if (s.look === 'slash') g.bite(foe, s.damage, at, q.copy(s.v).normalize().clone(), s.side, s.size, s.color, s.size > 7.5, s.mine);
-        else if (s.mine) g.strike(foe, s.damage, at, q.copy(s.v).normalize(), !!hit.ball.weak);
+        else if (s.mine) g.strike(foe, s.damage * fade(s.flown, s.range, s.far), at, q.copy(s.v).normalize().clone(), !!hit.ball.weak, s.extra);
+        else if (s.extra.burn) g.ignite(foe, 0, s.extra.burn, s.color);
         continue;
       }
       this.burst(s, at, foe, !!hit.ball.weak);
@@ -158,7 +215,7 @@ export class Shots {
 
   /** The end of a shot. */
   private burst(s: Shot, at: THREE.Vector3, foe: Foe | null, weak = false, player = false) {
-    const { g } = this, dir = s.v.clone().normalize(), back = dir.clone().negate();
+    const { g } = this, dir = s.v.lengthSq() > 1e-6 ? s.v.clone().normalize() : new THREE.Vector3(0, 1, 0), back = dir.clone().negate(), damage = s.foe ? s.damage : s.damage * fade(s.flown, s.range, s.far);
     if (s.splash) {
       g.effects.explode(at, s.splash * 0.55, s.color, { smoke: s.splash > 2 && s.look !== 'acid' });
       g.sound.boom(at, s.splash);
@@ -170,9 +227,9 @@ export class Shots {
       if (near) g.wound(s.damage, s.p, player ? 0.35 : 0.5);
       return;
     }
-    if (!s.mine) return;
-    if (foe) g.strike(foe, s.damage, at, dir, weak);
-    if (s.splash) g.blast(at, s.splash, s.damage * 0.6, foe);
+    if (!s.mine) { if (foe && s.extra.burn) g.ignite(foe, 0, s.extra.burn, s.color); return; }
+    if (foe) g.strike(foe, damage, at, dir, weak, s.extra);
+    if (s.splash) g.blast(at, s.splash, damage * 0.6, foe, s.extra.shock);
   }
 
   private draw(s: Shot, dt: number) {
@@ -181,6 +238,23 @@ export class Shots {
       const l = Math.min(age * v.length(), s.look === 'bolt' ? 3.6 + size * 2 : 2.2 + size * 1.6);
       q.copy(v).normalize().multiplyScalar(l);
       sprites.draw('bolt', w.copy(p).sub(q), Math.max(0.14, size * (s.look === 'bolt' ? 0.34 : 0.27)), color, 0, q, undefined, s.seed);
+    } else if (s.look === 'needle') {
+      // Thin and very long, with a hot point.
+      q.copy(v).normalize().multiplyScalar(Math.min(age * v.length(), 7 + size * 7));
+      sprites.draw('beam', w.copy(p).sub(q), Math.max(0.08, size * 0.14), color, 0.25, q, undefined, s.seed);
+      sprites.draw('glow', p, 0.4 + size * 0.5, color, 0.2);
+    } else if (s.look === 'grenade') {
+      // Something with weight, tumbling, and a thread of smoke behind it.
+      sprites.draw('orb', p, 0.35 + size * 0.34, color); sprites.draw('glow', p, 1 + size * 0.8, color, 0.5);
+      if (Math.random() < dt * 38) sprites.emit('smoke', p, { size: 0.3 + size * 0.2, grow: 2.2, color: this.g.effects.dust, life: 0.6, drag: 2 });
+    } else if (s.look === 'flame') {
+      const k = Math.min(1, s.flown / Math.max(1, s.range * 1.4));
+      sprites.draw('fire', p, 0.5 + s.flown * 0.13 * (0.5 + size), color, 0.1 + k * 0.7, undefined, undefined, s.seed);
+      if (Math.random() < dt * 9) sprites.emit('spark', p, { size: 0.08, color, life: 0.4, vel: v.clone().multiplyScalar(0.4).addScaledVector(scatter(), 6), gravity: -8 });
+    } else if (s.look === 'mine') {
+      const beat = 0.5 + 0.5 * Math.sin(age * (s.flown >= s.halt ? 9 : 24)), side = w.set(Math.cos(age * 2), 0, Math.sin(age * 2)).clone();
+      sprites.draw('orb', p, 0.5 + size * 0.5, color); sprites.draw('glow', p, 1.2 + size * (0.8 + beat), color, 0.35);
+      sprites.draw('pulse', p, 1.2 + size * 1.1 + beat * 0.4, color, 0.3, side, w.set(0, 1, 0).clone(), s.seed);
     } else if (s.look === 'missile') {
       sprites.draw('bolt', w.copy(p).addScaledVector(q.copy(v).normalize(), -0.9 - size), 0.16 + size * 0.16, color, 0, q.multiplyScalar(1.2 + size * 1.4), undefined, s.seed);
       if (Math.random() < dt * 45) sprites.emit('smoke', p, { size: 0.22 + size * 0.2, grow: 2.6, color: this.g.effects.dust, life: 0.55, drag: 2 });

@@ -35,24 +35,30 @@ export interface Tuning {
   speed: number;
   /** Energy regained per second. */
   recharge: number;
+  /** 0 for the lightest of its class, 1 for the heaviest. Says how it moves: how quickly it is under way, how far a dash goes, how high it gets, and how hard it is to shove. */
+  heft: number;
 }
 
 export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export const damp = (a: number, b: number, rate: number, dt: number) => b + (a - b) * Math.exp(-rate * dt);
 export const DEG = 180 / Math.PI;
+/** Between what a light machine and what a heavy one gets. */
+export const weigh = (light: number, heavy: number, heft: number) => light + (heavy - light) * heft;
 
 /** Turns the stats of a build into numbers for a fight. A heavy build should feel different, not lose. Mechs and ships fight the same monsters, so they hurt about the same: a ship has the range and the hull, a mech the speed. */
 export function tune(craft: Craft, s: Record<string, number>): Tuning {
   const stat = (k: string, or: number) => (Number.isFinite(s[k]) ? s[k]! : or);
   if (craft === 'mecha') return {
-    hp: Math.round(525 + clamp(stat('armor', 100), 0, 400) * 2.4),
+    hp: Math.round(495 + clamp(stat('armor', 100), 0, 400) * 2.8),
     damage: 120 + clamp(stat('firepower', 80), 0, 320) * 0.55,
-    speed: clamp(9.5 + stat('mobility', 60) * 0.03 - Math.max(0, stat('mass', 80) - 90) * 0.015, 8, 15),
+    speed: clamp(9.6 + stat('mobility', 60) * 0.034 - Math.max(0, stat('mass', 80) - 90) * 0.014, 8.4, 16),
+    heft: clamp((stat('mass', 80) - 45) / 115, 0, 1),
     recharge: clamp(26 + stat('thrust', 80) * 0.09, 26, 52),
   };
   // Half the plate of a mech and a little less punch. In return nothing on the field keeps up with it. What the core has left after its guns goes into the thrusters.
   if (craft === 'exo') return {
-    hp: Math.round(300 + clamp(stat('armor', 80), 0, 200) * 1.8),
+    hp: Math.round(290 + clamp(stat('armor', 80), 0, 200) * 2.1),
+    heft: clamp((stat('mass', 30) - 20) / 38, 0, 1),
     damage: 84 + clamp(stat('firepower', 180), 0, 360) * 0.345,
     speed: clamp(16.7 + stat('mobility', 90) * 0.0276 - Math.max(0, stat('mass', 30) - 25) * 0.0575, 15, 22.4),
     recharge: clamp(30 + stat('thrust', 100) * 0.06 + clamp(stat('output', 100) + stat('power', -100), 0, 120) * 0.15, 30, 60),
@@ -60,15 +66,18 @@ export function tune(craft: Craft, s: Record<string, number>): Tuning {
   // The core is no tougher than a mech and far easier to hit. What keeps it alive is the swarm, see `Swarm.absorb`.
   if (craft === 'swarm') return {
     hp: Math.round(640 + clamp(stat('armor', 80), 0, 200) * 3.4),
-    damage: 135 + clamp(stat('firepower', 250), 0, 480) * 0.36,
+    damage: 100 + clamp(stat('firepower', 250), 0, 480) * 0.27,
+    heft: clamp((stat('mass', 110) - 78) / 64, 0, 1),
     speed: clamp(18 + (stat('thrust', 150) / Math.max(60, stat('mass', 110))) * 6, 20, 34),
     recharge: clamp(20 + stat('output', 200) * 0.05, 24, 44),
   };
   return {
     hp: Math.round(2400 + clamp(stat('armor', 300), 0, 900) * 3.75),
-    damage: 140 + clamp(stat('firepower', 500), 0, 1200) * 0.15,
-    speed: clamp(13.2 + (stat('thrust', 300) / Math.max(200, stat('mass', 900))) * 17.6, 14, 26.4),
-    recharge: 24,
+    damage: 94 + clamp(stat('firepower', 500), 0, 1200) * 0.1,
+    // Engines against mass, and then again what all that steel does to it.
+    speed: clamp(6 + (stat('thrust', 300) / Math.max(200, stat('mass', 900))) * 32 + stat('mobility', 30) * 0.06 + (1000 - stat('mass', 900)) * 0.008, 13, 27),
+    recharge: clamp(16 + stat('output', 400) * 0.02, 20, 32),
+    heft: clamp((stat('mass', 900) - 700) / 500, 0, 1),
   };
 }
 
@@ -303,7 +312,8 @@ export class MechPilot extends Pilot {
     this.boosting = c.boost && !this.diving && (moving || !this.grounded) && this.spend(BURN.boost, dt);
     if (c.dash && this.energy > BURN.dash) {
       const dx = moving ? wx / Math.max(l, 1) : fx, dz = moving ? wz / Math.max(l, 1) : fz;
-      vel.x = dx * tuning.speed * 3.1; vel.z = dz * tuning.speed * 3.1;
+      const leap = Math.max(tuning.speed, 10) * weigh(3.5, 2.8, tuning.heft);
+      vel.x = dx * leap; vel.z = dz * leap;
       if (!this.grounded) vel.y = Math.max(vel.y * 0.3, 1.5);
       this.dashing = 0.22; this.lunge = 0; this.diving = false; this.dashes++;
       if (this.overdrive <= 0) this.energy = Math.max(0, this.energy - BURN.dash);
@@ -314,12 +324,13 @@ export class MechPilot extends Pilot {
     if (this.lunge > 0 && (this.lunge -= dt) <= 0) { this.lunge = 0; vel.multiplyScalar(this.stop); }
     this.hang = Math.max(0, this.hang - dt);
 
-    const haste = this.overdrive > 0 ? 1.35 : 1, top = tuning.speed * haste * (this.boosting ? 2.1 : 1) * (1 - this.rooted * (this.boosting ? 0.25 : 0.6)), fast = Math.hypot(vel.x, vel.z);
+    const haste = this.overdrive > 0 ? 1.35 : 1, top = tuning.speed * haste * (this.boosting ? weigh(2.2, 2, tuning.heft) : 1) * (1 - this.rooted * (this.boosting ? 0.25 : 0.6)), fast = Math.hypot(vel.x, vel.z);
     // Letting go at speed does not stop five storeys of steel. It digs its feet in.
     const against = moving && vel.x * wx + vel.z * wz < -0.3 * fast, sliding = this.grounded && !this.boosting && !this.dashing && !this.lunge && (!moving || against) && fast > tuning.speed * (this.skid > 0.3 ? 0.35 : 1.15);
     this.skid = damp(this.skid, sliding ? 1 : 0, sliding ? 16 : 9, dt);
     if (!this.dashing && !this.lunge && !this.diving) {
-      const rate = this.grounded ? (sliding ? 3.6 : this.boosting ? 5 : moving ? 9 : 12) : moving ? 4 : 2.2;
+      // A light one is off at once. A heavy one takes its time, and does not stop on the spot either.
+      const rate = (this.grounded ? (sliding ? 3.6 : this.boosting ? 5 : moving ? 9 : 12) : moving ? 4 : 2.2) * weigh(1.3, 0.72, tuning.heft);
       vel.x = damp(vel.x, wx * top, rate, dt);
       vel.z = damp(vel.z, wz * top, rate, dt);
     }
@@ -336,11 +347,11 @@ export class MechPilot extends Pilot {
     } else if (c.up && this.grounded) {
       // Out of a dash it goes far, not high.
       const leap = this.dashing > 0 || fast > tuning.speed * 1.7;
-      vel.y = leap ? 17 : 15; this.grounded = false; this.crouch.v -= 5;
+      vel.y = (leap ? 17 : 15) * weigh(1.1, 0.88, tuning.heft); this.grounded = false; this.crouch.v -= 5;
       this.events.push({ kind: 'jump', force: leap ? 1.4 : 1 });
       if (this.dashing > 0) { this.dashing = 0; actor.unit.act(stunts.vault, null); }
     } else if (c.up && !this.lunge && !this.diving && (lifting = this.spend(this.boosting ? BURN.both : BURN.lift, dt))) {
-      const most = 16 * clamp((world.height(pos.x, pos.z) + CEILING - pos.y) / 12, 0, 1);
+      const most = weigh(17.5, 13.5, tuning.heft) * clamp((world.height(pos.x, pos.z) + CEILING - pos.y) / 12, 0, 1);
       vel.y = vel.y < most ? Math.min(most, vel.y + (GRAVITY + 34) * dt) : damp(vel.y, most, 5, dt);
     }
     if (c.down && !this.grounded && !this.lunge) vel.y -= 40 * dt;
@@ -477,7 +488,9 @@ export class ShipPilot extends Pilot {
   constructor(view: View, bp: Blueprint, readonly craft: Flyer, prepare: (unit: Unit) => void, rows: number) {
     super(view, bp, craft, prepare, rows);
     const small = craft === 'swarm';
-    this.hand = HANDLING[craft];
+    // A big hull comes around like one.
+    const { turn, grip, rise, ...rest } = HANDLING[craft], { heft } = this.tuning;
+    this.hand = { ...rest, turn: turn * weigh(1.35, 0.8, heft), grip: grip * weigh(1.3, 0.8, heft), rise: rise * weigh(1.25, 0.85, heft) };
     this.scale = small ? 7 : 22;
     // Twice the ship does not get twice the distance, or it would look no bigger than before.
     this.camera = small ? { height: this.box.max.y + 5, distance: 27, side: 0 } : { height: this.box.max.y + 6, distance: clamp(this.size.z * 1.3, 64, 100), side: 0 };

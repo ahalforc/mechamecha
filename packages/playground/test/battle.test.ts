@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { REEL, TEMPERS, kaijuKind, rollKaiju } from '../src/content/kaiju.ts';
+import { softness } from '../src/game/foes.ts';
 import { FLAG, KAIJU, VERSION, cleanName, decodePlayer, decodeSnapshot, encodePlayer, encodeSnapshot, type Hit, type Machine, type PlayerState, type Snapshot, type ToPlayer, type ToServer } from '../src/net/protocol.ts';
 import { Battle } from '../src/server/battle.ts';
 
@@ -28,10 +30,10 @@ describe('messages', () => {
     const back = decodePlayer(encodePlayer(p));
     expect(back).toMatchObject({ id: 7, pos: p.pos, vel: p.vel, aim: p.aim, salvo: 200, special: 3, move: 14, dash: 255, engine: -0.25 });
     expect(back.yaw).toBeCloseTo(2.5, 3); expect(back.hp).toBeCloseTo(0.4, 2);
-    const foe = { id: 60_000, kind: 255, state: 'wind', move: 'breath', t: 1.25, pos: [1, 2, 3], yaw: -3, pitch: -12, roll: 58, hp: 0.5, spot: [9, 8, 7], joints: Array.from({ length: 60 }, (_, i) => (i % 3 ? i * 2.5 - 60 : NaN)) } as const;
+    const foe = { id: 60_000, kind: 255, state: 'wind', move: 'breath', t: 1.25, pos: [1, 2, 3], yaw: -3, pitch: -12, roll: 58, hp: 0.5, strain: 1, phase: 2, spot: [9, 8, 7], joints: Array.from({ length: 60 }, (_, i) => (i % 3 ? i * 2.5 - 60 : NaN)) } as const;
     const many = Array.from({ length: 40 }, (_, i) => ({ ...foe, id: i, joints: [...foe.joints] })), s = decodeSnapshot(encodeSnapshot({ t: 1234.5, players: [p, p], foes: many }));
     expect(s.t).toBe(1234.5); expect(s.players).toHaveLength(2); expect(s.foes).toHaveLength(40);
-    expect(s.foes[39]).toMatchObject({ id: 39, state: 'wind', move: 'breath', t: 1.25, pos: [1, 2, 3], spot: [9, 8, 7] });
+    expect(s.foes[39]).toMatchObject({ id: 39, state: 'wind', move: 'breath', t: 1.25, pos: [1, 2, 3], strain: 1, phase: 2, spot: [9, 8, 7] });
     s.foes[39]!.joints.forEach((j, i) => { if (i % 3) expect(j).toBeCloseTo(foe.joints[i]!, 2); else expect(j).toBeNaN(); });
   });
 
@@ -176,7 +178,7 @@ describe('the battle', () => {
     p.say({ k: 'launch', machine: { ...SHIP, craft: 'swarm', hp: 7000 } }); q.say({ k: 'launch', machine: { ...SHIP, craft: 'blimp' as Machine['craft'], hp: 7000 } });
     p.move({ swarm: 0.4 }); q.move(); run(b, 0.2);
     expect(p.seat.machine).toMatchObject({ craft: 'swarm', hp: 1425 });
-    expect(q.seat.machine).toMatchObject({ craft: 'mecha', hp: 1575 });
+    expect(q.seat.machine).toMatchObject({ craft: 'mecha', hp: 1615 });
     expect(q.snaps.at(-1)!.players.find((o) => o.id === p.seat.id)!.swarm).toBeCloseTo(0.4, 2);
   });
 
@@ -187,8 +189,8 @@ describe('the battle', () => {
     const k = b.beasts.find((f) => f.kaiju)!, cues = () => p.of('cues').flatMap((c) => c.cues.map((cue) => ({ t: c.t, cue })));
     b.beasts = [k];
     for (const move of ['nova', 'rain', 'rupture'] as const) for (const hp of [1, 0.3]) {
-      k.pos.set(0, 0, 40); k.yaw = Math.PI; k.vel.set(0, 0, 0); k.angry = true; k.hp = k.max * hp;
-      p.news.length = 0; k.go('wind', move);
+      k.pos.set(0, 0, 40); k.yaw = Math.PI; k.vel.set(0, 0, 0); k.hp = k.max * hp; k.phase = k.due; k.strain = 0;
+      p.news.length = 0; k.chain = 9; k.go('wind', move); // nothing strung on to it
       run(b, 6, () => { p.move(); b.beasts = [k]; if (k.state === 'chase') k.calm = 9; });
       const all = cues(), warned = all.filter((x) => x.cue[0] === 'warn'), struck = all.filter((x) => x.cue[0] === (move === 'rain' ? 'shot' : 'smite'));
       expect(struck.length, move).toBeGreaterThanOrEqual(move === 'nova' ? 1 : 10); expect(warned.length, move).toBe(struck.length);
@@ -202,6 +204,66 @@ describe('the battle', () => {
       }
       if (move === 'rupture') expect(new Set(struck.map(({ cue }) => cue[0] === 'smite' && cue[1].one)).size).toBe(1);
     }
+  });
+
+  describe('a kaiju', () => {
+    /** One of them, alone with ANNA, who cannot be hurt by standing around. */
+    const meet = () => {
+      const b = new Battle('t'), p = join(b, 'ANNA');
+      p.say({ k: 'launch', machine: MECH }); p.move(); b.skipTo(5);
+      run(b, 12, () => p.move());
+      const k = b.beasts.find((f) => f.kaiju)!;
+      b.beasts = [k];
+      const wait = (s: number) => run(b, s, () => { p.move(); b.beasts = [k]; }), hit = (damage: number, shock = damage) => { p.seat.allowance = 1e9; p.say({ k: 'hits', hits: [[k.id, damage, 0, 0, 0, 1, shock]] }); };
+      return { b, p, k, wait, hit };
+    };
+
+    it('fights in three parts, and says so each time', () => {
+      const { p, k, wait, hit } = meet();
+      expect(k.phase).toBe(0);
+      hit(k.max * 0.4, 0); wait(4);
+      expect(k.phase).toBe(1);
+      hit(k.max * 0.35, 0); wait(4);
+      expect(k.phase).toBe(2);
+      const news = p.of('phase');
+      expect(news.map((n) => n.phase)).toEqual([1, 2]);
+      for (const n of news) expect(n.cells).toBeGreaterThan(0); // something to get back on one's feet with
+    });
+
+    it('goes down when it is thrown off balance, for a while, and is harder to throw the next time', () => {
+      const { p, k, wait, hit } = meet(), first = k.footing;
+      wait(0.1); if (k.state === 'arrive') wait(6);
+      hit(100, 100); expect(k.strain).toBeGreaterThan(0); expect(k.state).not.toBe('reel');
+      for (let i = 0; i < 60 && k.state !== 'reel'; i++) hit(first / 160, first / 40);
+      expect(k.state).toBe('reel'); expect(p.of('reel')).toHaveLength(0); wait(0.1); expect(p.of('reel')[0]).toMatchObject({ foe: k.id, by: p.seat.id, cells: 3 });
+      expect(softness({ state: 'reel', move: '', kaiju: k.kaiju })).toBeGreaterThan(1.3);
+      wait(REEL + 1); expect(k.state).not.toBe('reel'); expect(k.strain).toBeLessThan(0.1); expect(k.footing).toBeGreaterThan(first);
+    });
+
+    it('finds its balance again when nobody pushes', () => {
+      const { k, wait, hit } = meet();
+      hit(200, k.footing * 0.5 > 800 ? 800 : k.footing * 0.5); const was = k.strain; expect(was).toBeGreaterThan(0);
+      wait(9); expect(k.strain).toBeLessThan(was);
+    });
+
+    it('strings attacks together once it is hurt', () => {
+      const { k, b, p } = meet(), longest = (phase: number) => {
+        let most = 0;
+        k.hp = k.max * (phase ? 0.3 : 1); k.phase = k.due;
+        run(b, 60, () => { p.move(); b.beasts = [k]; k.strain = 0; most = Math.max(most, k.chain); });
+        return most;
+      };
+      const { combo } = k.kaiju!.temper;
+      expect(longest(0)).toBeLessThanOrEqual(combo[0]); expect(longest(2)).toBeLessThanOrEqual(combo[2]);
+    });
+
+    it('can hardly be hurt while it roars', () => { const { k } = meet(); expect(softness({ state: 'act', move: 'roar', kaiju: k.kaiju })).toBeLessThan(0.6); });
+  });
+
+  it('gives kaiju different tempers, the same one for the same blueprint', () => {
+    const kinds = Array.from({ length: 40 }, (_, i) => { const { bp, title } = rollKaiju(`temper-${i}`); return [kaijuKind(bp, title), kaijuKind(bp, title)] as const; });
+    for (const [a, b] of kinds) expect(a.temper).toBe(b.temper);
+    expect(new Set(kinds.map(([a]) => a.temper.name)).size).toBe(TEMPERS.length);
   });
 
   it('leaves alone who is down, silent or in the hangar', () => {

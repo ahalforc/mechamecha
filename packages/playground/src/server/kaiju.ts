@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { muzzles } from '../content/kaiju.ts';
+import { TIMES, muzzles } from '../content/kaiju.ts';
 import { lob, steer } from '../game/hit.ts';
 import type { FxMount } from '../engine/assembly/unit.ts';
 import type { Move } from '../net/protocol.ts';
@@ -23,35 +23,31 @@ const UP = new THREE.Vector3(0, 1, 0);
 /** How many times the ground breaks open along one line, and when, in seconds after the blow. */
 const CRACKS = 7, CRACK = (i: number) => 0.14 + i * 0.13;
 
-interface Plan {
-  /** Seconds of warning, seconds it goes on. */
-  wind: number;
-  act: number;
-  /** How much it wants to, given the distance on the ground and the height of its prey. All in units of its own size. 0 is never. */
-  want(d: number, high: number, g: Arena): number;
-}
-
-const PLANS: Partial<Record<Move, Plan>> = {
-  swipe: { wind: 0.65, act: 0.7, want: (d, h) => (d < 19 && h < 24 ? 4 : 0) },
-  slam: { wind: 0.95, act: 0.8, want: (d, h) => (d < 20 && h < 7 ? 2.5 : 0) },
-  stomp: { wind: 0.95, act: 0.8, want: (d, h) => (d < 17 && h < 7 ? 2.5 : 0) },
-  sweep: { wind: 0.7, act: 1, want: (d, h) => (d < 21 && h < 9 ? 2.5 : 0) },
-  leap: { wind: 0.8, act: 1.25, want: (d, h) => (d > 24 && d < 75 && h < 12 ? 2 : 0) },
-  charge: { wind: 0.95, act: 2.3, want: (d, h) => (d > 24 && d < 85 && h < 9 ? 2 : 0) },
-  breath: { wind: 1.4, act: 2.8, want: (d) => (d < 110 ? (d > 16 ? 3 : 1) : 0) },
-  barrage: { wind: 1, act: 1.7, want: (d) => (d < 130 ? (d > 14 ? 2.5 : 1) : 0) },
-  gale: { wind: 0.7, act: 1.7, want: (d) => (d < 45 ? 1.5 : 0) },
-  brood: { wind: 0.8, act: 0.7, want: (_d, _h, g) => (g.beasts.length < 9 ? 1 : 0) },
-  // These three cover a lot of ground, so they come with a long warning.
-  nova: { wind: 1.8, act: 0.9, want: (d, h) => (d < 26 && h < 20 ? 3 : 0) },
-  rain: { wind: 1.1, act: 2.6, want: (d, _h, g) => (d < 130 ? min(3.5, 2 + g.targets.length * 0.3) : 0) },
-  rupture: { wind: 1.3, act: 1.4, want: (d, h) => (d < 60 && h < 13 ? 3 : 0) },
-  hurl: { wind: 0.9, act: 0.6, want: (d) => (d > 18 ? 0.7 : 0) },
-  roar: { wind: 0.4, act: 1.3, want: () => 0 },
+/** How much it wants to, given the distance on the ground and the height of its prey, both in units of its own size. 0 is never. How long each takes is in `TIMES`. */
+const WANTS: Partial<Record<Move, (d: number, high: number, g: Arena) => number>> = {
+  swipe: (d, h) => (d < 19 && h < 24 ? 4 : 0),
+  slam: (d, h) => (d < 20 && h < 7 ? 2.5 : 0),
+  stomp: (d, h) => (d < 17 && h < 7 ? 2.5 : 0),
+  sweep: (d, h) => (d < 21 && h < 9 ? 2.5 : 0),
+  leap: (d, h) => (d > 24 && d < 75 && h < 12 ? 2 : 0),
+  charge: (d, h) => (d > 24 && d < 85 && h < 9 ? 2 : 0),
+  breath: (d) => (d < 110 ? (d > 16 ? 3 : 1) : 0),
+  barrage: (d) => (d < 130 ? (d > 14 ? 2.5 : 1) : 0),
+  gale: (d) => (d < 45 ? 1.5 : 0),
+  brood: (_d, _h, g) => (g.beasts.length < 9 ? 1 : 0),
+  nova: (d, h) => (d < 26 && h < 20 ? 3 : 0),
+  rain: (d, _h, g) => (d < 130 ? min(3.5, 2 + g.targets.length * 0.3) : 0),
+  rupture: (d, h) => (d < 60 && h < 13 ? 3 : 0),
+  hurl: (d) => (d > 18 ? 0.7 : 0),
+};
+/** What it goes on with right away, if it can. Each of these starts about where the other one ends. */
+const THEN: Partial<Record<Move, readonly Move[]>> = {
+  swipe: ['sweep', 'slam', 'stomp'], slam: ['rupture', 'swipe', 'sweep'], stomp: ['swipe', 'slam'], sweep: ['swipe', 'leap', 'charge'], leap: ['nova', 'sweep', 'swipe'], charge: ['sweep', 'swipe', 'stomp'],
+  breath: ['charge', 'leap', 'barrage'], barrage: ['leap', 'charge', 'rain'], gale: ['rain', 'barrage', 'breath'], rain: ['charge', 'leap', 'breath'], hurl: ['charge', 'leap'],
 };
 
 export const kaiju: Brain = (f, dt, g) => {
-  const k = f.kaiju!, S = k.scale, p = f.prey, { d, x, z } = toPrey(f), rage = f.hp < f.max * 0.4 ? 1.3 : 1, hurt = k.fury;
+  const k = f.kaiju!, S = k.scale, p = f.prey, { d, x, z } = toPrey(f), { temper } = k, rage = temper.rage[f.phase]!, wild = f.phase > 1, hurt = k.fury;
   // Nothing it did before counts any more, unless it is said again.
   f.joints = {};
   const both = (name: string, v: number) => { f.set(`L.${name}`, v); f.set(`R.${name}`, v); };
@@ -76,24 +72,27 @@ export const kaiju: Brain = (f, dt, g) => {
   }
 
   if (f.state === 'chase') {
-    const near = (f.kind.radius + 9), hurry = d > 80 ? 1.9 : 1;
+    const near = f.kind.radius + temper.near, hurry = d > 80 ? 1.9 : 1;
     stride(walk(f, dt, g, x, z, d > near ? k.speed * rage * hurry : 0, 2));
     f.face(p.pos, 0.85 * rage, dt);
     f.set('jaw', 4);
-    if (rage > 1 && !f.angry) { f.angry = true; f.go('wind', 'roar'); return; }
+    if (turns(f, g)) return;
     if (f.calm <= 0 && p.alive && !g.mayRage) f.calm = 0.25 + random() * 0.4;
     else if (f.calm <= 0 && p.alive) { const m = choose(f, g, d / S, altitude(g, p) / S); if (m) { f.go('wind', m); if (m === 'breath' || m === 'barrage' || m === 'nova') g.sound('charge', f.pos, 2); else if (m === 'charge' || m === 'leap' || m === 'rain' || m === 'rupture') g.sound('roar', f.pos, 1.4); } else f.calm = 0.4; }
     return;
   }
 
   if (f.state === 'rest') {
-    halt(); f.face(p.pos, 0.4, dt);
-    f.set('bodyPitch', 10); f.set('jaw', 12);
-    if (f.t > 0.85 / rage) { f.calm = (0.9 + random() * 1.5) / rage; f.go('chase'); }
+    // Out of breath. The bigger the attack was, the longer this takes, and that is the moment to hit it.
+    const tired = TIMES[f.last]?.[2] ?? 0.8, heave = sin(f.t * 5) * min(1, tired * 0.5);
+    halt(); f.face(p.pos, 0.3, dt);
+    f.set('bodyPitch', 10 + tired * 5 + heave * 3); f.set('neckPitch', tired * 5); f.set('headPitch', 4 + heave * 4); f.set('jaw', 14 + heave * 6); both('shoulderPitch', 8 + tired * 4); both('knee', tired * 7); both('hipPitch', -tired * 4); both('ankle', -tired * 3);
+    if (turns(f, g)) return;
+    if (f.t > (tired + f.chain * 0.5) / rage) { f.chain = 0; f.calm = ((0.7 + random() * 1.3) * temper.calm) / rage; f.go('chase'); }
     return;
   }
 
-  const plan = PLANS[f.move] ?? PLANS.roar!, winding = f.state === 'wind', at = f.t / (winding ? plan.wind / rage : plan.act);
+  const [wind, act] = TIMES[f.move] ?? TIMES.roar!, plan = { wind, act }, winding = f.state === 'wind', at = f.t / (winding ? wind / rage : act);
   switch (f.move) {
     case 'swipe': {
       // With the arm that is closer. When it is angry, the other one follows.
@@ -108,7 +107,7 @@ export const kaiju: Brain = (f, dt, g) => {
       const pose = (m: number, back: boolean) => { const s = m > 0 ? 'L' : 'R'; f.set(`${s}.shoulderPitch`, back ? -96 : -44); f.set(`${s}.shoulderRoll`, back ? 62 : -14); f.set(`${s}.elbow`, back ? -12 : 26); f.set('bodyYaw', m * (back ? 30 : -34)); f.set('bodyPitch', back ? -6 : 18); };
       halt(); f.set('jaw', 30);
       if (winding) { f.face(p.pos, 1.5, dt); pose(f.skirt, true); break; }
-      const again = rage > 1 && f.t > 0.42;
+      const again = wild && f.t > 0.42;
       pose(again ? -f.skirt : f.skirt, again && f.t < 0.56);
       if (!f.n && f.t > 0.12) { f.n = 1; cut(false); }
       if (again && f.n === 1 && f.t > 0.62) { f.n = 2; cut(true); }
@@ -251,7 +250,7 @@ export const kaiju: Brain = (f, dt, g) => {
           for (let i = 0; i < 9; i++) { const a = (i / 9) * PI * 2, p = new THREE.Vector3(f.mark.x + sin(a) * 17 * S, 0, f.mark.z + cos(a) * 17 * S); p.y = g.world.height(p.x, p.z) + 2; g.explode(p, 1.7 * S, f.glow); }
           g.world.blast(f.mark, 21 * S, 1300);
           g.smite(f, { at: f.mark, r: 24 * S, up: 22 * S, damage: 125 * hurt, shake: 1, push: [44, 16] });
-          if (rage > 1) g.quake(f.mark, 58 * S, 65 * hurt, f.glow);
+          if (wild) g.quake(f.mark, 58 * S, 65 * hurt, f.glow);
         }
       }
       break;
@@ -279,7 +278,7 @@ export const kaiju: Brain = (f, dt, g) => {
     case 'rupture': {
       // Both arms into the ground, and it breaks open away from there. Between the lines, or off the ground, it is safe.
       halt();
-      const lanes = rage > 1 ? [0, -1, 1, -2, 2] : [0, -1, 1], r = 5.2 * S, start = plan.wind / rage;
+      const lanes = wild ? [0, -1, 1, -2, 2] : [0, -1, 1], r = 5.2 * S, start = plan.wind / rage;
       const crack = (i: number, each: (at: THREE.Vector3, lane: number) => void) => {
         const far = (10 + i * 8.6) * S;
         // The outer lines branch off once there is room for them.
@@ -320,8 +319,22 @@ export const kaiju: Brain = (f, dt, g) => {
       if (!winding && !f.n) { f.n = 1; g.sound('roar', f.pos, 2.4); g.shake(f.pos, 0.7, 260); g.shockwave(f.pos, 18 * S); }
     }
   }
-  if (at >= 1) { if (winding) f.go('act', f.move); else f.go('rest'); }
+  if (at < 1) return;
+  if (winding) { f.go('act', f.move); return; }
+  // Later on it strings several together, and then has to breathe for longer.
+  const next = f.chain < temper.combo[f.phase]! && p.alive && f.move !== 'roar' && random() < 0.45 + f.phase * 0.15 ? THEN[f.move]?.find((m) => k.moves.includes(m) && WANTS[m]!(d / S, altitude(g, p) / S, g) > 0) : undefined;
+  if (next) { f.chain++; f.go('wind', next); if (next !== 'swipe') g.sound(next === 'breath' || next === 'barrage' || next === 'nova' ? 'charge' : 'roar', f.pos, 1.5); }
+  else f.go('rest');
 };
+
+/** Hurt badly enough, it roars, and from then on it is somebody else. */
+function turns(f: Beast, g: Arena) {
+  if (f.due <= f.phase) return false;
+  f.phase = f.due; f.chain = 0;
+  f.go('wind', 'roar');
+  g.turn(f);
+  return true;
+}
 
 /** Something very heavy comes down. */
 function crash(f: Beast, g: Arena, at: THREE.Vector3, r: number, damage: number) {
@@ -338,7 +351,7 @@ const out = (m: FxMount) => ({ from: new THREE.Vector3().setFromMatrixPosition(m
 
 /** Weighs what it can do against where its prey is. It does not like to repeat itself. */
 export function choose(f: Beast, g: Arena, d: number, high: number): Move | '' {
-  const list = [...f.kaiju!.moves, 'hurl' as const].map((m) => ({ m, w: (PLANS[m]?.want(d, high, g) ?? 0) * (m === f.last ? 0.3 : 1) })), sum = list.reduce((a, b) => a + b.w, 0);
+  const list = [...f.kaiju!.moves, 'hurl' as const].map((m) => ({ m, w: (WANTS[m]?.(d, high, g) ?? 0) * (f.kaiju!.temper.likes[m] ?? 1) * (m === f.last ? 0.3 : 1) })), sum = list.reduce((a, b) => a + b.w, 0);
   let r = random() * sum;
   for (const { m, w } of list) if (w > 0 && (r -= w) <= 0) return m;
   return '';

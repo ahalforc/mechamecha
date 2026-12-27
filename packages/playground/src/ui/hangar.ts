@@ -14,7 +14,7 @@ export const KEYS: Record<Craft, readonly (readonly [string, string])[]> = {
   swarm: [['W S', 'throttle'], ['A D', 'turn'], ['MOUSE', 'aim'], ['LEFT CLICK', 'send the swarm, let go to call it back'], ['RIGHT CLICK', 'martyrs: some dive in and blow up'], ['E', 'formation'], ['SHIFT', 'afterburner'], ['SPACE C', 'climb, dive'], ['Q', 'overdrive'], ['B', 'change machine'], ['TAB', 'scores'], ['ESC', 'menu']],
 };
 /** Full bars in the hangar. */
-const BEST: Record<Craft, { hp: number; damage: number; speed: number }> = { mecha: { hp: 1485, damage: 296, speed: 15 }, exo: { hp: 615, damage: 210, speed: 22 }, dreadnought: { hp: 5775, damage: 320, speed: 26 }, swarm: { hp: 1320, damage: 308, speed: 34 } };
+const BEST: Record<Craft, { hp: number; damage: number; speed: number }> = { mecha: { hp: 1520, damage: 296, speed: 16 }, exo: { hp: 660, damage: 210, speed: 22 }, dreadnought: { hp: 5775, damage: 214, speed: 27 }, swarm: { hp: 1320, damage: 226, speed: 34 } };
 
 /** Picks a machine. It stands on its pad behind this the whole time, and behind that the battle goes on. */
 export class Hangar {
@@ -98,10 +98,11 @@ export class Hangar {
         h('div', { class: 'title' }, h('i', {}, bp.number || '--'), h('span', {}, bp.name || 'UNNAMED')),
         h('div', { class: 'body' },
           stat(craft === 'swarm' ? 'CORE' : 'INTEGRITY', tuning.hp, best.hp), stat('DAMAGE', tuning.damage, best.damage), stat('SPEED', tuning.speed, best.speed), stat('RECHARGE', tuning.recharge, 52),
+          stat('WEIGHT', 0.08 + tuning.heft * 0.92, 1, tuning.heft < 0.3 ? 'LIGHT' : tuning.heft < 0.65 ? 'MEDIUM' : 'HEAVY'),
           h('div', { class: 'stat' }, h('span', {}, { mecha: 'HEIGHT', exo: 'HEIGHT', dreadnought: 'LENGTH', swarm: 'DRONES' }[craft]), h('span'), h('b', {}, craft === 'swarm' ? String(ready[1]) : (onFoot(craft) ? size.y : size.z).toFixed(1))),
           // What the guns take of what the core gives.
           supply && h('div', { class: `stat ${supply.cold.size ? 'short' : ''}`, title: 'Energy that the floating guns take, of what the core gives' }, h('span', {}, 'CORE'), h('div', { class: 'meter', style: `--v:${(supply.used / Math.max(1, supply.output)).toFixed(3)}` }), h('b', {}, `${supply.used}/${supply.output}`)),
-          h('h3', {}, 'WEAPONS'), h('dl', { class: 'keys' }, sheet.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
+          h('h3', {}, 'WEAPONS'), h('dl', { class: 'keys tall' }, sheet.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
           h('h3', {}, 'CONTROLS'), h('dl', { class: 'keys' }, KEYS[craft].map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
         ),
         h('button', { class: 'launch', onclick: this.launch }, 'LAUNCH'),

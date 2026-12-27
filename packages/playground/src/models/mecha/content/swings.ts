@@ -145,20 +145,50 @@ export const clips = {
   /** Half a turn with every cut, so that the other end is already there. */
   twirl: clip(0.52, [0.3, 0.58], [0, [-80, 50, -30, 40, 60], -20, 0, { off: help, legs: left, turn: [0, 0, 0] }], [0.18, outR, -40, 4, { off: helpR, turn: [0, -24, 0] }], [0.32, level, 20, 6, { off: help, legs: right, turn: [0, 60, 0] }], [0.46, [-84, -15, -20, 30, 70], 40, 6, { turn: [0, 190, 0] }], [0.6, [-84, 40, -10, -40, 70], 0, 6, { off: helpR, legs: left, turn: [0, 320, 0] }], [0.76, [-80, 60, -30, 0, 50], -20, 4, { turn: [0, 360, 0] }], [1, ease, 0, 0]),
   mill: clip(0.5, [0.3, 0.6], [0, [-150, 14, -50, 10, 0], 0, -6, { off: helpUp, legs: left }], [0.2, top, -10, -16], [0.32, front, 6, 12, { off: helpLow, legs: right }], [0.44, [-20, 20, -50, -60, 0], 10, 10], [0.6, [-100, 6, -30, -90, 0], -10, 0, { off: helpUp, legs: left }], [0.72, [-150, 10, -40, -70, 0], -12, -10], [1, ease, 0, 0]),
+
+  /* -- what only one weapon does -- */
+  /** Set down on the target and leaned on, while the chain runs. */
+  saw: clip(1, [0.24, 0.37, 0.5, 0.63, 0.77], [0, [-60, 20, -50, 10, 0], 0, 0, { off: help, legs: left }], [0.15, shoulder, -26, -12, { off: helpUp }], [0.24, front, 10, 14, { off: help, legs: lungeR }], [0.31, [-74, 4, -22, 48, 18], 2, 8], [0.37, [-54, 0, -4, 46, 14], 14, 18], [0.44, [-72, 4, -20, 48, 18], 6, 10], [0.5, [-50, -2, -4, 48, 12], 18, 20], [0.57, [-70, 2, -20, 50, 16], 10, 12], [0.63, [-46, -4, -4, 52, 10], 22, 22], [0.7, [-70, 2, -24, 50, 14], 12, 10, { off: helpUp }], [0.78, low, 26, 25, { off: helpLow }], [0.9, low, 26, 24], [1, ease, 0, 4]),
+  /** Level, and the trigger three times. Every shot throws the arm up. */
+  volley: clip(0.96, [0.24, 0.47, 0.74], [0, [-40, 10, -60, 60, 0], -6, 0, { off: help, legs: left }], [0.17, cock, -30, 0, { off: helpR }], [0.24, stab, 26, 10, { off: help, legs: lungeR }], [0.31, [-122, 6, -34, 74, 0], 10, -8], [0.42, [-92, 4, -20, 88, 0], 18, 6], [0.47, stab, 28, 12], [0.54, [-128, 8, -40, 70, 0], 8, -10], [0.68, [-94, 4, -24, 88, 0], 16, 6], [0.74, stab, 32, 14], [0.82, [-150, 14, -50, 60, 0], -6, -18, { off: fling, legs: right }], [1, ease, 0, 0]),
+  /** The tip is in, and the whole body pushes. */
+  bore: clip(1, [0.28, 0.42, 0.55, 0.68, 0.84], [0, [-10, 10, -80, 88, 0], -6, 0, { off: help, legs: left }], [0.18, cock, -36, 0, { off: helpR, legs: crouch }], [0.28, [-84, 6, -40, 88, 0], 10, 10, { off: helpLow, legs: right }], [0.35, [-76, 8, -62, 88, 0], 0, 8], [0.42, [-86, 5, -30, 88, 0], 16, 13], [0.48, [-78, 8, -52, 88, 0], 6, 11, { legs: crouch }], [0.55, [-87, 4, -20, 88, 0], 22, 16], [0.61, [-80, 8, -42, 88, 0], 12, 13], [0.68, [-88, 3, -10, 88, 0], 28, 18], [0.75, [-40, 12, -110, 88, 0], -16, 6], [0.84, stab, 42, 20, { off: fling, legs: lungeR }], [0.94, stab, 42, 18], [1, ease, 6, 4]),
+  /** The rocket pulls it around twice, and up, and down. */
+  rocket: clip(1.2, [0.33, 0.5, 0.8], [0, [-70, 60, -40, 40, 60], -20, 4, { off: help, legs: left, turn: [0, 0, 0] }], [0.18, [-70, 112, -30, 70, 86], -50, 10, { off: helpR, legs: crouch, turn: [0, -54, 0] }], [0.26, wide, -26, 10, { off: fling, turn: [0, 10, 0] }], [0.42, wide, -4, 10, { legs: right, turn: [0, 340, 0] }], [0.58, [-100, 80, -4, 88, 60], 10, 0, { legs: left, turn: [0, 700, 0] }], [0.7, [-172, 20, -30, 40, 10], -8, -24, { off: helpUp, legs: tall, turn: [-14, 720, 0] }], [0.75, top, -10, -25, { legs: tall }], [0.8, front, 4, 20, { off: helpLow, legs: crouch, turn: [12, 720, 0] }], [0.84, low, 6, 25, { turn: [16, 720, 0] }], [0.95, low, 6, 25], [1, ease, 0, 6, { turn: [0, 720, 0] }]),
+  /** The fist lands first. Then the stake. */
+  bunker: clip(0.9, [0.44, 0.6], [0, guard, 0, 2, { off: guard, legs: left, turn: [0, 0, 0] }], [0.22, [58, 18, -138, 34, 0], -48, 4, { off: help, legs: crouch, turn: [0, -16, 0] }], [0.37, [62, 18, -140, 34, 0], -52, 4, { turn: [0, -20, 0] }], [0.44, punch, 40, 12, { off: chamber, legs: lungeR, turn: [0, 8, 0] }], [0.56, [-90, -4, -14, 34, 0], 34, 14], [0.6, punch, 48, 16], [0.67, [-104, 6, -70, 34, 0], 12, -12, { off: fling, legs: right, turn: [-10, 0, 0] }], [0.86, [-90, 8, -80, 34, 0], 6, -6], [1, guard, 6, 0, { off: guard, turn: [0, 0, 0] }]),
+  /** Up on the toes, and both hands down at once. */
+  maul: clip(0.62, 0.5, [0, guard, 0, 0, { off: guard, legs: left }], [0.24, [-164, 30, -70, 10, 0], 0, -18, { off: [-164, 30, -70, 34, 0], legs: tall }], [0.41, [-172, 34, -84, 0, 0], 0, -24, { off: [-172, 34, -84, 34, 0] }], [0.5, front, 0, 18, { off: smash, legs: lungeR }], [0.58, [-10, -6, -8, 60, 0], 0, 25, { off: [-10, -6, -8, 34, 0], legs: crouch }], [0.82, [-10, -6, -14, 60, 0], 0, 22], [1, guard, 0, 0, { off: guard, legs: left }]),
+  /** A dead run behind the point. */
+  fleche: clip(0.5, 0.4, [0, [-60, 10, -60, 80, 0], -10, 0, { off: poise, legs: left, turn: [0, 0, 0] }], [0.2, [-66, 10, -104, 88, 0], -38, 2, { off: [-150, 40, -60, 34, 0], legs: crouch }], [0.31, [-70, 8, -108, 88, 0], -40, 4], [0.4, stab, 40, 18, { off: [62, 22, -6, 34, 0], legs: [52, 10, -56, -88, 62, 14, 10], turn: [16, 0, 0] }], [0.82, stab, 42, 18], [1, [-60, 10, -50, 70, 0], 6, 0, { off: poise, legs: right, turn: [0, 0, 0] }]),
+  /** One foot up, and through the ball. */
+  swat: clip(0.86, 0.56, [0, [-60, 40, -60, 0, 20], -10, 0, { off: helpR, legs: right, turn: [0, 0, 0] }], [0.22, [-124, 88, -84, -20, 40], -46, -8, { off: helpR, legs: [-88, 96, -6, 10, 16, -22, 10], turn: [0, -34, 0] }], [0.46, [-128, 92, -92, -24, 44], -52, -10, { turn: [0, -44, 0] }], [0.56, level, 12, 8, { off: help, legs: [-66, 64, 0, 36, 14, -42, 16], turn: [0, 16, 0] }], [0.64, chestL, 50, 8, { turn: [0, 60, 0] }], [0.74, [-136, -15, -50, 20, 30], 52, -8, { off: helpUp, turn: [0, 70, 0] }], [0.88, [-136, -15, -56, 16, 30], 50, -8], [1, ease, 8, 0, { off: help, turn: [0, 0, 0] }]),
+  /** Out past them, back with the hook, and down with the axe. */
+  gaff: clip(0.96, [0.3, 0.74], [0, [-10, 10, -70, 88, 0], -6, 0, { off: help, legs: left }], [0.17, stab, 28, 10, { off: helpLow, legs: lungeR }], [0.23, [-88, 14, -4, 88, 80], 24, 10], [0.31, [10, 20, -110, 80, 60], -36, -6, { off: helpR, legs: crouch }], [0.42, [20, 24, -116, 60, 40], -42, -8], [0.56, [-170, 22, -80, -40, 0], -24, -22, { off: helpUp, legs: tall }], [0.65, top, -20, -25], [0.74, front, 8, 20, { off: helpLow, legs: lungeR }], [0.8, low, 14, 25], [0.92, low, 14, 24], [1, ease, 0, 4]),
+  /** The cut, the blade back in its place, and only then it opens. */
+  zanshin: clip(0.95, [0.24, 0.8], [0, [-26, -15, -84, 84, -84], 46, 14, { off: [6, 6, -70, 34, 0], legs: crouch }], [0.18, [-26, -15, -86, 86, -86], 50, 16], [0.24, back, -8, 8, { off: poise, legs: lungeR }], [0.3, [-84, 116, -4, 86, -80], -46, 6], [0.46, [-82, 112, -8, 84, -78], -46, 6], [0.62, [-60, 10, -70, 70, -80], 10, 4, { off: [-20, 10, -60, 34, 0], legs: right }], [0.74, [-22, -15, -80, 86, -86], 40, 12, { legs: left }], [0.8, [-20, -15, -76, 88, -88], 44, 18], [0.92, [-20, -15, -76, 88, -88], 42, 16], [1, [-24, -10, -60, 60, -40], 20, 6]),
+  /** Both points, again and again. */
+  needles: clip(0.88, [0.12, 0.23, 0.34, 0.45, 0.56, 0.78], [0, [20, 12, -120, 88, 0], -10, 2, { off: cock, legs: left }], [0.06, cock, -26, 2], [0.12, stab, 26, 4, { off: cock }], [0.23, cock, -26, 6, { off: stab }], [0.34, [-100, 6, -2, 88, 0], 26, 6, { off: cock, legs: right }], [0.45, cock, -26, 8, { off: [-78, 6, -2, 88, 0] }], [0.56, stab, 26, 6, { off: cock, legs: left }], [0.7, [56, 16, -138, 88, 0], 0, -6, { off: [56, 16, -138, 88, 0], legs: crouch }], [0.78, stab, 0, 16, { off: stab, legs: lungeR }], [0.92, stab, 0, 16], [1, ease, 0, 0, { off: ease }]),
+  /** From the right shoulder, and from the left one. */
+  hew: clip(1.02, [0.3, 0.72], [0, [-150, 26, -80, -40, 10], -16, -8, { off: helpUp, legs: left }], [0.18, [-172, 28, -90, -62, 14], -38, -20, { legs: tall }], [0.3, front, 16, 18, { off: helpLow, legs: lungeR }], [0.36, hipL, 40, 24], [0.46, [-30, -15, -40, 60, 0], 40, 18], [0.6, [-170, -14, -84, -56, -20], 40, -18, { off: helpUp, legs: tall }], [0.66, [-172, -14, -86, -60, -20], 42, -20], [0.72, front, -10, 18, { off: helpLow, legs: [-72, 76, -4, 34, 18, -50, 15] }], [0.78, [-12, 26, -6, 76, -20], -36, 24], [0.9, [-12, 26, -8, 74, -20], -34, 22], [1, ease, -6, 6]),
+  /** An elbow, the back of the arm, and all the way around. */
+  roll: clip(0.86, [0.2, 0.4, 0.7], [0, guard, -6, 0, { off: guard, legs: left, turn: [0, 0, 0] }], [0.12, swingOut, -44, 2, { legs: crouch }], [0.21, hook, 40, 6, { legs: right }], [0.3, coilL, 48, 4, { off: tuck }], [0.4, back, -8, 4, { off: fling, legs: left }], [0.48, backR, -44, 2, { turn: [0, 0, 0] }], [0.6, [-80, 80, -90, 60, 40], -30, 6, { off: tuck, legs: crouch, turn: [0, 200, 0] }], [0.7, level, 16, 6, { off: fling, legs: right, turn: [0, 350, 0] }], [0.8, chestL, 44, 8, { turn: [0, 360, 0] }], [1, guard, 6, 0, { off: guard }]),
+  /** Two fists, one blow. */
+  ram: clip(0.7, 0.5, [0, guard, 0, 0, { off: guard, legs: left, turn: [0, 0, 0] }], [0.24, chamber, 0, -10, { off: chamber, legs: crouch, turn: [-8, 0, 0] }], [0.41, [54, 20, -138, 34, 0], 0, -14, { off: [54, 20, -138, 34, 0] }], [0.5, punch, 0, 16, { off: punch, legs: lungeR, turn: [12, 0, 0] }], [0.76, punch, 0, 16], [1, guard, 0, 0, { off: guard, turn: [0, 0, 0] }]),
 } satisfies Record<string, Swing>;
 export type ClipName = keyof typeof clips;
 
 /** What FIRE goes through in the editor, for each family. */
 const show: Record<Style, readonly ClipName[]> = {
-  sword: ['down', 'up', 'level', 'whirl', 'stab', 'overhead'],
-  katana: ['draw', 'down', 'backhand', 'pass', 'flurry'],
-  great: ['heave', 'haul', 'cyclone', 'quake'],
-  spear: ['jab', 'jab', 'sweep', 'skewers', 'vault'],
+  sword: ['down', 'up', 'level', 'whirl', 'stab', 'overhead', 'saw', 'volley'],
+  katana: ['draw', 'down', 'backhand', 'pass', 'flurry', 'zanshin'],
+  great: ['heave', 'haul', 'cyclone', 'quake', 'hew', 'swat', 'rocket'],
+  spear: ['jab', 'jab', 'sweep', 'skewers', 'vault', 'gaff', 'bore', 'fleche'],
   scythe: ['reap', 'glean', 'wheel', 'cyclone', 'throw'],
   whip: ['lash', 'whip', 'lash', 'lasso'],
-  fist: ['lead', 'cross', 'hook', 'upper', 'roundhouse', 'heel', 'barrage'],
-  twin: ['claw', 'scissor', 'open', 'gale', 'cross2'],
+  fist: ['lead', 'cross', 'hook', 'upper', 'roundhouse', 'heel', 'barrage', 'ram', 'bunker', 'maul'],
+  twin: ['claw', 'scissor', 'open', 'gale', 'cross2', 'needles'],
   staff: ['twirl', 'mill', 'sweep', 'cyclone'],
-  reaper: ['claw', 'open', 'scissor', 'corkscrew', 'cross2', 'drill'],
+  reaper: ['claw', 'open', 'scissor', 'corkscrew', 'cross2', 'drill', 'roll'],
 };
 export const swings: Swing[] = STYLES.flatMap((style) => show[style].map((name) => ({ ...clips[name], style })));

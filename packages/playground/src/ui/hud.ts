@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DRIVE } from '../content/weapons.ts';
 import { h } from '../engine/ui/dom.ts';
 import type { Foe } from '../game/foes.ts';
 import type { Game } from '../game/game.ts';
@@ -75,14 +76,16 @@ export class Hud {
   update(dt: number) {
     const { game } = this, { pilot, arsenal, foes } = game, life = pilot.hp / pilot.tuning.hp;
     const put = (el: HTMLElement, t: string) => { if (el.textContent !== t) el.textContent = t; }, fill = (el: HTMLElement, v: number) => el.style.setProperty('--v', Math.max(0, Math.min(1, v)).toFixed(3));
-    this.ghost = life > this.ghost ? life : Math.max(life, this.ghost - dt * 0.35);
+    // The pale end of the bar is what a blade can still win back.
+    const back = onFoot(pilot.craft) ? life + game.grudge / pilot.tuning.hp : life;
+    this.ghost = back > this.ghost ? back : Math.max(back, this.ghost - dt * 0.35);
     put(this.hp, String(Math.max(0, Math.ceil(pilot.hp)))); put(this.max, `/ ${pilot.tuning.hp}`);
     fill(this.hpBar, life); this.hpBar.style.setProperty('--w', this.ghost.toFixed(3));
     this.hpBar.style.setProperty('--c', life < 0.3 ? 'var(--warn)' : 'var(--accent)');
     this.vitals.classList.toggle('low', life < 0.3 && pilot.alive);
     fill(this.energy, pilot.energy / 100);
     const over = pilot.overdrive > 0, full = game.sync >= 100;
-    fill(this.sync, over ? pilot.overdrive / 9 : game.sync / 100); this.sync.classList.toggle('full', over || full);
+    fill(this.sync, over ? pilot.overdrive / DRIVE.time : game.sync / 100); this.sync.classList.toggle('full', over || full);
     put(this.syncText, over ? 'OVERDRIVE' : full ? 'PRESS Q' : `${Math.floor(game.sync)}%`);
     // Right after a kaiju wave the count is still 0, but the next one is a whole round away.
     const { wave } = game, [k] = foes.next, far = wave.next === 0 && wave.rest ? 5 : wave.next, pack = wave.kaiju > 1 ? `${wave.kaiju} KAIJU` : '';
@@ -100,8 +103,9 @@ export class Hud {
     this.boss.classList.toggle('many', bosses.length > 1);
     while (this.boss.children.length > bosses.length) this.boss.lastChild!.remove();
     bosses.sort((a, b) => a.id - b.id).forEach((f, i) => {
-      const el = (this.boss.children[i] ?? this.boss.appendChild(h('div', {}, h('b'), h('div', { class: 'gauge' }, h('i'))))) as HTMLElement;
-      put(el.firstChild as HTMLElement, bosses.length > 1 ? f.kind.name : `${f.kind.name} ${f.kind.jp}`); fill(el.lastChild as HTMLElement, f.hp);
+      const el = (this.boss.children[i] ?? this.boss.appendChild(h('div', {}, h('b'), h('div', { class: 'gauge' }, h('i')), h('div', { class: 'gauge strain' }, h('i'))))) as HTMLElement;
+      put(el.firstChild as HTMLElement, bosses.length > 1 ? f.kind.name : `${f.kind.name} ${f.kaiju ? f.kaiju.temper.name : f.kind.jp}`); fill(el.children[1] as HTMLElement, f.hp); fill(el.lastChild as HTMLElement, f.strain);
+      el.classList.toggle('kaiju', !!f.kaiju); el.classList.toggle('open', f.state === 'reel'); el.classList.toggle('shut', f.soft < 1);
       el.classList.toggle('on', f === game.lock);
     });
 

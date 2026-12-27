@@ -3,7 +3,7 @@ import type { Blueprint } from '#engine';
 import type { Instance, Unit } from '../engine/assembly/unit.ts';
 import { stunts } from '../models/exo/content/stunts.ts';
 import type { PlayerState } from '../net/protocol.ts';
-import { DEG, MechPilot, Spring, clamp, damp, type Controls, type Gait } from './pilot.ts';
+import { DEG, MechPilot, Spring, clamp, damp, weigh, type Controls, type Gait } from './pilot.ts';
 import type { View } from './view.ts';
 import type { World } from './world.ts';
 
@@ -97,7 +97,7 @@ export class ExoPilot extends MechPilot {
       const d = new THREE.Vector3(moving ? wx / Math.min(1, l) : fx, 0, moving ? wz / Math.min(1, l) : fz).normalize(), aloft = !this.grounded;
       // Off the ground it goes where the eyes go.
       if (aloft && (c.z > 0 || !moving)) d.set(d.x * level, clamp(up, -0.85, 0.85 * ceiling), d.z * level).normalize();
-      vel.copy(d).multiplyScalar(tuning.speed * FAST.dash);
+      vel.copy(d).multiplyScalar(tuning.speed * FAST.dash * weigh(1.06, 0.98, tuning.heft));
       this.dashing = 0.15; this.lunge = 0; this.diving = false; this.dashes++; this.flying = aloft; this.since = 9; this.cling = 0;
       this.events.push({ kind: 'dash', force: 1 });
       this.stunt(d.x * fx + d.z * fz, d.x * fz - d.z * fx);

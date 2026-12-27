@@ -16,6 +16,8 @@ export interface Wave {
 
 /** More players meet more monsters, but not so many more that a newcomer drowns. */
 export const crewFactor = (players: number) => 1 + (Math.max(1, players) - 1) * 0.45;
+/** A big one has to last for all of them, so it gets almost as much more as there are players. */
+export const bossFactor = (players: number) => 1 + (Math.max(1, players) - 1) * 0.75;
 
 /** The most kaiju at once. Whoever brings down that many starts over at the first wave. */
 export const MOST_KAIJU = 10, LAST_WAVE = MOST_KAIJU * 10;
@@ -25,8 +27,8 @@ export const wavesToKaiju = (n: number) => (5 - (n % 5)) % 5;
 /** Kaiju in wave `n`: one up to wave 10, two up to wave 20, and so on. */
 export const kaijuIn = (n: number) => (isKaijuWave(n) ? Math.min(MOST_KAIJU, Math.ceil(n / 10)) : 0);
 export const waveAfter = (n: number) => (n >= LAST_WAVE ? 1 : n + 1);
-/** Integrity of each one in a pack, compared to one that comes alone. Ten of them take about three times as long as one, not ten times. */
-export const packShare = (pack: number) => pack ** -0.52;
+/** Integrity of each one in a pack, compared to one that comes alone. Ten of them take about two and a half times as long as one, not ten times. */
+export const packShare = (pack: number) => pack ** -0.6;
 /** How many of a pack may attack at the same time. The others circle and wait. */
 export const packBites = (pack: number, players: number) => Math.min(pack, 1 + Math.floor(pack / 4) + Math.ceil(players / 2));
 
@@ -56,6 +58,6 @@ export function waveOf(n: number, { mechs, ships }: Crew): Wave {
 }
 
 /** Monsters get tougher from wave to wave. The battle never ends, so this has to flatten out. */
-export const toughness = (n: number) => 1 + (Math.min(n, 15) - 1) * 0.06 + Math.max(0, n - 15) * 0.012;
+export const toughness = (n: number) => 1 + (Math.min(n, 15) - 1) * 0.05 + Math.max(0, n - 15) * 0.012;
 /** The same for how much they hurt. */
 export const ferocity = (n: number) => 1 + (Math.min(n, 15) - 1) * 0.025 + Math.max(0, n - 15) * 0.004;

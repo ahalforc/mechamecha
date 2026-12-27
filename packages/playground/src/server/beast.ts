@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { KAIJU_RIG, GROUND, catalogue, type KaijuKind } from '../content/kaiju.ts';
+import { KAIJU_RIG, GROUND, PHASES, catalogue, type KaijuKind } from '../content/kaiju.ts';
 import { modelOf, wildlife, type Species } from '../content/wildlife.ts';
 import { Dummy } from '../game/body.ts';
 import type { Ball } from '../game/hull.ts';
@@ -61,8 +61,13 @@ export class Beast {
   settle = 0;
   /** Damage it has taken from each player. */
   readonly harm = new Map<number, number>();
-  /** Has it roared yet about being nearly dead? */
-  angry = false;
+  /** 0..1, how close it is to losing its balance, how often that has happened, and seconds since somebody last worked on it. */
+  strain = 0;
+  breaks = 0;
+  eased = 0;
+  /** How often it has changed its ways, and attacks in a row since it last caught its breath. */
+  phase = 0;
+  chain = 0;
   readonly glow: THREE.Vector3;
   /** Angles that its brain has set. Whatever is missing goes back to rest. */
   joints: Record<string, number> = {};
@@ -101,6 +106,11 @@ export class Beast {
   get gone() { return this.state === 'gone'; }
   get alive() { return this.state !== 'gone' && this.state !== 'dying'; }
 
+  /** The phase that its wounds would put it in. */
+  get due() { return PHASES.filter((p) => this.hp < this.max * p).length; }
+  /** Damage that throws it off balance. Each time it takes more. 0 for whoever is too small, or has no feet. */
+  get footing() { return this.kaiju ? this.max * 0.23 * this.kaiju.temper.sturdy * (1 + this.breaks * 0.35) : this.kind.id === 'colossus' ? this.max * 0.3 * (1 + this.breaks * 0.4) : 0; }
+
   go(state: FoeState, move: Move = '') { if (state === 'wind') this.attacks++; if (move) this.last = move; this.state = state; this.t = 0; this.move = move; this.n = 0; }
   set(name: string, v: number) { this.joints[name] = v; }
 
@@ -122,7 +132,7 @@ export class Beast {
   pose(): FoePose {
     const { pos, spot, joints } = this, attitude = this.body.pose.attitude!;
     return {
-      id: this.id, kind: this.kaiju ? KAIJU + this.kaiju.nth : wildlife.indexOf(this.kind as Species), state: this.state, move: this.move, t: this.t, pos: pos.toArray(), yaw: this.yaw, pitch: attitude[0], roll: attitude[2], hp: this.hp / this.max,
+      id: this.id, kind: this.kaiju ? KAIJU + this.kaiju.nth : wildlife.indexOf(this.kind as Species), state: this.state, move: this.move, t: this.t, pos: pos.toArray(), yaw: this.yaw, pitch: attitude[0], roll: attitude[2], hp: this.hp / this.max, strain: this.strain, phase: this.phase,
       spot: spot.toArray(), joints: this.rig.map((name) => joints[name] ?? NaN),
     };
   }

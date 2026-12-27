@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { cleanBlueprint } from '#engine';
-import { kaijuKind, rollKaiju, type KaijuKind } from '../content/kaiju.ts';
+import { REEL, kaijuKind, rollKaiju, type KaijuKind } from '../content/kaiju.ts';
 import { sectors } from '../content/sectors.ts';
-import { crewFactor, ferocity, kaijuIn, packBites, toughness, waveAfter, waveOf, wavesToKaiju, type Wave } from '../content/waves.ts';
+import { bossFactor, crewFactor, ferocity, kaijuIn, packBites, toughness, waveAfter, waveOf, wavesToKaiju, type Wave } from '../content/waves.ts';
 import { species, type Species } from '../content/wildlife.ts';
 import { hullOf, middleOf, onFoot, type Ball } from '../game/hull.ts';
 import { World } from '../game/world.ts';
@@ -194,7 +194,7 @@ export class Battle implements Arena {
         break;
       }
       case 'hangar': if (seat.machine) { seat.leave(); this.meet(seat); } break;
-      case 'hits': if (Array.isArray(m.hits)) for (const h of m.hits.slice(0, 60)) if (Array.isArray(h) && h.every(Number.isFinite)) this.hit(seat, h[0], h[1], new THREE.Vector3(h[3], h[4], h[5])); break;
+      case 'hits': if (Array.isArray(m.hits)) for (const h of m.hits.slice(0, 60)) if (Array.isArray(h) && h.every(Number.isFinite)) this.hit(seat, h[0], h[1], new THREE.Vector3(h[3], h[4], h[5]), h[6] ?? h[1]); break;
       case 'props':
         if (seat.alive && Array.isArray(m.props)) for (const h of m.props.slice(0, 60)) {
           const p = Array.isArray(h) && h.every(Number.isFinite) ? this.world.props[h[0]] : undefined;
@@ -224,7 +224,7 @@ export class Battle implements Arena {
 
   /* ---- damage ---- */
 
-  private hit(seat: Seat, id: number, amount: number, dir: THREE.Vector3) {
+  private hit(seat: Seat, id: number, amount: number, dir: THREE.Vector3, shock: number) {
     const b = this.beasts.find((x) => x.id === id);
     if (!b?.alive || !seat.machine) return;
     const dealt = clamp(amount, 0, seat.allowance);
@@ -232,9 +232,24 @@ export class Battle implements Arena {
     seat.allowance -= dealt;
     b.hp -= dealt;
     b.harm.set(seat.id, (b.harm.get(seat.id) ?? 0) + dealt);
-    if (b.state !== 'act' && dir.lengthSq() < 1.2) b.vel.addScaledVector(dir, Math.min(14, (dealt / b.max) * 60 / Math.sqrt(b.kind.mass)));
-    if (b.hp <= 0) this.kill(b, seat);
+    if (b.state !== 'act' && b.state !== 'reel' && dir.lengthSq() < 1.2) b.vel.addScaledVector(dir, Math.min(14, (dealt / b.max) * 60 / Math.sqrt(b.kind.mass)));
+    if (b.hp <= 0) this.kill(b, seat); else this.lean(b, seat, clamp(shock, 0, dealt * 4));
   }
+
+  /** Enough heavy hits in a short time throw even a kaiju off its feet, whatever it was about to do. */
+  private lean(b: Beast, seat: Seat, shock: number) {
+    const { footing } = b;
+    if (!footing || b.state === 'arrive' || b.state === 'reel' || b.move === 'roar') return;
+    b.eased = 0;
+    b.strain = Math.min(1, b.strain + shock / footing);
+    if (b.strain < 1) return;
+    b.breaks++; b.chain = 0;
+    b.go('reel');
+    this.sound('shatter', b.pos, 2.4); this.sound('roar', b.pos, 1.2); this.shake(b.pos, 0.8, 220); this.shockwave(b.pos, b.kind.radius * 2.2);
+    this.news.push({ k: 'reel', foe: b.id, by: seat.id, cells: 3, name: b.kind.name });
+  }
+
+  turn(f: Beast) { this.news.push({ k: 'phase', foe: f.id, phase: f.phase, cells: 2, name: f.kind.name }); }
 
   private kill(b: Beast, by: Seat) {
     const { kind } = b, total = [...b.harm.values()].reduce((x, y) => x + y, 0) || 1;
@@ -259,6 +274,18 @@ export class Battle implements Arena {
   private die(b: Beast, dt: number) {
     if (b.kaiju) { b.joints = { bodyPitch: 34 * Math.min(1, b.t), neckPitch: 30, headPitch: 16, jaw: 30, 'L.knee': 24, 'R.knee': 30, 'L.hipPitch': -14, 'R.hipPitch': -8, 'L.shoulderPitch': 20, 'R.shoulderPitch': 10, wingYaw: 40 }; b.vel.multiplyScalar(Math.exp(-4 * dt)); }
     if (b.t > (b.kaiju ? 3 : 2)) { this.news.push({ k: 'burst', foe: b.id, cells: b.kaiju ? 5 : 3 }); this.world.blast(b.pos, 22, 900); b.state = 'gone'; }
+  }
+
+  /** On its knees, and open. It gets up again after some seconds. */
+  private reel(f: Beast, dt: number) {
+    const down = Math.min(1, f.t * 3) * Math.min(1, Math.max(0, REEL - f.t) * 1.6), sway = Math.sin(f.t * 2.2) * 5, ground = this.world.height(f.pos.x, f.pos.z);
+    f.vel.x *= Math.exp(-5 * dt); f.vel.z *= Math.exp(-5 * dt); f.vel.y -= 90 * dt;
+    f.pos.addScaledVector(f.vel, dt);
+    if (f.pos.y <= ground) { f.pos.y = ground; f.vel.y = 0; }
+    f.strain = Math.max(0, 1 - f.t / REEL);
+    if (f.kaiju) f.joints = { bodyPitch: 26 * down, bodyYaw: sway * down, neckPitch: 24 * down, headPitch: 18 * down, jaw: 26, 'L.knee': 54 * down, 'R.knee': 60 * down, 'L.hipPitch': -30 * down, 'R.hipPitch': -22 * down, 'L.ankle': -24 * down, 'R.ankle': -30 * down, 'L.shoulderPitch': (16 + sway) * down, 'R.shoulderPitch': (22 - sway) * down, tail0: sway * down, wingYaw: 34 * down };
+    else for (const [name, v] of [['pitch', 24 * down], ['jaw', 30], ['hipL', -24 - 30 * down], ['hipR', -24 - 26 * down], ['kneeL', 52 + 44 * down], ['kneeR', 52 + 40 * down], ['neck', 26 * down]] as const) f.set(name, v);
+    if (f.t >= REEL) { f.strain = 0; f.calm = 0.5; f.go('chase'); }
   }
 
   wound(prey: Prey, damage: number, f: Beast, shake: number, push: readonly [number, number, number] = [0, 0, 0]) {
@@ -297,7 +324,7 @@ export class Battle implements Arena {
   spawn(id: Species['id'], at: THREE.Vector3) { if (this.beasts.length < 40) this.add(species[id], at); }
 
   private add(kind: Species | KaijuKind, at: THREE.Vector3) {
-    const crew = Math.max(1, this.alive.length), hp = kind.hp * toughness(this.level) * (kind.boss ? crewFactor(crew) * (crew > 1 ? 1.15 : 1) : 1 + (crewFactor(crew) - 1) * 0.25);
+    const crew = Math.max(1, this.alive.length), hp = kind.hp * toughness(this.level) * (kind.boss ? bossFactor(crew) : 1 + (crewFactor(crew) - 1) * 0.25);
     const b = new Beast((this.nextBeast = (this.nextBeast % 60_000) + 1), kind, at, Math.round(hp), this.nearest(at) ?? this.lure);
     this.beasts.push(b);
     if (!kind.flies) this.shockwave(new THREE.Vector3(at.x, this.world.height(at.x, at.z), at.z), kind.radius * 1.6);
@@ -439,7 +466,9 @@ export class Battle implements Arena {
     for (const f of [...this.beasts]) {
       if (f.gone) continue; // shot since the last step, and its brain would only bring it back
       f.t += dt; f.calm -= dt; f.skirting -= dt;
+      if (f.strain && f.state !== 'reel' && (f.eased += dt) > 3) f.strain = Math.max(0, f.strain - dt * 0.06);
       if (f.state === 'dying') this.die(f, dt);
+      else if (f.state === 'reel') this.reel(f, dt);
       else {
         if ((f.settle -= dt) <= 0 || (!f.prey.alive && this.alive.length)) { if (f.state !== 'act' || !f.prey.alive) this.hunt(f); }
         brains[f.kind.id as keyof typeof brains](f, dt, this);
@@ -468,7 +497,7 @@ export class Battle implements Arena {
 }
 
 /** The most integrity that the best real machines have. */
-const TOUGHEST: Record<Craft, number> = { mecha: 1575, exo: 675, dreadnought: 5850, swarm: 1425 };
+const TOUGHEST: Record<Craft, number> = { mecha: 1615, exo: 710, dreadnought: 5850, swarm: 1425 };
 
 /** Checks a machine that somebody wants to bring. A made-up one can be no stronger than the best real ones. */
 function readMachine(m: unknown): Machine | null {

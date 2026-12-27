@@ -24,6 +24,8 @@ export interface Arena {
   /** Whether one more of the kaiju may start something now. A pack takes turns. */
   readonly mayRage: boolean;
   spawn(id: Species['id'], at: V): void;
+  /** A kaiju enters its next phase. */
+  turn(f: Beast): void;
 
   /** Hurts one player. `push` is a shove in units per second. */
   wound(prey: Prey, damage: number, f: Beast, shake: number, push?: readonly [number, number, number]): void;

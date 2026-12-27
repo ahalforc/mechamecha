@@ -27,7 +27,8 @@ describe.each(crafts.flatMap((c) => c.presets.map((bp) => [c.craft, bp.name, bp]
 
   it('can be flown and can fight', () => {
     const t = tune(craft, totalStats(registry, resolve(registry, loosen(bp.root))));
-    for (const [k, v] of Object.entries(t)) expect(v, k).toBeGreaterThan(0);
+    for (const [k, v] of Object.entries(t)) if (k !== 'heft') expect(v, k).toBeGreaterThan(0);
+    expect(t.heft).toBeGreaterThanOrEqual(0); expect(t.heft).toBeLessThanOrEqual(1);
     expect(batteries(craft, bp).size).toBeGreaterThan(0);
   });
 });

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { muzzles } from '../content/kaiju.ts';
+import { TIMES, muzzles } from '../content/kaiju.ts';
 import { ferocity } from '../content/waves.ts';
 import { scatter } from './effects.ts';
 import type { Foe } from './foes.ts';
@@ -15,6 +15,7 @@ import { onFoot } from './hull.ts';
  * would make them feel like mud.
  */
 const { min, max, random } = Math;
+const STAR = new THREE.Vector3(1, 0.86, 0.35);
 const WHITE = new THREE.Vector3(1, 1, 1), tmp = new THREE.Vector3();
 
 export function aura(f: Foe, dt: number, g: Game) {
@@ -37,6 +38,11 @@ export function aura(f: Foe, dt: number, g: Game) {
     if (move === 'dive' && state === 'act' && random() < dt * 40) sprites.emit('fire', f.point('head', 0, 0, 4), { size: 1.4, grow: 1.6, color: glow, life: 0.5, vel: f.vel.clone().multiplyScalar(0.4) });
     if (move === 'volley' && winding) effects.gather(f.point('head', 0, -0.2, 4), 1.2, glow, min(1, t / 0.9), dt);
   } else if (f.kaiju) kaiju(f, dt, g);
+  if (state === 'reel') {
+    // Sparks from every joint, and stars around its head: hit it now.
+    for (let i = 0; i < 3; i++) { const a = g.view.time * 5 + (i * Math.PI * 2) / 3, r = kind.radius * 0.9; sprites.draw('orb', tmp.set(f.center.x + Math.sin(a) * r, f.center.y + kind.middle * 0.75, f.center.z + Math.cos(a) * r), 0.7, STAR); }
+    if (random() < dt * 22) { const b = f.balls[Math.floor(random() * f.balls.length)]!; sprites.emit('spark', b.p, { size: 0.24, color: STAR, life: 0.5, vel: scatter(0).multiplyScalar(26), gravity: 40 }); }
+  } else if (f.strain > 0.7 && random() < dt * 14) { const b = f.balls[Math.floor(random() * f.balls.length)]!; sprites.emit('spark', b.p, { size: 0.16, color: STAR, life: 0.35, vel: scatter(0).multiplyScalar(16), gravity: 30 }); }
   // Nearly dead, and it shows.
   if (kind.boss && f.hp < 0.4 && random() < dt * 9) { const b = f.balls[Math.floor(random() * f.balls.length)]!; sprites.emit('fire', b.p, { size: b.r * 0.5, grow: 1.6, color: glow, life: 0.6, vel: { x: 0, y: 5, z: 0 } }); }
 }
@@ -45,22 +51,23 @@ export function aura(f: Foe, dt: number, g: Game) {
 const near = (f: Foe, g: Game, range: number) => max(0, 1 - f.pos.distanceTo(g.view.camera.position) / range);
 
 function kaiju(f: Foe, dt: number, g: Game) {
-  const k = f.kaiju!, { effects } = g, S = k.scale, { move, state, t, glow } = f, winding = state === 'wind', rage = f.hp < 0.4 ? 1.3 : 1;
+  const k = f.kaiju!, { effects } = g, S = k.scale, { move, state, t, glow } = f, winding = state === 'wind', rage = k.temper.rage[f.phase] ?? 1, [wind, act] = TIMES[move] ?? TIMES.roar!;
+  if (move === 'roar' && state !== 'chase' && random() < dt * 30) g.view.sprites.emit('ring', f.center, { size: 3 * S, grow: 5, color: glow, life: 0.5 });
   if (state !== 'wind' && state !== 'act') return;
   if (move === 'breath') {
     const mouths = muzzles(f.actor.unit, 'breath').slice(0, 3).map((m) => new THREE.Vector3().setFromMatrixPosition(m.object.matrixWorld));
-    breath(f, dt, g, mouths.length ? mouths : [f.point('headPitch')], 1.4 / rage, 2.8, 170 * k.fury);
+    breath(f, dt, g, mouths.length ? mouths : [f.point('headPitch')], wind / rage, act, 170 * k.fury);
   } else if (move === 'barrage' && winding) {
     for (const m of muzzles(f.actor.unit, 'barrage').slice(0, 6)) effects.gather(tmp.setFromMatrixPosition(m.object.matrixWorld).clone(), 0.8 * S, glow, min(1, t * rage), dt);
   } else if (move === 'nova' && winding) {
     // The light in its chest grows until it does not fit any more.
-    const full = min(1, (t * rage) / 1.8);
+    const full = min(1, (t * rage) / wind);
     effects.gather(f.center, 4.2 * S, glow, full, dt);
     g.view.spark(f.center, 30 + 50 * full, glow, 0.06);
     g.rig.shake(dt * full * 1.4 * near(f, g, 170));
   } else if (move === 'rain') {
     const top = f.center.clone().setY(f.center.y + 26 * S);
-    if (winding) effects.gather(top, 2.6 * S, glow, min(1, (t * rage) / 1.1), dt);
+    if (winding) effects.gather(top, 2.6 * S, glow, min(1, (t * rage) / wind), dt);
     else if (random() < dt * 40) g.view.sprites.emit('spark', top, { size: 0.3, color: glow, life: 0.6, vel: scatter(0.6).multiplyScalar(70) });
   } else if (move === 'rupture' && winding) {
     if (random() < dt * 26) effects.puff(tmp.copy(f.pos).add(scatter(0).multiplyScalar(8 * S)).setY(g.world.height(f.pos.x, f.pos.z)), 2.4 * S, 2);

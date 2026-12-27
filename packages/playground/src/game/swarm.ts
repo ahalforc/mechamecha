@@ -3,12 +3,14 @@ import type { Slot } from '#engine';
 import type { Instance } from '../engine/assembly/unit.ts';
 import type { ShotKind } from '../engine/model/builder.ts';
 import { Arsenal, type Shooter, type Trigger, type Weapons } from './arsenal.ts';
+import { DRIVE, FORMATION, SALVO, flightOf, type Flight } from '../content/weapons.ts';
 import { WHITE, scatter } from './effects.ts';
 import type { Foe } from './foes.ts';
 import type { Game } from './game.ts';
 import { steer, sweepAll } from './hit.ts';
 import type { MechPilot, ShipPilot } from './pilot.ts';
-import { across, shine } from './ray.ts';
+import { across, lightning, shine } from './ray.ts';
+import type { Extra } from './shots.ts';
 
 /** Gives a machine the weapons that belong to it. */
 export const arm = (g: Game, pilot: MechPilot | ShipPilot, by: Shooter): Weapons => (pilot.craft === 'swarm' ? new Swarm(g, pilot, by) : new Arsenal(g, pilot, by));
@@ -44,6 +46,9 @@ interface Drone {
   /** Everything that hangs from the bone and has to come along. */
   all: THREE.Object3D[];
   way: Way;
+  /** What sets its kind apart, from `content/weapons.ts`, and what its hits do besides hurting. */
+  kind: Flight;
+  extra: Extra;
   shot: ShotKind | null;
   color: THREE.Vector3;
   size: number;
@@ -75,10 +80,10 @@ interface Drone {
 
 interface Show { kind: Formation; t: number; stage: 0 | 1; at: THREE.Vector3; dir: THREE.Vector3; path: THREE.Vector3[]; power: number; tick: number; hits: Map<Foe, { n: number; at: number }>; prey: Foe | null; crew: number }
 
-/** How far from the core they will go, and how far they can shoot. */
-const LEASH = 84, RANGE = 46;
-/** What a formation is worth, in seconds of the main attack. */
-const WORTH: Record<Formation, number> = { spear: 15, gate: 15, nova: 11, hammer: 16 };
+/** How far from the core they will go. */
+const LEASH = 84;
+/** How hard a formation is on the balance of a big one, compared to its damage. */
+const SHOCK: Record<Formation, number> = { spear: 1.3, gate: 0.7, nova: 1, hammer: 2.2 };
 /** Seconds it takes them to take up a formation. */
 const MUSTER: Record<Formation, number> = { spear: 0.75, gate: 0.85, nova: 1.05, hammer: 0.95 };
 const MARTYRS = 7;
@@ -100,7 +105,7 @@ export class Swarm implements Weapons {
   readonly pause = { salvo: 7, special: 14 };
   readonly formation: Formation;
   readonly drones: Drone[] = [];
-  private flights: { name: string; n: number; way: Way }[] = [];
+  private flights: { name: string; n: number; kind: Flight }[] = [];
   private fabs: Instance[];
   private clock = 0;
   /** Seconds since the main trigger was last down. */
@@ -122,27 +127,28 @@ export class Swarm implements Weapons {
     const { actor: { unit }, stats, tuning } = pilot;
     this.fabs = unit.instances.filter((i) => i.def.kind === 'fab');
     this.formation = formationOf(unit.instances.find((i) => i.def.kind === 'emitter')?.def.tags);
+    this.pause.special = FORMATION[this.formation].load;
     this.rate = 0.35 + clamp(stats.regrow ?? 0, 0, 100) * 0.011;
     this.guard = clamp((stats.guard ?? 0) / 74, 0.1, 1);
     const weight: number[] = [];
     for (const inst of unit.instances) {
       if (inst.def.kind !== 'drone') continue;
-      const way = wayOf(inst.def.tags), mine = inst.bones.filter((o) => /^drone\d+$/.test(o.joint?.def.channel ?? ''));
-      this.flights.push({ name: inst.def.name, n: mine.length, way });
+      const way = wayOf(inst.def.tags), kind = flightOf(inst.def.id), mine = inst.bones.filter((o) => /^drone\d+$/.test(o.joint?.def.channel ?? ''));
+      this.flights.push({ name: inst.def.name, n: mine.length, kind });
       for (const { object: bone } of mine) {
         const all: THREE.Object3D[] = [];
         bone.traverse((o) => { all.push(o); });
         const gun = inst.fx.find((f) => f.def.kind === 'muzzle' && all.includes(f.object)), n = this.drones.length;
         weight.push(way === 'guard' ? 0 : (inst.def.stats?.firepower ?? 60) / mine.length);
         this.drones.push({
-          n, seed: (n * 0.618034 + 0.37) % 1, bone, all, way, shot: (gun?.def.shot as ShotKind) ?? null, color: pilot.coat.color((gun?.def.color as Slot) ?? 'glow'), size: Number(gun?.def.size ?? 0.4), dps: 0, gap: 1 / Number(gun?.def.rate ?? 1),
+          n, seed: (n * 0.618034 + 0.37) % 1, bone, all, way, kind, extra: { crit: kind.crit, shock: kind.shock, burn: kind.burn, color: pilot.coat.color((gun?.def.color as Slot) ?? 'glow') }, shot: (gun?.def.shot as ShotKind) ?? null, color: pilot.coat.color((gun?.def.color as Slot) ?? 'glow'), size: Number(gun?.def.size ?? 0.4), dps: 0, gap: 1 / (Number(gun?.def.rate ?? 1) * kind.rate),
           task: 'home', t: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), home: new THREE.Vector3(), turn: new THREE.Quaternion(), scale: 1, grown: 1, prey: null, next: 0, last: 0, run: 0, spot: n,
         });
       }
     }
     const sum = weight.reduce((x, y) => x + y, 0) || 1;
     // They spend part of their time on the way, which a gun on a hull does not.
-    this.drones.forEach((d, i) => { d.dps = (tuning.damage * 1.12 * weight[i]!) / sum; });
+    this.drones.forEach((d, i) => { d.dps = (tuning.damage * 1.12 * d.kind.worth * weight[i]!) / sum; });
     pilot.actor.after = (dt) => this.fly(dt);
   }
 
@@ -153,14 +159,13 @@ export class Swarm implements Weapons {
   get hasSalvo() { return this.drones.length > 0; }
   get names() { return { main: 'SWARM', salvo: 'MARTYRS', special: this.formation.toUpperCase() }; }
   get sheet() {
-    const does: Record<Way, string> = { gun: 'shoot from all sides', lance: 'go straight through', saw: 'land and grind', guard: 'shield the core' };
-    return [...this.flights.map((f) => [f.name, `${f.n}, ${does[f.way]}`] as const), [this.names.salvo, `${MARTYRS} give themselves up`] as const, [this.names.special, FORMATIONS[this.formation]] as const];
+    return [...this.flights.map((f) => [f.name, `${f.n}, ${f.kind.say}`] as const), [this.names.salvo, `${MARTYRS} give themselves up`] as const, [this.names.special, `${FORMATIONS[this.formation]}. ${this.pause.special} s`] as const];
   }
 
   /* ---- orders ---- */
 
   update(dt: number, t: Trigger, aim: THREE.Vector3) {
-    const boost = this.pilot.overdrive > 0 ? 1.5 : 1;
+    const boost = this.pilot.overdrive > 0 ? DRIVE.haste : 1;
     this.clock += dt * boost;
     this.salvo = Math.min(1, this.salvo + (dt / this.pause.salvo) * boost);
     this.special = Math.min(1, this.special + (dt / this.pause.special) * boost);
@@ -199,48 +204,37 @@ export class Swarm implements Weapons {
     const { g } = this, f = (d.prey = this.pick(d));
     if (d.way !== 'gun' || !f || this.clock < d.next) return;
     const from = d.p, to = c.copy(f.balls[d.n % Math.max(1, f.balls.length)]?.p ?? f.center), far = from.distanceTo(to);
-    if (far > RANGE + f.reach) return;
+    const { range } = d.kind;
+    if (far > range + f.reach) return;
     // Late, it counts from now, so nobody can save up shots.
     const gap = d.gap * (0.85 + d.seed * 0.3), damage = d.dps * gap;
     d.next = this.clock + gap;
     const dir = to.clone().sub(from).normalize(), at = from.clone().addScaledVector(dir, 0.8), { mine } = this.by, { color } = d;
     g.effects.muzzle(at, dir, 0.4, color);
-    if (d.shot === 'beam') { g.shots.beam(at, dir, RANGE * 1.6, damage, 0.42, color, mine); g.sound.play('zap', at, 0.5); }
+    if (d.shot === 'beam') { g.shots.beam(at, dir, range * 1.6, damage, 0.42, color, mine, { extra: d.extra }); g.sound.play('zap', at, 0.5); }
     else if (d.shot === 'pulse') this.spark(d, f, damage);
     else if (d.shot === 'homing') {
-      g.shots.fire({ mine, look: 'homing', p: at, v: d.v.clone().multiplyScalar(0.4).addScaledVector(dir, 34).addScaledVector(scatter(), 9), damage, size: 0.5, color, life: 2.4, turn: 9, top: 92, target: f, r: 0.4 });
+      g.shots.fire({ mine, look: 'homing', p: at, v: d.v.clone().multiplyScalar(0.4).addScaledVector(dir, 34).addScaledVector(scatter(), 9), damage, size: 0.5, color, life: 2.8, turn: 9, top: 92, target: f, r: 0.4, extra: d.extra });
       g.sound.play('homing', at, 0.5);
     } else {
       const speed = 130, lead = dir.multiplyScalar(speed).add(b.copy(f.vel));
-      g.shots.fire({ mine, look: 'bolt', p: at, v: lead.clone(), damage, size: 0.42, color, life: (RANGE * 1.6) / speed, r: 0.35 });
+      g.shots.fire({ mine, look: 'bolt', p: at, v: lead.clone(), damage, size: 0.42, color, life: (range * 1.6) / speed, r: 0.35, extra: d.extra });
       g.sound.play('bolt', at, 0.4);
     }
   }
 
   /** Lightning, which jumps on to whoever stands too close. */
   private spark(d: Drone, first: Foe, damage: number) {
-    const { g } = this, near = g.foes.live.find((f) => f !== first && f.solid && f.center.distanceTo(first.center) < 15 + f.reach), chain = near ? [first, near] : [first];
+    const { g } = this, near = g.foes.live.filter((f) => f !== first && f.solid && f.center.distanceTo(first.center) < 15 + f.reach).slice(0, d.kind.chain), chain = [first, ...near];
     let from = d.p.clone();
     chain.forEach((f, i) => {
       const to = f.balls.reduce((best, o) => (o.p.distanceTo(from) < best.distanceTo(from) ? o.p : best), f.center).clone();
-      this.arc(from, to, d.color, 0.17);
+      lightning(g, from, to, d.color, 0.17);
       g.effects.impact(to, a.copy(from).sub(to).normalize(), 0.8, d.color);
-      if (this.by.mine) g.strike(f, damage * (i ? 0.45 : near ? 0.8 : 1), to, b.copy(to).sub(from).normalize(), false);
+      if (this.by.mine) g.strike(f, damage * (i ? 0.45 : near.length ? 0.85 : 1), to, b.copy(to).sub(from).normalize(), false, d.extra);
       from = to;
     });
     g.sound.play('zap', d.p, 0.8);
-  }
-
-  /** A crooked line of light. */
-  private arc(from: THREE.Vector3, to: THREE.Vector3, color: THREE.Vector3, life: number, wide = 0.2) {
-    const { sprites } = this.g.view, n = clamp(Math.round(from.distanceTo(to) / 4), 2, 9);
-    let last = from.clone();
-    for (let i = 1; i <= n; i++) {
-      const at = from.clone().lerp(to, i / n);
-      if (i < n) at.addScaledVector(scatter(), 1.1);
-      sprites.emit('beam', last, { size: wide * (0.8 + Math.random() * 0.5), color, life, axis: at.clone().sub(last) });
-      last = at;
-    }
   }
 
   /** What a blow of a blade is worth: all that it could have done since the last one. So it makes no difference how often it gets there. */
@@ -329,13 +323,13 @@ export class Swarm implements Weapons {
   }
 
   private bang(d: Drone, hit: Foe | null, weak: boolean) {
-    const { g, pilot } = this, damage = (pilot.tuning.damage * 6.5) / MARTYRS;
+    const { g, pilot } = this, damage = (pilot.tuning.damage * SALVO * this.pause.salvo * 1.2) / MARTYRS;
     g.effects.explode(d.p.clone(), 3.4, d.color);
     g.view.sprites.emit('ring', d.p, { size: 2.6, grow: 3, color: d.color, life: 0.25 });
     const ground = g.world.height(d.p.x, d.p.z);
     if (d.p.y - ground < 4) g.effects.scorch(d.p.clone().setY(ground), 4, d.color);
     g.sound.boom(d.p, 3.4);
-    if (this.by.mine) { if (hit) g.strike(hit, damage * 0.75, d.p.clone(), d.v.clone().normalize(), weak); g.blast(d.p.clone(), 6.5, damage * (hit ? 0.5 : 0.8), hit); }
+    if (this.by.mine) { if (hit) g.strike(hit, damage * 0.75, d.p.clone(), d.v.clone().normalize(), weak, d.extra); g.blast(d.p.clone(), 6.5, damage * (hit ? 0.5 : 0.8), hit); }
     this.lose(d, true);
   }
 
@@ -345,7 +339,7 @@ export class Swarm implements Weapons {
     const { g, pilot } = this, at = pilot.center(new THREE.Vector3()), prey = this.by.lock ?? this.marks[0] ?? null;
     const crew = this.drones.filter((d) => (d.task === 'home' || d.task === 'hunt') && d.grown >= 1);
     crew.forEach((d) => this.give(d, 'form'));
-    this.show = { kind: this.formation, t: 0, stage: 0, at, dir: this.aim.clone().sub(at).normalize(), path: [], power: pilot.tuning.damage * WORTH[this.formation] * (0.4 + (0.6 * crew.length) / this.drones.length), tick: 0, hits: new Map(), prey, crew: crew.length };
+    this.show = { kind: this.formation, t: 0, stage: 0, at, dir: this.aim.clone().sub(at).normalize(), path: [], power: pilot.tuning.damage * FORMATION[this.formation].worth * (0.4 + (0.6 * crew.length) / this.drones.length), tick: 0, hits: new Map(), prey, crew: crew.length };
     g.sound.play('charge', pilot.pos, 1.5);
   }
 
@@ -377,7 +371,7 @@ export class Swarm implements Weapons {
         effects.explode(s.at, 15, color); effects.explode(s.at, 8, color, { smoke: false });
         for (const k of [1, 1.5, 2.1]) sprites.emit('ring', s.at, { size: 9 * k, grow: 3.4, color, life: 0.34 + k * 0.16 });
         effects.shockwave(s.at.clone().setY(ground(s.at)), 34, color, 0.7); g.view.spark(s.at, 70, color, 0.4);
-        sound.boom(s.at, 11); sound.play('cleave', s.at, 2); this.shake(0.9); if (mine) { g.rig.swing(0, 1.6); g.blast(s.at.clone(), 24, s.power, null); }
+        sound.boom(s.at, 11); sound.play('cleave', s.at, 2); this.shake(0.9); if (mine) { g.rig.swing(0, 1.6); g.blast(s.at.clone(), 24, s.power, null, SHOCK.nova); }
         this.dismiss(95);
       }
       return;
@@ -385,8 +379,8 @@ export class Swarm implements Weapons {
     if (s.kind === 'gate') {
       s.dir.lerp(b.copy(this.aim).sub(s.at).normalize(), damp(4, dt)).normalize();
       s.at.lerp(b.copy(heart).addScaledVector(s.dir, 13), damp(12, dt));
-      for (let i = 0; i < 3; i++) { const p = 6.6, x = Math.random() * 6.28, { axis, side } = across(s.dir); this.arc(a.copy(s.at).addScaledVector(axis, Math.cos(x) * p).addScaledVector(side, Math.sin(x) * p).clone(), s.at, color, 0.07, 0.16); }
-      if (!shine(g, s, dt, { mine, at: s.at.clone(), dir: s.dir.clone(), size: 4.6, color, damage: s.power, on: s.t, long: 2.3, some: 1 })) this.dismiss(20);
+      for (let i = 0; i < 3; i++) { const p = 6.6, x = Math.random() * 6.28, { axis, side } = across(s.dir); lightning(g, a.copy(s.at).addScaledVector(axis, Math.cos(x) * p).addScaledVector(side, Math.sin(x) * p).clone(), s.at, color, 0.07, 0.16); }
+      if (!shine(g, s, dt, { mine, at: s.at.clone(), dir: s.dir.clone(), size: 4.6, color, damage: s.power, on: s.t, long: 2.3, some: 1, extra: { shock: SHOCK.gate } })) this.dismiss(20);
     } else if (s.kind === 'hammer') {
       const before = s.at.clone(), floor = ground(s.at);
       s.at.y -= (60 + s.t * 520) * dt;
@@ -395,7 +389,7 @@ export class Swarm implements Weapons {
       s.at.y = floor + 0.5;
       effects.explode(s.at, 12, color); effects.shockwave(s.at, 34, color, 0.65); effects.shockwave(s.at, 20); effects.puff(s.at, 9, 26); effects.scorch(s.at, 11, color);
       sound.boom(s.at, 12); sound.play('land', s.at, 2); this.shake(1);
-      if (mine) { g.rig.swing(0, 2.4); g.blast(s.at.clone(), 17, s.power, null); }
+      if (mine) { g.rig.swing(0, 2.4); g.blast(s.at.clone(), 17, s.power, null, SHOCK.hammer); }
       this.dismiss(46);
     } else if (s.kind === 'spear') {
       // It bends toward its prey all the time. So it overshoots, comes around and goes through once more.
@@ -416,7 +410,7 @@ export class Swarm implements Weapons {
         if (!hit) continue;
         const at = from.clone().lerp(s.at, hit.t);
         s.hits.set(f, { n: (had?.n ?? 0) + 1, at: s.t });
-        g.bite(f, s.power / 3, at, s.dir.clone(), across(s.dir).axis, 7, color, true, mine);
+        g.bite(f, s.power / 3, at, s.dir.clone(), across(s.dir).axis, 7, color, true, mine, { shock: SHOCK.spear });
         effects.explode(at, 5, color, { smoke: false }); sound.play('cleave', at, 1.4); this.shake(0.4);
       }
       if (s.t > 2.9) this.dismiss(14);
@@ -496,14 +490,14 @@ export class Swarm implements Weapons {
   private hunt(d: Drone, heart: THREE.Vector3, dt: number): THREE.Vector3 | null {
     const f = d.prey?.solid ? d.prey : null, time = this.g.view.time, still = f?.vel ?? a.set(0, 0, 0);
     const turn = d.seed * 6.283 + time * (0.8 + d.seed * 0.7) * (d.n % 2 ? 1 : -1), rise = 0.15 + ((d.n * 0.37) % 1) * 0.95;
-    const wide = f ? Math.min(f.reach, 16) + (d.way === 'gun' ? 7 + d.seed * 7 : 5) : 4 + d.seed * 6, middle = goal.copy(f ? f.center : this.aim);
+    const wide = f ? Math.min(f.reach, 16) + (d.way === 'gun' ? (7 + d.seed * 7) * d.kind.orbit : 5) : 4 + d.seed * 6, middle = goal.copy(f ? f.center : this.aim);
     // Not further than the core can reach.
     if (middle.distanceTo(heart) > LEASH) middle.sub(heart).setLength(LEASH).add(heart);
     if (f && d.way === 'lance') {
       d.run -= dt;
       if (d.run > 0) { d.v.y += 26 * dt; return null; } // on, and up, before it comes around
       const hit = f.balls[d.n % Math.max(1, f.balls.length)]?.p ?? f.center;
-      d.v.lerp(b.copy(hit).sub(d.p).setLength(84).add(still), damp(5.5, dt));
+      d.v.lerp(b.copy(hit).sub(d.p).setLength(84 * d.kind.pace).add(still), damp(5.5, dt));
       return null;
     }
     if (f && d.way === 'saw') {
@@ -518,8 +512,8 @@ export class Swarm implements Weapons {
     }
     goal.add(c.set(Math.cos(turn) * Math.cos(rise), Math.sin(rise), Math.sin(turn) * Math.cos(rise)).multiplyScalar(wide));
     goal.y = Math.max(goal.y, this.g.world.height(goal.x, goal.z) + 3);
-    this.toward(d, goal, still, 3.2, 68, 5, dt);
-    return f && d.p.distanceTo(f.center) < RANGE + f.reach ? b.copy(f.center).sub(d.p).normalize().clone() : null;
+    this.toward(d, goal, still, 3.2 * d.kind.pace, 68 * d.kind.pace, 5, dt);
+    return f && d.p.distanceTo(f.center) < d.kind.range + f.reach ? b.copy(f.center).sub(d.p).normalize().clone() : null;
   }
 
   private pierce(d: Drone, from: THREE.Vector3) {
@@ -535,7 +529,7 @@ export class Swarm implements Weapons {
       sprites.emit('burst', at, { size: 1.5, color: d.color, life: 0.09 });
       g.sound.play('slash', at, 0.6);
       const damage = this.blow(d, 1.7);
-      if (this.by.mine) g.strike(f, damage, at, dir, !!hit.ball.weak);
+      if (this.by.mine) g.strike(f, damage, at, dir, !!hit.ball.weak, d.extra);
       d.run = 0.26 + d.seed * 0.24;
       return;
     }
@@ -548,7 +542,7 @@ export class Swarm implements Weapons {
     if (this.clock >= d.next) {
       d.next = this.clock + 0.24;
       const damage = this.blow(d, 1.7);
-      if (this.by.mine) g.strike(f, damage, at, dir, false);
+      if (this.by.mine) g.strike(f, damage, at, dir, false, d.extra);
       g.sound.play('hiss', at, 0.5);
     }
     if (d.run > 1.8 + d.seed) { d.run = 0; d.spot += 3; d.v.addScaledVector(dir, -34); }

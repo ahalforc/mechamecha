@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { Swing } from '#engine';
-import { clips, movesets, type Blow, type Move, type Moveset, type Style } from '../content/melee.ts';
+import { bladeOf, movesOf, type Blade } from '../content/blades.ts';
+import { clips, type Blow, type ClipName, type Move, type Moveset, type Style } from '../content/melee.ts';
+import { SALVO } from '../content/weapons.ts';
 import type { FxMount, Instance } from '../engine/assembly/unit.ts';
 import type { Gun, Shooter, Trigger } from './arsenal.ts';
 import { scatter } from './effects.ts';
@@ -8,11 +10,12 @@ import type { Foe } from './foes.ts';
 import type { Game } from './game.ts';
 import type { MechPilot } from './pilot.ts';
 import { across } from './ray.ts';
+import type { Extra } from './shots.ts';
 
 /** What strikes: a blade, or a bare fist. */
 interface Hand { limb: Instance; side: 'L' | 'R'; mount: FxMount | null; len: number; color: THREE.Vector3 }
 /** Something that is due at a moment of a move. */
-interface Due { at: number; move: Move; blow?: Blow; last?: boolean }
+interface Due { at: number; move: Move; blow?: Blow; last?: boolean; /** Which bite of a grinding blow this is, and how many there are. */ bite?: number; bites?: number }
 /** A weapon on its way out and back. */
 interface Disc { inst: Instance; age: number; life: number; apex: THREE.Vector3; at: THREE.Vector3; dir: THREE.Vector3; damage: number; hits: Map<Foe, { n: number; at: number }>; whirr: number }
 
@@ -26,8 +29,14 @@ const PAIRS = new Set<Style>(['sword', 'katana', 'twin']);
 const EAGER = 0.42, QUEUE = 0.9, PATIENCE = 0.5;
 /** A second blade does not double the damage. It would be the only choice there is. */
 const SPARE = 0.12;
+/** Up close everything opens up to a blade. This keeps guns worth having. */
+const EDGE = 0.8;
 /** A blade that glows white would hide everything behind its own light. */
 const tame = (c: THREE.Vector3) => c.clone().multiplyScalar(Math.min(1, 0.5 / Math.max(0.01, c.x * 0.3 + c.y * 0.59 + c.z * 0.11)));
+/** Bites of a grinding blow, and seconds between them. */
+const BITES = 4, CHEW = 0.055;
+/** What the arm does while a wave leaves the blade. */
+const SENDS: Record<Blade['wave']['way'], ClipName> = { cuts: 'level', quake: 'overhead', lance: 'stab', shell: 'stab', ring: 'whirl' };
 const WHITE = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0);
 
 /** The blade that leads, and the school that goes with what a mech holds. */
@@ -43,6 +52,9 @@ export function schoolOf(blades: readonly Pick<Gun, 'mount' | 'arm' | 'size'>[])
 export class Melee {
   readonly set: Moveset;
   readonly style: Style;
+  /** What sets this blade apart, and what its hits do besides hurting. */
+  readonly kind: Blade;
+  private readonly extra: Extra;
   /** The move that was started last, as its place in `set.all`, and how many there have been. Other pages play the same. */
   move = 0;
   used = 0;
@@ -60,6 +72,8 @@ export class Melee {
   private want: { heavy: boolean; down: boolean; until: number } | null = null;
   private due: Due[] = [];
   private discs: Disc[] = [];
+  /** Parts of a wave that are still to come. */
+  private later: { at: number; act: () => void }[] = [];
   private dashes: number;
   private dashed = -9;
   private dive: { from: number; age: number } | null = null;
@@ -70,12 +84,15 @@ export class Melee {
 
   constructor(private g: Game, private pilot: MechPilot, private by: Shooter, blades: readonly Gun[], armed: ReadonlySet<string>) {
     const { style, lead } = schoolOf(blades), gun = blades[lead], arms = pilot.actor.unit.instances.filter((i) => i.limb === i && i.def.kind === 'arm');
-    this.style = style; this.set = movesets[style]; this.k = pilot.craft === 'exo' ? 0.4 : 1;
+    const id = gun?.mount.inst.def.id, own = (gun?.mount.def.style as Style | undefined) ?? style;
+    this.style = style; this.kind = bladeOf(id, style); this.set = movesOf(id, style, own); this.k = pilot.craft === 'exo' ? 0.4 : 1;
     // Bare hands: the one that does not hold a gun hits first.
     const arm = gun?.mount.inst.limb ?? arms.find((a) => a.side === 'R' && !armed.has('R')) ?? arms.find((a) => !armed.has(a.side)) ?? arms[0];
     this.hand = arm ? { limb: arm, side: arm.side === 'L' ? 'L' : 'R', mount: gun?.mount ?? null, len: style === 'fist' ? Math.max(2.8, gun?.size ?? 0) : gun!.size, color: tame(gun?.color ?? pilot.coat.color('glow')) } : null;
-    this.power = pilot.tuning.damage * (1 + SPARE * Math.min(2, Math.max(0, blades.length - 1)));
+    this.power = pilot.tuning.damage * EDGE * (1 + SPARE * Math.min(2, Math.max(0, blades.length - 1)));
     this.dashes = pilot.dashes;
+    const { crit, shock, burn, chain } = this.kind;
+    this.extra = { crit, shock, burn, chain, color: this.hand?.color };
   }
 
   /** 0..1, ready at 1. */
@@ -100,7 +117,9 @@ export class Melee {
     pilot.rooted = this.clock < this.free && !this.dive ? 1 : 0;
 
     const now = this.due.filter((d) => this.clock >= d.at);
-    if (now.length) { this.due = this.due.filter((d) => this.clock < d.at); for (const d of now) if (d.blow) this.land(d.move, d.blow, !!d.last, aim); else this.leap(d.move); }
+    if (now.length) { this.due = this.due.filter((d) => this.clock < d.at); for (const d of now) if (d.blow) this.land(d.move, d.blow, !!d.last, aim, d.bite, d.bites); else this.leap(d.move); }
+    const sent = this.later.filter((l) => this.clock >= l.at);
+    if (sent.length) { this.later = this.later.filter((l) => this.clock < l.at); for (const l of sent) l.act(); }
     this.discs = this.discs.filter((d) => this.fly(d, dt));
   }
 
@@ -143,7 +162,8 @@ export class Melee {
     if (m === set.dive) { this.dive = { from: pilot.pos.y, age: 0 }; pilot.diving = true; this.free = this.clock + 9; g.sound.play('heave', pilot.pos, 1.2); return; }
 
     const hits = [clips[m.clip].hit].flat().map((k) => k * m.time);
-    m.blows.forEach((blow, k) => this.due.push({ at: this.clock + (hits[k] ?? hits.at(-1)!), move: m, blow, last: k === m.blows.length - 1 }));
+    const bites = m.quirk === 'grind' ? BITES : 1;
+    m.blows.forEach((blow, k) => { for (let bite = 0; bite < bites; bite++) this.due.push({ at: this.clock + (hits[k] ?? hits.at(-1)!) + bite * CHEW, move: m, blow, last: k === m.blows.length - 1, bite, bites }); });
     if (m.rise) this.due.push({ at: this.clock + hits[0]! * 0.72, move: m });
     const dir = this.lunge(m, hits[0]!, aim);
     g.sound.play(m.heavy ? 'heave' : 'swing', pilot.pos, 0.7 + hand.len * 0.09);
@@ -153,8 +173,8 @@ export class Melee {
 
   /** Off to the target, to be there when the blade comes through. */
   private lunge(m: Move, first: number, aim: THREE.Vector3) {
-    const { pilot, by } = this, { lock } = by, c = pilot.center(new THREE.Vector3()), long = this.reach(m.blows[0]!), gap = lock ? Math.max(0, lock.center.distanceTo(c) - lock.reach) : Infinity;
-    const near = gap < (m.through ? 48 : m.heavy ? 42 : 34) + long * 0.3, dir = new THREE.Vector3().subVectors(near ? lock!.center : aim, c).normalize(), time = Math.min(0.34, Math.max(0.1, first * 0.95));
+    const { pilot, by } = this, { lock } = by, c = pilot.center(new THREE.Vector3()), long = this.reach(m.blows[0]!), mark = lock ? this.nearest(lock, c) : null, gap = mark?.gap ?? Infinity;
+    const near = gap < (m.through ? 48 : m.heavy ? 42 : 34) + long * 0.3, dir = new THREE.Vector3().subVectors(near ? mark!.p : aim, c).normalize(), time = Math.min(0.34, Math.max(0.1, first * 0.95));
     pilot.hang = pilot.grounded ? 0.1 : m.next + 0.12;
     if (!by.mine) { pilot.lunge = m.step > 12 ? time : 0; return dir; } // others come with their speed already
     if (!m.step || (near && gap < long * 0.35 && !m.through)) { pilot.vel.multiplyScalar(0.35); return dir; }
@@ -203,6 +223,13 @@ export class Melee {
     if (pilot.grounded) g.effects.puff(pilot.pos, k < 1 ? 0.06 : 1.4, 5);
   }
 
+  /** The part of somebody big that is closest. A weak spot is worth a small detour. */
+  private nearest(foe: Foe, c: THREE.Vector3) {
+    let p = foe.center, gap = Math.max(0, p.distanceTo(c) - foe.reach), least = Infinity;
+    for (const b of foe.balls) { const d = b.p.distanceTo(c) - b.r, score = d - (b.weak ? 5 : 0); if (score < least) { least = score; p = b.p; gap = Math.max(0, d); } }
+    return { p, gap };
+  }
+
   /** Metres from the middle of the mech. */
   private reach(b: Blow) { return (4.6 + this.hand!.len * 1.3) * this.k * (b.shape === 'punch' ? 1.05 : this.set.reach) * b.reach; }
 
@@ -210,34 +237,47 @@ export class Melee {
 
   /** Monsters that a blow finds, each with the place where it does. */
   private caught(b: Blow, at: THREE.Vector3, dir: THREE.Vector3, far: number) {
-    const out: { foe: Foe; at: THREE.Vector3; d: number }[] = [], to = new THREE.Vector3(), wide = b.shape === 'crack' ? 0.6 : b.shape === 'punch' ? 0.85 : 1.4;
+    const out: { foe: Foe; at: THREE.Vector3; d: number; weak: boolean }[] = [], fine = b.shape === 'thrust' || b.shape === 'punch' || b.shape === 'crack', to = new THREE.Vector3(), wide = b.shape === 'crack' ? 0.6 : b.shape === 'punch' ? 0.85 : 1.4;
     for (const foe of this.g.foes.live) {
       if (!foe.solid || foe.center.distanceTo(at) - foe.reach > far * 1.4) continue;
-      let best: { at: THREE.Vector3; d: number } | null = null;
-      for (const { p, r } of foe.balls) {
+      let best: { at: THREE.Vector3; d: number; weak: boolean } | null = null, sore = false;
+      for (const { p, r, weak } of foe.balls) {
         const d = to.subVectors(p, at).length(), along = to.dot(dir);
         const hit = b.shape === 'thrust' ? along > -r && along < far * 1.3 + r && Math.sqrt(Math.max(0, d * d - along * along)) < r + 2.4
           : d - r < far && (b.shape === 'spin' || b.shape === 'slam' || d < r + 2.5 || Math.acos(Math.min(1, Math.max(-1, along / d))) - Math.asin(Math.min(1, r / d)) < wide);
-        if (hit && (!best || d - r < best.d)) best = { d: d - r, at: at.clone().addScaledVector(to, Math.max(0.15, (d - r * 0.6) / Math.max(d, 0.01))) };
+        if (hit && weak) sore = true;
+        if (hit && (!best || d - r < best.d)) best = { d: d - r, weak: !!weak, at: at.clone().addScaledVector(to, Math.max(0.15, (d - r * 0.6) / Math.max(d, 0.01))) };
       }
-      if (best) out.push({ foe, ...best });
+      // Something with a point goes where it hurts. An edge only does if that is what it meets first.
+      if (best) out.push({ foe, ...best, weak: best.weak || (fine && sore) });
     }
     // A fist stops at whatever it meets first, and what stands right next to that.
     return b.shape === 'punch' ? out.sort((x, y) => x.d - y.d).slice(0, 2) : out;
   }
 
-  private land(m: Move, b: Blow, last: boolean, aim: THREE.Vector3) {
+  private land(m: Move, b: Blow, last: boolean, aim: THREE.Vector3, bite = 0, bites = 1) {
     const { pilot, g, set, by, k: K } = this, hand = this.hand!, { color, len, side } = hand, { sprites } = g.view, { lock } = by, mine = by.mine, low = m === set.land;
     if (m.thrown) { this.hurl(m, aim); return; }
-    const at = pilot.center(new THREE.Vector3()), far = this.reach(b) * (low ? 1 + Math.min(0.5, this.fell / 70) : 1), close = lock && lock.center.distanceTo(at) - lock.reach < far * 1.3, dir = new THREE.Vector3().subVectors(close ? lock.center : aim, at).normalize();
+    const at = pilot.center(new THREE.Vector3()), far = this.reach(b) * (low ? 1 + Math.min(0.5, this.fell / 70) : 1), mark = lock ? this.nearest(lock, at) : null, close = mark && mark.gap < far * 1.3, dir = new THREE.Vector3().subVectors(close ? mark.p : aim, at).normalize();
     const flat = new THREE.Vector3(dir.x, 0, dir.z).normalize(), right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), way = b.way * (side === 'L' ? -1 : 1);
     // Where the blade comes from. A left hand cuts the other way around.
     const from = right.clone().applyAxisAngle(dir, side === 'L' ? -Math.PI - b.tilt : b.tilt).multiplyScalar(b.way), end = m.heavy && last, strong = end || b.share > 0.4 && m.heavy;
-    const power = this.power * m.power * b.share * (low ? 0.75 + Math.min(1.25, this.fell / 26) : 1), white = color.clone().lerp(WHITE, 0.3), ground = g.world.height(at.x, at.z), life = strong ? 0.34 : 0.24, size = (2.2 + len * 0.5) * K;
+    // What blows up or goes off with a blow is paid for by the edge.
+    const whole = this.power * m.power * b.share, power = (whole / bites) * (m.quirk === 'blast' ? 0.68 : m.quirk === 'volley' ? 0.75 : 1) * (low ? 0.75 + Math.min(1.25, this.fell / 26) : 1), white = color.clone().lerp(WHITE, 0.3), ground = g.world.height(at.x, at.z), life = strong ? 0.34 : 0.24, size = (2.2 + len * 0.5) * K;
     const arc = (axis: THREE.Vector3, across: THREE.Vector3, k: number, slow = 1) => {
       sprites.emit('sweep', at, { size: far * k, grow: 1.12, color, life: life * slow, axis, side: across, vel: pilot.vel, drag: 4 });
       sprites.emit('sweep', at, { size: far * k * 0.72, grow: 1.2, color: white, life: life * 0.72 * slow, axis, side: across, vel: pilot.vel, drag: 4 });
     };
+
+    // The first bite is a cut like any other. After that it only chews.
+    if (bite) {
+      for (const h of this.caught(b, at, dir, far)) {
+        g.bite(h.foe, power, h.at, dir, from, size * 0.35, color, false, mine, this.extra, h.weak, 0.015);
+        for (let i = 0; i < 5; i++) sprites.emit('spark', h.at, { size: 0.13 * Math.sqrt(K), color: i % 2 ? color : WHITE, life: 0.35, vel: dir.clone().multiplyScalar(-16).addScaledVector(scatter(), 15), gravity: 34, drag: 1.5 });
+      }
+      g.sound.play('hiss', at, 0.7); this.shake(0.07);
+      return;
+    }
 
     switch (b.shape) {
       case 'arc': arc(dir, from, strong ? 1.05 : 0.95); break;
@@ -286,8 +326,12 @@ export class Melee {
       this.shake(low ? 0.6 : 0.42);
     }
     if (hand.mount && strong) this.trigger(hand.mount);
+    if (m.quirk === 'volley') this.volley(at, dir, whole);
 
-    for (const { foe, at: spot } of this.caught(b, b.shape === 'slam' ? at.clone().addScaledVector(flat, low ? 0 : far * 0.35).setY(at.y - 2) : at, dir, far)) g.bite(foe, power, spot, dir, b.shape === 'thrust' || b.shape === 'punch' ? dir : from, size * (b.shape === 'punch' ? 0.6 : 1), color, strong, mine);
+    const hit = this.caught(b, b.shape === 'slam' ? at.clone().addScaledVector(flat, low ? 0 : far * 0.35).setY(at.y - 2) : at, dir, far), ram = m.quirk === 'ram' && strong;
+    for (const { foe, at: spot, weak } of hit) g.bite(foe, power, spot, dir, b.shape === 'thrust' || b.shape === 'punch' ? dir : from, size * (b.shape === 'punch' ? 0.6 : 1), color, strong, mine, this.extra, weak || ram, strong ? 0.115 : 0.055 * Math.min(1, b.share * 2)); // many small cuts would stop the clock for longer than one big one
+    if (m.quirk === 'blast') this.erupt(hit[0]?.at ?? at.clone().addScaledVector(b.shape === 'slam' ? flat : dir, low ? 0 : far * 0.7), whole);
+    if (ram && hit[0]) this.stake(hit[0].at, dir);
     this.hew(at.clone().addScaledVector(b.shape === 'spin' ? flat : dir, far * 0.6), far * 0.3, power, color, dir);
     if (m.wave && last) this.crescent(at, dir, from, size * 1.35, power * 0.5, 0.75);
 
@@ -299,8 +343,8 @@ export class Melee {
 
   private shake(v: number) { if (this.by.mine) this.g.rig.shake(v); }
 
-  private crescent(at: THREE.Vector3, dir: THREE.Vector3, side: THREE.Vector3, size: number, damage: number, life: number) {
-    this.g.shots.fire({ mine: this.by.mine, look: 'slash', p: at.clone().addScaledVector(dir, 3 * this.k), v: dir.clone().multiplyScalar(88), damage, size, color: this.hand!.color, life, r: size * 0.75, pierce: true, side });
+  private crescent(at: THREE.Vector3, dir: THREE.Vector3, side: THREE.Vector3, size: number, damage: number, life: number, speed = 88) {
+    this.g.shots.fire({ mine: this.by.mine, look: 'slash', p: at.clone().addScaledVector(dir, 3 * this.k), v: dir.clone().multiplyScalar(speed), damage, size, color: this.hand!.color, life, r: size * 0.75, pierce: true, side, extra: this.extra });
   }
 
   /** A blade that meets a wall leaves a mark on it. */
@@ -322,15 +366,74 @@ export class Melee {
     }
   }
 
-  /** For a build without launchers: a cut that keeps going. */
+  /** The charge in a weapon that blows up where it lands. */
+  private erupt(at: THREE.Vector3, whole: number) {
+    const { g, k, hand } = this, r = 5 + 6 * k, color = hand!.color;
+    g.effects.explode(at, r * 0.75, color); g.effects.shockwave(at.clone().setY(g.world.height(at.x, at.z)), r * 1.8, color, 0.35);
+    g.sound.boom(at, r * 0.5); this.shake(0.3);
+    if (this.by.mine) g.blast(at.clone(), r, whole * 0.45, null, this.kind.shock);
+  }
+
+  /** A handful of shot from the gun in the blade. It carries much further than the edge. */
+  private volley(at: THREE.Vector3, dir: THREE.Vector3, whole: number) {
+    const { g, hand, k } = this, { color } = hand!, from = at.clone().addScaledVector(dir, 4 * k);
+    if (hand!.mount) this.trigger(hand!.mount);
+    for (let i = 0; i < 6; i++) g.shots.fire({ mine: this.by.mine, look: 'bolt', p: from, v: dir.clone().addScaledVector(scatter(), 0.07).normalize().multiplyScalar(170), damage: whole * 0.065, size: 0.6 * Math.sqrt(k), color, life: 0.34, r: 0.5, range: 26, far: 0.4, extra: this.extra });
+    g.sound.play('scatter', from, 1);
+  }
+
+  /** Something has gone all the way through, and out on the other side. */
+  private stake(at: THREE.Vector3, dir: THREE.Vector3) {
+    const { g, k, hand } = this, { sprites } = g.view, { color } = hand!, turn = across(dir);
+    sprites.emit('beam', at.clone().addScaledVector(dir, -5 * k), { size: 1.1 * k, color: WHITE, life: 0.2, axis: dir.clone().multiplyScalar(26 * k) }); sprites.emit('beam', at.clone().addScaledVector(dir, -5 * k), { size: 2.6 * k, color, life: 0.26, axis: dir.clone().multiplyScalar(22 * k) });
+    for (const n of [0, 1, 2]) sprites.emit('pulse', at.clone().addScaledVector(dir, (3 + n * 6) * k), { size: (4.4 - n) * k, grow: 2.2, color, life: 0.2 + n * 0.07, ...turn });
+    g.sound.play('rail', at, 1.2); this.shake(0.4);
+  }
+
+  /** For a build without launchers: what leaves the blade and keeps going. Each kind of blade has its own, see `content/blades.ts`. */
   sever(aim: THREE.Vector3) {
-    const { pilot, g, hand } = this;
+    const { pilot, g, hand, kind: { wave, shock }, extra } = this, { mine } = this.by;
     if (!hand) return;
-    const at = pilot.center(new THREE.Vector3()), dir = aim.clone().sub(at).normalize(), side = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), size = (5 + hand.len * 0.8) * Math.sqrt(this.k);
-    pilot.actor.unit.act(clips.level, hand.limb, hand.side);
+    const at = pilot.center(new THREE.Vector3()), dir = aim.clone().sub(at).normalize(), flat = new THREE.Vector3(dir.x, 0, dir.z).normalize(), side = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), K = Math.sqrt(this.k), { color } = hand;
+    const { n = 1, gap = 0, fan = 0, tilt = 0, big = 1, fast = 1 } = wave, total = (this.power / EDGE) * SALVO * wave.load, size = (5 + hand.len * 0.8) * K * big, clip = this.style === 'fist' && wave.way !== 'quake' ? 'ram' : wave.way === 'cuts' && gap && n > 2 ? 'flurry' : SENDS[wave.way];
+    const then = (wait: number, act: () => void) => this.later.push({ at: this.clock + wait, act });
+    pilot.actor.unit.act(clips[clip], hand.limb, hand.side);
     g.sound.play('cleave', at, 1.3);
-    this.crescent(at, dir, side, size, this.power * 3.4, 1.15);
-    if (this.by.mine) g.rig.swing(1.5, 1);
+    if (wave.way === 'cuts') for (let i = 0; i < n; i++) then(i * gap, () => {
+      const from = pilot.center(new THREE.Vector3()), out = dir.clone().applyAxisAngle(UP, (i - (n - 1) / 2) * fan);
+      this.crescent(from, out, side.clone().applyAxisAngle(UP, (i - (n - 1) / 2) * fan).applyAxisAngle(out, i * tilt), size, (total / n) * (fan ? 1.2 : 1), 1.15 / Math.sqrt(fast), 88 * fast);
+      if (i) g.sound.play('swing', from, 1);
+    });
+    else if (wave.way === 'quake') {
+      const hits = new Map<Foe, number>(), r = 9 * K * big;
+      for (let i = 0; i < 8; i++) then(0.16 + i * 0.055, () => {
+        const p = at.clone().addScaledVector(flat, (7 + i * 9) * K);
+        p.y = g.world.height(p.x, p.z);
+        g.effects.explode(p, r * 0.5, color); g.effects.shockwave(p, r * 1.3, color, 0.3); g.effects.scorch(p, r * 0.6, color); g.view.spark(p, 16, color, 0.12);
+        g.sound.boom(p, 3); this.shake(0.2);
+        if (!mine) return;
+        // Whoever is wide stands on more than one crack, but only two of them count.
+        for (const f of [...g.foes.live]) if (f.solid && (hits.get(f) ?? 0) < 2 && f.balls.some((b) => b.p.distanceTo(p) < b.r + r)) { hits.set(f, (hits.get(f) ?? 0) + 1); g.strike(f, total * 0.55, p.clone().lerp(f.center, 0.4), UP.clone(), false, extra); }
+        g.world.blast(p, r * 0.6, total * 0.12);
+      });
+    } else if (wave.way === 'lance') for (let i = 0; i < n; i++) then(0.12 + i * 0.03, () => {
+      const from = pilot.center(new THREE.Vector3()), out = dir.clone().applyAxisAngle(UP, (i - (n - 1) / 2) * fan);
+      g.shots.beam(from.addScaledVector(out, 3 * this.k), out, 95 * K, (total * 1.1) / n, 2.2 * K * big, color, mine, { pierce: true, big: 1.5, extra });
+      g.sound.play('rail', from, 1);
+    });
+    else if (wave.way === 'shell') then(0.14, () => {
+      const from = pilot.center(new THREE.Vector3()).addScaledVector(dir, 4 * this.k);
+      g.shots.fire({ mine, look: 'shell', p: from, v: dir.clone().multiplyScalar(105), damage: total * 0.9, size: 1.5 * K * big, color, life: 1.3, r: 1.2 * K, splash: 10 * K * big, turn: 1.6, top: 105, target: this.by.lock, extra });
+      g.effects.muzzle(from, dir, 2.6 * K, color); g.sound.play('cannon', from, 1.4);
+    });
+    else then(0.2, () => {
+      const heart = pilot.center(new THREE.Vector3()), r = (15 + hand.len * 1.2) * K * big, axis = flat.clone();
+      for (const s of [1, -1]) for (const w of [1, 0.75]) g.view.sprites.emit('sweep', heart, { size: r * w * 0.8, grow: 1.35, color, life: 0.4, axis: axis.clone().multiplyScalar(s), side: new THREE.Vector3(-flat.z, 0, flat.x).multiplyScalar(s) });
+      g.view.sprites.emit('ring', heart, { size: r * 0.5, grow: 2.4, color, life: 0.35 }); g.effects.shockwave(heart.clone().setY(g.world.height(heart.x, heart.z)), r * 1.5, color, 0.45);
+      g.sound.play('cleave', heart, 1.6);
+      if (mine) { g.blast(heart, r, total * 1.25, null, shock); for (const f of g.foes.live) if (f.solid && extra.burn && f.center.distanceTo(heart) - f.reach < r) g.ignite(f, total * 0.1 * extra.burn, extra.burn, color); }
+    });
+    if (mine) g.rig.swing(1.5, 1);
     this.shake(0.4);
   }
 
@@ -370,7 +473,7 @@ export class Melee {
       const ball = foe.balls.find((b) => b.p.distanceTo(d.at) < b.r + (3.4 + this.hand!.len * 0.45) * Math.sqrt(this.k));
       if (!ball) continue;
       d.hits.set(foe, { n: h.n + 1, at: d.age });
-      g.bite(foe, d.damage, d.at.clone().lerp(ball.p, 0.6), d.at.clone().sub(was).normalize(), side, 3, color, false, by.mine);
+      g.bite(foe, d.damage, d.at.clone().lerp(ball.p, 0.6), d.at.clone().sub(was).normalize(), side, 3, color, false, by.mine, this.extra, !!ball.weak);
     }
     return true;
   }

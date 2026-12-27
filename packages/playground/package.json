@@ -11,6 +11,7 @@
     "build": "tsc --noEmit && vite build && vite build --ssr src/server/main.ts",
     "start": "node dist/server/main.js",
     "preview": "npm run build && npm run start",
+    "balance": "node tools/run.mjs balance",
     "bots": "node --experimental-transform-types --no-warnings tools/bots.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsc --noEmit && vitest run"

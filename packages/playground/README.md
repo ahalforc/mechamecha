@@ -13,6 +13,7 @@ npm install
 npm run dev                  # http://localhost:5183, page and battle in one
 npm run bots -- 6            # six players who are not there, to see what a crowd looks like
 WAVE=5 npm run dev           # start right at the first kaiju
+npm run balance -- fights 5  # simulated fights against the first kaiju, see "Tuning" below
 npm run build && npm start   # the real thing, http://localhost:6001. PORT changes that
 ```
 
@@ -39,7 +40,8 @@ What a build can do comes from its parts and stats:
 | emitter | the formation of a swarm: spear, gate, nova or hammer |
 | fabricators, `guard` | how fast lost drones are replaced, and how much of a blow they take for the core |
 | flak, escorts | shoot by themselves, and stop some of what comes in |
-| `armor`, `mobility`, `mass`, `thrust` | integrity, speed, how fast energy comes back |
+| `armor`, `mobility`, `thrust` | integrity, speed, how fast energy comes back |
+| `mass` | the weight. A light machine starts, turns, dashes and jumps better. A heavy one takes less of a blow while it swings, and a heavy mech hurts small monsters by landing on them |
 
 ## Controls
 
@@ -54,7 +56,7 @@ What a build can do comes from its parts and stats:
 | `Shift` | dash, hold to boost | dash, hold to sprint. In the air: dash and fly where you look | afterburner | afterburner |
 | `Space` `C` | jump, hold to fly, drop | jump, hop, hold to rise; slide, drop | climb, dive | climb, dive |
 
-`Q` is overdrive, once SYNC is full: double damage for nine seconds. `B` changes the machine, `Tab` shows who is here and
+`Q` is overdrive, once SYNC is full: for nine seconds all weapons hit much harder and load faster. `B` changes the machine, `Tab` shows who is here and
 their scores, `Esc` the menu with mouse speed, sound, frame rate and detail. The battle does not wait.
 
 ### Moving an exo
@@ -93,7 +95,35 @@ The keys are the same for all of them:
 A press that comes a little early waits for its turn. With something in the sights the machine closes in by itself, just far
 enough. Scythes, twinblades and polearms have a move that throws the weapon, and it comes back.
 
-Weapons keep their own time. Clicking faster than a gun can load does nothing, so hold the button.
+Within a school every weapon fights in its own way too: a chainsaw grinds, a gunblade fires as it cuts, a pile bunker goes off,
+a rapier needles. Each has its own pace, reach and moves, and its own wave for the right mouse button if the build has no missiles.
+
+Getting hurt up close is not the end of it. The pale end of the integrity bar is what a blade can still win back: land blows
+before it fades.
+
+### Guns
+
+No two guns are alike. Each has its own rhythm, spread, speed, magazine and range, and some do more than hit: shells burst,
+arcs jump over, rails go through. A shotgun is worth little across a street, and a long rifle little at arm's length. The
+hangar says in a line what each one is for. Weapons keep their own time. Clicking faster than a gun can load does nothing, so
+hold the button.
+
+### Fighting a kaiju
+
+A kaiju fights in three parts. At each notch of its bar it roars, can hardly be hurt while it does, drops repair cells, and
+goes on faster and with longer strings of attacks. After every string it has to catch its breath, and that is the time to hit it.
+
+The thin bar below is its balance. Heavy hits fill it, and it empties when nobody pushes. When it is full the kaiju goes down
+for five seconds, takes half as much again, and drops more cells. It is harder to throw each time.
+
+The word after its name says how it fights:
+
+| temper | |
+| --- | --- |
+| STALKER | fast and always close. Easier to throw |
+| BULWARK | slow, tough and hard to throw. Hits the ground |
+| STORMCALLER | keeps away and calls things down from the sky. Easiest to throw, for whoever gets there |
+| BERSERKER | harmless at first. The more it is hurt, the faster it gets |
 
 A swarm has a core with about the integrity of a mech, and only the core can be hit. Drones that are at home take part of
 every blow and are lost by it, those that are out cannot. Knowing when to call them back is what flying one is about.
@@ -107,7 +137,9 @@ src/
   main.ts       the page: loop, join screen, menu
   roster.ts     the catalogues, reading builds, random builds
   content/      monsters, kaiju, waves, cities, sectors: mostly numbers, the place to start tuning
-    melee.ts    the schools: which moves there are, how fast, how far, how hard
+    weapons.ts  every gun, launcher, prow and drone: rhythm, range, spread, what it does besides hitting
+    blades.ts   every blade: its moves, pace, reach and wave
+    melee.ts    the schools that the blades start from: which moves there are, how fast, how far, how hard
   monsters/     models of the small monsters, made with the same PartBuilder as the mechs
   scenery/      houses, landmarks, bridges, trees, rocks, the landing pad
   net/
@@ -136,7 +168,10 @@ src/
   ui/           hangar and head-up display
   engine/       copy of the shared engine       } made by `npm run engine:sync` in the root,
   models/       copies of the five catalogues  } so edit the originals instead
-tools/bots.ts   players who are not there
+tools/
+  bots.ts       players who are not there
+  sim.ts        a whole fight without a screen: the real machines, weapons and battle, and players who dodge most of the time
+  balance.ts    measures with it, see below
 ```
 
 **Who decides what.** The server owns monsters, waves, buildings and scores, 40 steps a second, and sends 20 snapshots a
@@ -149,6 +184,22 @@ them. All bones of a machine go out in one, and so do all sparks. The meshes tha
 the scene. A fast screen gets every second or third refresh, close to 60 a second, unless the menu says otherwise. A computer
 that stays far below that gets bigger pixels and fewer shadow updates. If the browser does not use the graphics card, the join
 screen says so: then the processor paints every pixel, and no setting in here makes up for that.
+
+### Tuning
+
+```sh
+npm run balance -- guns mecha      # every gun by itself, against several targets
+npm run balance -- blades exo      # every blade: pace, reach, damage, waves
+npm run balance -- builds          # what the factory builds can do
+npm run balance -- fights 15 5     # five fights against the kaiju of wave 15, for each class and way to play
+```
+
+Damage is given in shares of what the build has per second, so 1 is a main gun that does its job. Players in there are
+decent and no more, so look at how the numbers compare, not at the seconds. The fights take chance along, so a few of them
+say little about small differences.
+
+**To add a weapon**, add its part in the editor it belongs to, sync, and give it a line in `content/weapons.ts` or
+`content/blades.ts`. The tests complain about one that has none, and about one that is the same as another.
 
 **To add a monster**, build its model in `src/monsters`, give it an entry in `content/wildlife.ts` and a brain in
 `server/brains.ts`, and put it into `content/waves.ts`. The tests check that the joints its brain moves exist.

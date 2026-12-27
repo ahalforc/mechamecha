@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GROUND, KAIJU_RIG, catalogue, kaijuKind, marksOf, type KaijuKind } from '../content/kaiju.ts';
+import { GROUND, KAIJU_RIG, OPEN, SHELL, catalogue, kaijuKind, marksOf, type KaijuKind } from '../content/kaiju.ts';
 import { modelOf, wildlife, type Species } from '../content/wildlife.ts';
 import { mix, mixTurn, type Moment } from '../net/link.ts';
 import { KAIJU, type FoePose, type FoeState, type Move, type Threat } from '../net/protocol.ts';
@@ -11,6 +11,8 @@ import { deployed, rigOf } from './rig-of.ts';
 import { ROW, type Coat } from './view.ts';
 
 const TREMBLE = new THREE.Vector3();
+
+export const softness = (f: { state: FoeState; move: Move; kaiju: unknown }) => (f.state === 'reel' ? OPEN : f.kaiju && f.move === 'roar' && (f.state === 'wind' || f.state === 'act') ? SHELL : 1);
 
 /** A monster as the page shows it. What it does is up to the server, see `server/brains.ts`. */
 export class Foe {
@@ -24,6 +26,9 @@ export class Foe {
   id = 0;
   /** 0..1 */
   hp = 1;
+  /** 0..1, how close it is to losing its balance, and how often it has changed its ways. */
+  strain = 0;
+  phase = 0;
   state: FoeState = 'gone';
   move: Move = '';
   /** Seconds in this state. */
@@ -79,6 +84,8 @@ export class Foe {
   /** Shots only count once it is out of the ground. */
   get solid() { return this.alive && !(this.state === 'arrive' && !this.kind.flies && this.t < 0.5); }
   get gone() { return this.state === 'gone'; }
+  /** Times the damage it takes right now: more when it is down, less while it roars. */
+  get soft() { return softness(this); }
   get index() { return this.actor.unit.instances[0]!.index; }
 
   /** World position of a point on one of its joints. */
@@ -105,7 +112,7 @@ export class Foe {
 
   private take(a: FoePose, b: FoePose, k: number) {
     const { actor, angles } = this, same = a.state === b.state;
-    this.state = a.state; this.move = a.move; this.t = same ? mix(a.t, b.t, k) : a.t + k * 0.05; this.hp = b.hp;
+    this.state = a.state; this.move = a.move; this.t = same ? mix(a.t, b.t, k) : a.t + k * 0.05; this.hp = b.hp; this.strain = mix(a.strain, b.strain, k); this.phase = b.phase;
     this.pos.set(mix(a.pos[0], b.pos[0], k), mix(a.pos[1], b.pos[1], k), mix(a.pos[2], b.pos[2], k));
     this.spot.set(mix(a.spot[0], b.spot[0], k), mix(a.spot[1], b.spot[1], k), mix(a.spot[2], b.spot[2], k));
     actor.yaw = mixTurn(a.yaw, b.yaw, k);

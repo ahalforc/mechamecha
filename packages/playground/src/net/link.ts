@@ -93,9 +93,10 @@ export class Link {
 
   /* ---- what the own machine does, collected and sent in one go ---- */
 
-  hit(foe: number, amount: number, weak: boolean, x: number, y: number, z: number) {
-    const i = this.hits.findIndex((h) => h[0] === foe && !!h[2] === weak), round = (v: number) => Math.round(v * 100) / 100;
-    if (i >= 0) this.hits[i] = [foe, round(this.hits[i]![1] + amount), weak ? 1 : 0, round(x), round(y), round(z)]; else this.hits.push([foe, round(amount), weak ? 1 : 0, round(x), round(y), round(z)]);
+  hit(foe: number, amount: number, weak: boolean, x: number, y: number, z: number, shock = amount) {
+    const i = this.hits.findIndex((h) => h[0] === foe && !!h[2] === weak), round = (v: number) => Math.round(v * 100) / 100, old = this.hits[i];
+    const now: Hit = [foe, round((old?.[1] ?? 0) + amount), weak ? 1 : 0, round(x), round(y), round(z), round((old?.[6] ?? 0) + shock)];
+    if (old) this.hits[i] = now; else this.hits.push(now);
   }
   break(prop: number, amount: number, x: number, z: number) { this.props.set(prop, [(this.props.get(prop)?.[0] ?? 0) + amount, x, z]); }
 
