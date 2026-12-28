@@ -81,7 +81,7 @@ export class Touch {
   }
 
   update() {
-    const { game: { arsenal, shield, sync, pilot, mode } } = this, show = this.on && mode === 'fight';
+    const { game: { arsenal, shield, sync, pilot, mode, input } } = this, show = this.on && mode === 'fight' && !input.pad;
     if (this.el.hidden === show) { this.el.hidden = !show; if (!show) this.clear(); }
     if (!show) return;
     const fill = (name: Name, v: number, off = v < 1) => { const b = this.buttons.get(name)!; b.style.setProperty('--v', v.toFixed(2)); b.classList.toggle('wait', off); };

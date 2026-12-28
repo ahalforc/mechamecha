@@ -1,4 +1,6 @@
-/** Keyboard, mouse and touch, read once per frame. */
+import type { Brand } from '../content/controls.ts';
+
+/** Keyboard, mouse, touch and controller, read once per frame. */
 export class Input {
   private down = new Set<string>();
   private fresh = new Set<string>();
@@ -10,6 +12,10 @@ export class Input {
   onRelease: () => void = () => {};
   /** Fingers instead of a mouse. Then nothing takes the pointer. */
   touch = false;
+  /** A controller instead of a mouse. Then nothing takes the pointer either. */
+  pad = false;
+  /** What is printed on the buttons of the controller that was used last. */
+  brand: Brand = 'xbox';
   /** Where the thumb stick is, right and forward, -1..1. */
   readonly stick = { x: 0, z: 0 };
   /** Radians per pixel. */
@@ -40,7 +46,7 @@ export class Input {
 
   /** Takes the pointer. Some places, such as an embedded browser, refuse. The game plays without it. */
   capture() {
-    if (this.locked || this.touch) return;
+    if (this.locked || this.touch || this.pad) return;
     try { void Promise.resolve(this.canvas.requestPointerLock()).catch(() => {}); } catch { /* same as above */ }
   }
 
@@ -54,7 +60,7 @@ export class Input {
   hit(...codes: string[]) { return codes.some((c) => this.fresh.has(c)); }
   axis(less: string, more: string) { return (this.down.has(more) ? 1 : 0) - (this.down.has(less) ? 1 : 0); }
 
-  /** A finger has moved this many pixels. */
+  /** A finger has moved this many pixels, or a stick as good as. */
   turn(dx: number, dy: number) { this.dx += dx; this.dy += dy; }
 
   /** How far the view should turn, in radians. */

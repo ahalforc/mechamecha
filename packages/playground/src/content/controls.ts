@@ -1,8 +1,10 @@
 import type { Craft } from '../roster.ts';
 
-/** One thing a player can do: the key, the button on a touch screen, and what happens. */
+/** One thing a player can do: the key, the button on a controller and on a touch screen, and what happens. */
 export interface Bind {
   keys: readonly string[];
+  /** By the names on an Xbox controller. `padName` turns them into those of another make. */
+  pad: readonly string[];
   touch: string;
   does: string;
   /** Two or three words for the line at the bottom of the screen when a sortie starts. Left out, it is not shown there. */
@@ -10,58 +12,84 @@ export interface Bind {
 }
 export interface Section { name: string; binds: readonly Bind[] }
 
-const bind = (keys: string, touch: string, does: string, tip?: string): Bind => ({ keys: keys.split(' + '), touch, does, ...(tip ? { tip } : {}) });
+const bind = (keys: string, pad: string, touch: string, does: string, tip?: string): Bind => ({ keys: keys.split(' + '), pad: pad.split(' / '), touch, does, ...(tip ? { tip } : {}) });
 
-const LOOK = bind('MOUSE', 'drag the right half', 'Aim. The arrow keys work too', 'aim');
+/**
+ * The buttons of a controller in the order of the browser's standard layout, and the key that each one stands for in a
+ * fight. Whatever has to be held while aiming is under a finger that is not on the right stick: up on RB, down on L3.
+ */
+export const PAD = [
+  ['A', 'Space'], ['B', 'KeyC'], ['X', 'KeyE'], ['Y', 'KeyF'], ['LB', 'ShiftLeft'], ['RB', 'Space'], ['LT', 'KeyV'], ['RT', 'KeyJ'],
+  ['VIEW', 'Tab'], ['MENU', 'Escape'], ['L3', 'KeyC'], ['R3', 'KeyR'], ['D-PAD UP', 'KeyQ'], ['D-PAD DOWN', ''], ['D-PAD LEFT', ''], ['D-PAD RIGHT', ''],
+] as const;
+export type PadButton = (typeof PAD)[number][0];
+export const padIndex = (name: PadButton) => PAD.findIndex(([n]) => n === name);
+
+/** Who made a controller decides what is printed on it. The places of the buttons are the same. */
+export type Brand = 'xbox' | 'sony' | 'nintendo';
+const PRINT: Record<Brand, Record<string, string>> = {
+  xbox: {},
+  sony: { A: '×', B: '○', X: '□', Y: '△', LB: 'L1', RB: 'R1', LT: 'L2', RT: 'R2', VIEW: 'CREATE', MENU: 'OPTIONS' },
+  nintendo: { A: 'B', B: 'A', X: 'Y', Y: 'X', LB: 'L', RB: 'R', LT: 'ZL', RT: 'ZR', VIEW: 'MINUS', MENU: 'PLUS' },
+};
+export const padName = (text: string, brand: Brand) => text.replace(/\b(?:A|B|X|Y|LB|RB|LT|RT|VIEW|MENU)\b/g, (name) => PRINT[brand][name] ?? name);
+/** From what the browser calls it: a name, or the numbers of maker and product. */
+export function brandOf(id: string): Brand {
+  if (/xbox|xinput|045e/i.test(id)) return 'xbox';
+  if (/057e|nintendo|joy-con|pro controller/i.test(id)) return 'nintendo';
+  return /054c|playstation|dualshock|dualsense|wireless controller/i.test(id) ? 'sony' : 'xbox';
+}
+
+const LOOK = bind('MOUSE', 'right stick', 'drag the right half', 'Aim. The arrow keys work too', 'aim');
 const GENERAL: Section = {
   name: 'GENERAL', binds: [
-    bind('Q', 'DRIVE', 'Overdrive, once SYNC is at 100%. More damage and speed for a few seconds', 'overdrive'),
-    bind('B', 'MENU', 'Back to the hangar'), bind('TAB', 'MENU', 'Scores'), bind('M', 'MENU', 'Sound on or off'), bind('ESC', 'MENU', 'Menu. The battle keeps running', 'menu'),
+    bind('Q', 'D-PAD UP', 'DRIVE', 'Overdrive, once SYNC is at 100%. More damage and speed for a few seconds', 'overdrive'),
+    bind('B', 'MENU', 'MENU', 'Back to the hangar'), bind('TAB', 'VIEW', 'MENU', 'Scores'), bind('M', 'MENU', 'MENU', 'Sound on or off'), bind('ESC', 'MENU', 'MENU', 'Menu. The battle keeps running', 'menu'),
   ],
 };
 const SHIELD: Section = {
   name: 'DEFENSE', binds: [
-    bind('V', 'SHIELD', 'Hold to raise the shield. It drains while it is up and recharges while it is down', 'shield'),
-    bind('V at the last moment', 'SHIELD', 'Parry. A hit within a quarter second of raising the shield does no damage and hurts the attacker'),
+    bind('V', 'LT', 'SHIELD', 'Hold to raise the shield. It drains while it is up and recharges while it is down', 'shield'),
+    bind('V at the last moment', 'LT at the last moment', 'SHIELD', 'Parry. A hit within a quarter second of raising the shield does no damage and hurts the attacker'),
   ],
 };
 const MELEE = [
-  bind('E', 'BLADE', 'Light attack. Press again or hold to continue the combo', 'light attack'),
-  bind('F', 'HEAVY', 'Heavy attack. It changes with the number of light attacks before it. Middle click works too', 'heavy attack'),
+  bind('E', 'X', 'BLADE', 'Light attack. Press again or hold to continue the combo', 'light attack'),
+  bind('F', 'Y', 'HEAVY', 'Heavy attack. It changes with the number of light attacks before it. Middle click works too', 'heavy attack'),
 ];
 
 export const CONTROLS: Record<Craft, readonly Section[]> = {
   mecha: [
     { name: 'MOVEMENT', binds: [
-      bind('W A S D', 'left stick', 'Move', 'move'), LOOK, bind('SHIFT', 'DASH', 'Tap to dash, hold to boost. Hits pass through you at the start of a dash', 'dash'),
-      bind('SPACE', 'UP', 'Tap to jump, hold to fly. Press it against a wall to kick off', 'jump, fly'), bind('C', 'DOWN', 'Drop faster'),
+      bind('W A S D', 'left stick', 'left stick', 'Move', 'move'), LOOK, bind('SHIFT', 'LB', 'DASH', 'Tap to dash, hold to boost. Hits pass through you at the start of a dash', 'dash'),
+      bind('SPACE', 'A / RB', 'UP', 'Tap to jump, hold to fly. Press it against a wall to kick off', 'jump, fly'), bind('C', 'B / L3', 'DOWN', 'Drop faster'),
     ] },
-    { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'FIRE', 'Main guns. J works too', 'guns'), bind('RIGHT CLICK', 'SALVO', 'Missiles, or a special cut if the build has no launchers. R works too', 'missiles'), ...MELEE] },
+    { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'RT', 'FIRE', 'Main guns. J works too', 'guns'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Missiles, or a special cut if the build has no launchers. R works too', 'missiles'), ...MELEE] },
     SHIELD, GENERAL,
   ],
   exo: [
     { name: 'MOVEMENT', binds: [
-      bind('W A S D', 'left stick', 'Move', 'move'), LOOK, bind('SHIFT', 'DASH', 'Tap to dash, hold to sprint. A sprint carries you along walls and up them', 'dash'),
-      bind('SHIFT in the air', 'DASH', 'Dash to where you look. Hold to fly there'), bind('SPACE', 'UP', 'Jump. Press again in the air for a hop, hold to rise', 'jump, hop'),
-      bind('C', 'DOWN', 'Slide on the ground, drop in the air. A jump out of a slide goes furthest', 'slide'),
+      bind('W A S D', 'left stick', 'left stick', 'Move', 'move'), LOOK, bind('SHIFT', 'LB', 'DASH', 'Tap to dash, hold to sprint. A sprint carries you along walls and up them', 'dash'),
+      bind('SHIFT in the air', 'LB in the air', 'DASH', 'Dash to where you look. Hold to fly there'), bind('SPACE', 'A / RB', 'UP', 'Jump. Press again in the air for a hop, hold to rise', 'jump, hop'),
+      bind('C', 'B / L3', 'DOWN', 'Slide on the ground, drop in the air. A jump out of a slide goes furthest', 'slide'),
     ] },
-    { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'FIRE', 'Floating guns. J works too', 'guns'), bind('RIGHT CLICK', 'SALVO', 'Missiles, or a special cut if the build has no launchers. R works too', 'missiles'), ...MELEE] },
+    { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'RT', 'FIRE', 'Floating guns. J works too', 'guns'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Missiles, or a special cut if the build has no launchers. R works too', 'missiles'), ...MELEE] },
     SHIELD, GENERAL,
   ],
   dreadnought: [
-    { name: 'MOVEMENT', binds: [bind('W S', 'left stick', 'Throttle. It stays where you leave it', 'throttle'), bind('A D', 'left stick', 'Turn', 'turn'), LOOK, bind('SPACE', 'UP', 'Climb', 'climb'), bind('C', 'DOWN', 'Dive', 'dive'), bind('SHIFT', 'DASH', 'Afterburner', 'afterburner')] },
-    { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'FIRE', 'All batteries that can turn to the target. J works too', 'batteries'), bind('RIGHT CLICK', 'SALVO', 'Missiles, or fighters. R works too', 'missiles'), bind('E', 'PROW', 'The gun in the bow. Without one, a broadside. F works too', 'prow gun'), bind('no key', 'automatic', 'Flak fires at whatever comes close')] },
+    { name: 'MOVEMENT', binds: [bind('W S', 'left stick', 'left stick', 'Throttle. It stays where you leave it', 'throttle'), bind('A D', 'left stick', 'left stick', 'Turn', 'turn'), LOOK, bind('SPACE', 'A / RB', 'UP', 'Climb', 'climb'), bind('C', 'B / L3', 'DOWN', 'Dive', 'dive'), bind('SHIFT', 'LB', 'DASH', 'Afterburner', 'afterburner')] },
+    { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'RT', 'FIRE', 'All batteries that can turn to the target. J works too', 'batteries'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Missiles, or fighters. R works too', 'missiles'), bind('E', 'X', 'PROW', 'The gun in the bow. Without one, a broadside. F works too', 'prow gun'), bind('no key', 'automatic', 'automatic', 'Flak fires at whatever comes close')] },
     SHIELD, GENERAL,
   ],
   swarm: [
-    { name: 'MOVEMENT', binds: [bind('W S', 'left stick', 'Throttle. It stays where you leave it', 'throttle'), bind('A D', 'left stick', 'Turn', 'turn'), LOOK, bind('SPACE', 'UP', 'Climb', 'climb'), bind('C', 'DOWN', 'Dive', 'dive'), bind('SHIFT', 'DASH', 'Afterburner', 'afterburner')] },
-    { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'FIRE', 'Hold to send the drones at the target, let go to call them back. At home they protect the core. J works too', 'send drones'), bind('RIGHT CLICK', 'SALVO', 'Some drones dive in and explode. They are rebuilt over time. R works too', 'dive bombers'), bind('E', 'FORM', 'Formation attack. Which one depends on the emitter. F works too', 'formation')] },
+    { name: 'MOVEMENT', binds: [bind('W S', 'left stick', 'left stick', 'Throttle. It stays where you leave it', 'throttle'), bind('A D', 'left stick', 'left stick', 'Turn', 'turn'), LOOK, bind('SPACE', 'A / RB', 'UP', 'Climb', 'climb'), bind('C', 'B / L3', 'DOWN', 'Dive', 'dive'), bind('SHIFT', 'LB', 'DASH', 'Afterburner', 'afterburner')] },
+    { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'RT', 'FIRE', 'Hold to send the drones at the target, let go to call them back. At home they protect the core. J works too', 'send drones'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Some drones dive in and explode. They are rebuilt over time. R works too', 'dive bombers'), bind('E', 'X', 'FORM', 'Formation attack. Which one depends on the emitter. F works too', 'formation')] },
     SHIELD, GENERAL,
   ],
 };
 
-/** The few that matter in the first minute. */
-export const tipsOf = (craft: Craft): readonly (readonly [string, string])[] => CONTROLS[craft].flatMap((s) => s.binds).flatMap((b) => (b.tip ? [[b.keys.join(' + '), b.tip] as const] : []));
+/** The few that matter in the first minute. With a controller in hand they name its buttons. */
+export const tipsOf = (craft: Craft, brand: Brand | null = null): readonly (readonly [string, string])[] => CONTROLS[craft].flatMap((s) => s.binds).flatMap((b) => (b.tip ? [[brand ? padName(b.pad[0]!, brand) : b.keys.join(' + '), b.tip] as const] : []));
 
 /** Keys to press for every move of a moveset, in the order in which they are easiest to learn. */
 export interface Combo { keys: readonly string[]; when: string }
@@ -74,3 +102,8 @@ export const COMBO = {
   rise: { keys: ['C + E'], when: 'on the ground' } as Combo,
   dive: { keys: ['C + E'], when: 'high in the air' } as Combo,
 };
+
+/** The keys of a fight on a controller. Down is L3 here, because in a combo B and X are too far apart for one thumb. */
+const ON_PAD: Record<string, string> = { E: 'X', F: 'Y', SHIFT: 'LB', C: 'L3', V: 'LT', 'L CLICK': 'RT', 'R CLICK': 'R3', 'RIGHT CLICK': 'R3' };
+/** A key, or several with a plus in between, by its name on what the player holds. */
+export const keyName = (keys: string, brand: Brand | null) => (brand ? padName(keys.split(' + ').map((k) => ON_PAD[k] ?? k).join(' + '), brand) : keys);

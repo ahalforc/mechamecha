@@ -9,11 +9,14 @@ button, input { touch-action: manipulation; }
   position: relative; height: 100%; color: var(--ink); /* Pixel fonts are only crisp at their native size: DotGothic16 at 16px, Silkscreen at 8 or 16. */
   font: 16px/18px DotGothic16, ui-monospace, monospace; user-select: none; -webkit-user-select: none;
 }
+.game.pad-on > canvas { cursor: none; }
 .game > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; touch-action: none; }
 .game .glass { pointer-events: none; }
 .game :where(button, input) { font: inherit; color: inherit; border-radius: 0; }
 .game :where(button) { background: none; border: 0; padding: 0; cursor: pointer; }
 .game :focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+/* Read from the sofa, so the focus is loud: light on dark things, dark on bright ones. */
+.pad-on :is(button, input):focus { outline: 2px solid #fff; outline-offset: -2px; box-shadow: inset 0 0 0 4px #000; }
 .panel { background: var(--fill); border: 1px solid var(--line); }
 .game b, .game strong { font-weight: 400; }
 .pix { font: 16px/1 Silkscreen, monospace; }
@@ -145,7 +148,8 @@ button, input { touch-action: manipulation; }
 .binds kbd { display: inline-block; padding: 0 6px; margin-right: 4px; }
 .binds td:nth-child(2) { color: var(--dim); white-space: nowrap; }
 .binds.moves td:nth-child(2) { color: var(--ink); }
-.binds.all th:nth-child(1) { width: 200px; } .binds.all th:nth-child(2) { width: 170px; }
+.binds.all th:nth-child(1) { width: 190px; } .binds.all th:nth-child(2) { width: 150px; } .binds.all th:nth-child(3) { width: 150px; }
+.binds.all td:nth-child(2) { color: var(--accent); white-space: normal; } .binds.all td:nth-child(3) { color: var(--dim); }
 .binds.moves td:nth-child(1) { width: 210px; } .binds.moves td:nth-child(2) { width: 220px; }
 .binds.foes td:nth-child(1) { width: 120px; } .binds.foes td:nth-child(2) { width: 90px; }
 .binds.matchups td:not(:first-child) { color: var(--ink); } .binds.matchups td.up { color: #5dffae; } .binds.matchups td.down { color: var(--warn); }
@@ -319,11 +323,15 @@ button, input { touch-action: manipulation; }
 .touch-on .points b { font-size: 16px; }
 .touch-on .flair { bottom: 40%; }
 
+/* ---- a controller ---- */
+.pad-help { position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); z-index: 6; display: flex; gap: 18px; white-space: nowrap; pointer-events: none; padding: 2px 10px; background: rgb(0 0 0 / .8); }
+.pad-help kbd { padding: 0 6px; margin-right: 6px; }
+
 /* ---- small screens ---- */
 @media (max-width: 900px), (max-height: 560px) {
   .news { display: none; }
   .banner b { font-size: 32px; }
-  .tips { display: none; }
+  .tips, .pad-help { display: none; }
   .vitals { width: 210px; }
   .arms { width: 190px; }
   .sheet { padding: 14px; }
@@ -376,6 +384,8 @@ button, input { touch-action: manipulation; }
   .binds td, .binds th { padding-right: 8px; }
   .binds :is(td, th) { width: auto !important; }
   .binds td:nth-child(2) { white-space: normal; }
+  /* Three ways to press a button are one too many here. */
+  .binds.all :is(td, th):nth-child(2) { display: none; }
   .scores td { padding-right: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .gauge.full, .vitals.low .hp b, .wipe.go { animation: none; } }

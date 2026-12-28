@@ -589,7 +589,7 @@ export class Game implements Shooter {
 
   private takeAim() {
     const { rig: { eye, dir }, pilot, foes, world } = this, far = world.layout.radius * 1.9, near = eye.distanceTo(pilot.center(v)) + NEAR[pilot.craft];
-    let best: Foe | null = null, least = (onFoot(pilot.craft) ? 0.085 : 0.07) * (this.input.touch ? 1.8 : 1); // a thumb is not a mouse
+    let best: Foe | null = null, least = (onFoot(pilot.craft) ? 0.085 : 0.07) * (this.input.touch || this.input.pad ? 1.8 : 1); // a thumb is not a mouse
     for (const f of foes.live) {
       if (!f.solid) continue;
       const to = v.subVectors(f.center, eye), d = to.length();

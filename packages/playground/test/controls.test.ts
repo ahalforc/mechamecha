@@ -9,10 +9,10 @@ import type { Style } from '../src/models/mecha/content/swings.ts';
 const PADS = ['left stick', 'drag the right half', 'automatic', 'MENU', 'FIRE', 'SALVO', 'BLADE', 'HEAVY', 'FORM', 'PROW', 'SHIELD', 'DASH', 'UP', 'DOWN', 'DRIVE'];
 
 describe('the controls page', () => {
-  it('names a key, a touch button and an action for everything, in every class', () => {
+  it('names a key, a controller button, a touch button and an action for everything, in every class', () => {
     for (const craft of CRAFTS) {
       const binds = CONTROLS[craft].flatMap((s) => s.binds), keys = binds.flatMap((b) => b.keys).join(' ');
-      for (const b of binds) { expect(PADS, `${craft} ${b.touch}`).toContain(b.touch); expect(b.does.length).toBeGreaterThan(2); }
+      for (const b of binds) { expect(PADS, `${craft} ${b.touch}`).toContain(b.touch); expect(b.pad.join('').length, `${craft} ${b.does}`).toBeGreaterThan(0); expect(b.does.length).toBeGreaterThan(2); }
       for (const key of ['MOUSE', 'LEFT CLICK', 'RIGHT CLICK', 'SHIFT', 'SPACE', 'V', 'Q', 'B', 'TAB', 'ESC']) expect(keys, `${craft} ${key}`).toContain(key);
       expect(tipsOf(craft).length).toBeGreaterThan(6);
     }

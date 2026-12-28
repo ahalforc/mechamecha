@@ -65,6 +65,8 @@ export class Hangar {
     this.say('');
     this.shop.open(craft, mine ? bp : { ...bp, name: this.unused(bp.name || 'UNNAMED') });
     this.draw();
+    // The button that was just pressed is gone. Keys and controllers go on where the work is.
+    this.shop.el.querySelector<HTMLElement>('.mounts .on')?.focus({ preventScroll: true });
   }
   /** A name that none of the own builds has yet. */
   private unused(name: string) {
@@ -82,7 +84,7 @@ export class Hangar {
     keep('guests', this.guests);
   }
   /** Whoever launches straight from the workshop keeps what they made. */
-  private launch = () => { if (this.was) { this.shop.flush(); this.closeShop(this.shop.bp); } this.fly(); };
+  launch = () => { if (this.was) { this.shop.flush(); this.closeShop(this.shop.bp); } this.fly(); };
 
   /** Takes a link, a code or JSON from one of the editors. */
   async take(text: string) {

@@ -6,7 +6,7 @@ import type { Foe } from '../game/foes.ts';
 import type { Game, Tag } from '../game/game.ts';
 import { onFoot } from '../game/hull.ts';
 import type { Ghost } from '../game/ghost.ts';
-import { tipsOf } from '../content/controls.ts';
+import { keyName, tipsOf } from '../content/controls.ts';
 
 /** Size of a pixel on the glass pane. The picture behind it may be coarser, but this has to stay readable. */
 const PIXEL = 2;
@@ -49,8 +49,14 @@ export class Hud {
   begin(accent: string) {
     this.accent = accent; this.ghost = 1; this.shown = 0;
     this.tips.className = 'tips';
-    this.guns[2]!.el.firstChild!.textContent = onFoot(this.game.pilot.craft) ? 'E  F' : 'E';
-    this.tips.replaceChildren(...tipsOf(this.game.pilot.craft).map(([k, v]) => h('span', {}, h('kbd', {}, k), v)));
+    this.label();
+  }
+
+  /** Names the keys, or the buttons of the controller if there is one in use. */
+  label() {
+    const { input, pilot: { craft } } = this.game, brand = input.pad ? input.brand : null;
+    [['L CLICK'], ['R CLICK'], onFoot(craft) ? ['E', 'F'] : ['E'], ['V']].forEach((keys, i) => { this.guns[i]!.el.firstChild!.textContent = keys.map((k) => keyName(k, brand)).join('  '); });
+    this.tips.replaceChildren(...tipsOf(craft, brand).map(([k, v]) => h('span', {}, h('kbd', {}, k), v)));
   }
 
   say(title: string, sub: string, kind = '') {
@@ -88,7 +94,7 @@ export class Hud {
     fill(this.energy, pilot.energy / 100);
     const over = pilot.overdrive > 0, full = game.sync >= 100;
     fill(this.sync, over ? pilot.overdrive / DRIVE.time : game.sync / 100); this.sync.classList.toggle('full', over || full);
-    put(this.syncText, over ? 'OVERDRIVE' : full ? (game.input.touch ? 'READY' : 'PRESS Q') : `${Math.floor(game.sync)}%`);
+    put(this.syncText, over ? 'OVERDRIVE' : full ? (game.input.pad ? 'PRESS D-PAD UP' : game.input.touch ? 'READY' : 'PRESS Q') : `${Math.floor(game.sync)}%`);
     // Right after a kaiju wave the count is still 0, but the next one is a whole round away.
     const { wave } = game, [k] = foes.next, far = wave.next === 0 && wave.rest ? 5 : wave.next, pack = wave.kaiju > 1 ? `${wave.kaiju} KAIJU` : '';
     put(this.wave, wave.level ? `WAVE ${wave.level}` : 'STAND BY'); put(this.left, wave.left ? `敵影 ${wave.left} HOSTILES` : '敵影なし CLEAR');

@@ -1,5 +1,5 @@
 import { BLADES, bladeOf, movesOf } from '../content/blades.ts';
-import { COMBO, CONTROLS, type Combo } from '../content/controls.ts';
+import { COMBO, CONTROLS, keyName, padName, type Combo } from '../content/controls.ts';
 import { TRAITS, gripOn, powerOn, type TraitId } from '../content/matchups.ts';
 import type { Move, Moveset } from '../content/melee.ts';
 import { SHIELDS, makes, type ShieldId } from '../content/shields.ts';
@@ -37,6 +37,11 @@ export class Guide {
   open(page: Page, closed: () => void = () => {}) { this.page = page; this.craft = this.game.pilot.craft; this.blade = null; this.closed = closed; this.el.hidden = false; this.draw(); this.el.querySelector<HTMLElement>('.shut')?.focus({ preventScroll: true }); }
   close() { if (!this.shown) return; this.el.hidden = true; this.el.replaceChildren(); this.closed(); }
 
+  /** Call when the player has changed from keys to a controller or back. */
+  refresh() { if (this.shown) this.draw(); }
+  /** A key by its name on what the player holds. */
+  private name(key: string) { const { pad, brand } = this.game.input; return keyName(key, pad ? brand : null); }
+
   private draw() {
     const { page } = this, tab = <T extends string>(all: readonly T[], on: T, set: (v: T) => void, text: (v: T) => string = (v) => v) => h('div', { class: 'tabs' }, all.map((v) => h('button', { class: v === on ? 'on' : '', onclick: () => { set(v); this.draw(); } }, text(v))));
     this.el.replaceChildren(h('div', { class: 'sheet book panel' },
@@ -48,8 +53,9 @@ export class Guide {
   }
 
   private keys() {
-    return CONTROLS[this.craft].map((s) => [h('h3', {}, s.name), h('table', { class: 'binds all' }, h('thead', {}, h('tr', {}, ['KEY', 'TOUCH', 'ACTION'].map((t) => h('th', {}, t)))),
-      h('tbody', {}, s.binds.map((b) => h('tr', {}, h('td', {}, b.keys.map(key)), h('td', {}, b.touch), h('td', {}, b.does)))))]).flat();
+    const { brand } = this.game.input;
+    return CONTROLS[this.craft].map((s) => [h('h3', {}, s.name), h('table', { class: 'binds all' }, h('thead', {}, h('tr', {}, ['KEY', 'CONTROLLER', 'TOUCH', 'ACTION'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, s.binds.map((b) => h('tr', {}, h('td', {}, b.keys.map(key)), h('td', {}, b.pad.map((p) => key(padName(p, brand)))), h('td', {}, b.touch), h('td', {}, b.does)))))]).flat();
   }
 
   private combos() {
@@ -57,15 +63,15 @@ export class Guide {
     const list = Object.keys(BLADES).filter((id) => registry.get(id)), styleOf = (id: string) => registry.template(id).fx.find((f) => f.def.kind === 'muzzle' && f.def.shot === 'slash')?.def.style as Style | undefined;
     if (!this.blade && !own) this.blade = list[0]!;
     const style = this.blade ? styleOf(this.blade) ?? 'sword' : 'sword', set: Moveset = this.blade ? movesOf(this.blade, style, style) : own!.set, kind = this.blade ? bladeOf(this.blade, style) : own!.kind;
-    const row = (m: Move, { keys, when }: Combo) => h('tr', {}, h('td', {}, keys.map((k) => h('kbd', {}, k))), h('td', {}, m.name), h('td', {}, [when, ...notes(m)].filter(Boolean).join(', ')));
+    const row = (m: Move, { keys, when }: Combo) => h('tr', {}, h('td', {}, keys.map((k) => h('kbd', {}, this.name(k)))), h('td', {}, m.name), h('td', {}, [when, ...notes(m)].filter(Boolean).join(', ')));
     const table = (name: string, rows: HTMLElement[]) => [h('h3', {}, name), h('table', { class: 'binds moves' }, h('tbody', {}, rows))];
     return [
-      h('p', {}, 'Press E for light attacks and F for a heavy one. F ends the combo, and which heavy attack you get depends on how many light ones came first. A dash cancels any move without losing the combo.'),
+      h('p', {}, `Press ${this.name('E')} for light attacks and ${this.name('F')} for a heavy one. ${this.name('F')} ends the combo, and which heavy attack you get depends on how many light ones came first. A dash cancels any move without losing the combo.`),
       h('div', { class: 'picks' }, own && h('button', { class: this.blade ? '' : 'on', onclick: () => { this.blade = null; this.draw(); } }, `YOURS: ${own.set.title}`), list.map((id) => h('button', { class: id === this.blade ? 'on' : '', onclick: () => { this.blade = id; this.draw(); } }, BLADES[id]!.title))),
       h('p', {}, `${set.title}: ${kind.say}.`),
       ...table('LIGHT', set.light.map((m, i) => row(m, COMBO.light(i + 1)))), ...table('HEAVY', set.heavy.map((m, i) => row(m, COMBO.heavy(i)))),
       ...table('IN THE AIR', [...set.air.map((m, i) => row(m, COMBO.air(i + 1))), row(set.airHeavy, COMBO.airHeavy)]),
-      ...table('SPECIAL', [row(set.dash, COMBO.dash), row(set.rise, COMBO.rise), row(set.dive, COMBO.dive), h('tr', {}, h('td', {}, h('kbd', {}, 'RIGHT CLICK')), h('td', {}, kind.wave.name), h('td', {}, `only without missile launchers, every ${kind.wave.load} s`))]),
+      ...table('SPECIAL', [row(set.dash, COMBO.dash), row(set.rise, COMBO.rise), row(set.dive, COMBO.dive), h('tr', {}, h('td', {}, h('kbd', {}, this.name('RIGHT CLICK'))), h('td', {}, kind.wave.name), h('td', {}, `only without missile launchers, every ${kind.wave.load} s`))]),
     ];
   }
 
@@ -84,7 +90,7 @@ export class Guide {
   private shields() {
     const { craft } = this, { registry } = catalogues[craft], parts = registry.all().flatMap((p) => { const m = makes(craft, p.id); return m ? [{ name: p.name, kind: m[0], worth: m[1] }] : []; }).sort((a, b) => b.worth - a.worth);
     return [
-      h('p', {}, 'Hold V to raise your shield. The parts on your machine decide which one you get and how much it takes. Raise it just before a hit to parry. A shield that runs out stays down until it is 40% full again.'),
+      h('p', {}, `Hold ${this.name('V')} to raise your shield. The parts on your machine decide which one you get and how much it takes. Raise it just before a hit to parry. A shield that runs out stays down until it is 40% full again.`),
       h('table', { class: 'binds' }, h('thead', {}, h('tr', {}, ['SHIELD', 'STOPS', 'LASTS', 'LOADS', ''].map((t) => h('th', {}, t)))), h('tbody', {}, (Object.keys(SHIELDS) as ShieldId[]).map((id) => { const s = SHIELDS[id]; return h('tr', {}, h('td', {}, s.name), h('td', {}, `${Math.round(s.cut * 100)}%`), h('td', {}, `${s.hold} s`), h('td', {}, `${s.load} s`), h('td', {}, s.say)); }))),
       h('h3', {}, `SHIELD PARTS: ${NAME[craft]}`),
       h('table', { class: 'binds' }, h('tbody', {}, parts.map((p) => h('tr', {}, h('td', {}, p.name), h('td', {}, SHIELDS[p.kind].name), h('td', {}, p.worth >= 0.7 ? 'strong' : p.worth >= 0.3 ? 'medium' : 'small'))))),

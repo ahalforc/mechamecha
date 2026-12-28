@@ -77,6 +77,32 @@ weapon, the enemy classes and the shields. Its texts are in `content/controls.ts
 the scores, `M` mutes, `Esc` opens the menu with aim speed, sound, frame rate, detail and touch controls. The game keeps
 running while the menu is open.
 
+### Controllers
+
+Connect one and press any button. The keyboard, the mouse or a finger takes over again as soon as it is used.
+
+| button | in a fight | everywhere else |
+| --- | --- | --- |
+| left stick | move, or throttle and turn | choose |
+| right stick | aim. "Aim speed" in the menu counts for it too | scroll |
+| `RT` `LT` | fire, shield | |
+| `LB` | dash, boost | previous tab |
+| `RB` | jump, fly, climb | next tab |
+| `A` | the same as `RB` | select |
+| `B`, `L3` | drop, slide, dive | `B` goes back |
+| `X` `Y` | light and heavy attack, or prow gun and formation | |
+| `R3` | missiles | |
+| D-pad | up starts overdrive | choose |
+| `VIEW` `MENU` | scores, menu | `MENU` launches or resumes |
+
+The page shows the names printed on Xbox, PlayStation and Nintendo controllers and goes by the place of a button, not by its
+letter. The bindings are in `content/controls.ts`. Text and colors still need a keyboard and a mouse. Whoever joins with a
+controller and has no name yet gets one like PILOT 47.
+
+Browsers know controllers only by the standard layout, so one that reports another layout is ignored. Some browsers, such as
+Firefox, hand out controllers only on `https` and `localhost`, so they do not work there for players who join through
+`http://` and your address.
+
 ### Phones and tablets
 
 On a touch screen the left half of the screen is a stick and the right half aims. Buttons for everything else sit around the
@@ -209,7 +235,7 @@ src/
   game/
     game.ts     what one page shows and what its player does
     ghost.ts    the machines of the other players
-    input.ts    keyboard, mouse and touch
+    input.ts    keyboard, mouse, touch and controller
     shield.ts   the shield: charge, blocking, parry
     edge.ts     the edge of the map
     pilot.ts  arsenal.ts    how machines move, and their weapons
@@ -223,7 +249,7 @@ src/
     shots.ts  effects.ts  sprites.ts  debris.ts  sound.ts  actor.ts  view.ts
     skin.ts     draws all bones of a machine in one go
     pace.ts     frame rate limit, and lower detail for slow computers
-  ui/           hangar, workshop, controls page, touch controls and head-up display
+  ui/           hangar, workshop, controls page, touch controls, controllers and head-up display
   engine/       copy of the shared engine       } made by `npm run engine:sync` in the root,
   models/       copies of the five catalogues  } so edit the originals instead
 tools/

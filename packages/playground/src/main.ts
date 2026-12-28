@@ -5,6 +5,7 @@ import { h } from './engine/ui/dom.ts';
 import { Game, type Mode } from './game/game.ts';
 import { Pace, Strain } from './game/pace.ts';
 import { NAME_LENGTH, cleanName } from './net/protocol.ts';
+import { Gamepads } from './ui/gamepad.ts';
 import { Guide } from './ui/guide.ts';
 import { Hangar } from './ui/hangar.ts';
 import { Hud } from './ui/hud.ts';
@@ -30,7 +31,32 @@ const coarse = matchMedia('(pointer: coarse)');
 const touch = new Touch(game, root, fingers === 'on' || (fingers === 'auto' && coarse.matches));
 coarse.addEventListener('change', () => { if (fingers === 'auto') touch.use(coarse.matches); });
 addEventListener('pointerdown', (e) => { if (fingers === 'auto' && (e.pointerType === 'touch') !== touch.on && e.pointerType !== 'pen') touch.use(e.pointerType === 'touch'); }, { capture: true });
-root.append(hud.glass, hud.el, touch.el, hangar.el, veil, guide.el, wipe, line);
+/** A controller goes through the same sheets and panels as a mouse. */
+const pad = new Gamepads(game, root, {
+  layer: () => (guide.shown ? guide.el : game.mode === 'down' ? null : !veil.hidden ? veil : !hangar.el.hidden ? hangar.el : null),
+  start: () => {
+    if (guide.shown) guide.close();
+    else if (game.mode === 'join') veil.querySelector('form')?.requestSubmit();
+    else if (game.mode === 'menu') game.resume();
+    else if (game.mode === 'hangar') hangar.launch();
+    else if (game.mode === 'down' && game.downFor > WAIT) launch();
+  },
+  back: () => {
+    if (guide.shown) guide.close();
+    else if (game.mode === 'menu') game.resume();
+    // B is also a button of the fight that was just lost, so it only counts a moment later.
+    else if (game.mode === 'down' && game.downFor > 1) game.toHangar();
+  },
+  hint: () => {
+    if (guide.shown) return [['LB RB', 'page'], ['right stick', 'scroll'], ['A', 'select'], ['B', 'close']];
+    if (game.mode === 'join') return [['A', 'select'], ['MENU', 'join']];
+    if (game.mode === 'menu') return [['A', 'select'], ['B', 'back to the battle']];
+    if (game.mode === 'down') return [['A', 'launch again'], ['B', 'change machine']];
+    return [['A', 'select'], ['LB RB', 'tabs'], ['MENU', 'launch']];
+  },
+  changed: () => { hud.label(); guide.refresh(); pad.help(); },
+});
+root.append(hud.glass, hud.el, touch.el, hangar.el, veil, guide.el, pad.el, wipe, line);
 game.sound.muted = recall('muted', false);
 game.input.sensitivity = recall('sensitivity', 0.0024);
 
@@ -58,7 +84,7 @@ function joinSheet() {
   const help = h('button', { type: 'button', class: 'btn' }, 'CONTROLS');
   help.onclick = () => guide.open('KEYS');
   const form = h('form', { class: 'sheet join panel' }, h('h2', {}, 'PLAYGROUND'), h('p', {}, 'Online co-op for up to 24 players. Pick a mech, exo, ship or drone swarm and fight waves of monsters. A kaiju attacks every fifth wave.'), field, go, help, software && h('p', { class: 'hint slow' }, NO_CARD));
-  form.onsubmit = (e) => { e.preventDefault(); const name = cleanName(field.value); if (!name) { field.focus(); return; } keep('name', name); game.enter(name); };
+  form.onsubmit = (e) => { e.preventDefault(); if (pad.on && !cleanName(field.value)) field.value = `PILOT ${10 + Math.floor(Math.random() * 90)}`; /* nothing to type with */ const name = cleanName(field.value); if (!name) { field.focus(); return; } keep('name', name); game.enter(name); };
   return form;
 }
 
@@ -89,7 +115,7 @@ let again: HTMLButtonElement | null = null;
 function lostSheet() {
   again = h('button', { onclick: launch, disabled: true }, 'LAUNCH AGAIN');
   return h('div', { class: 'sheet lost panel' }, h('h2', {}, 'SIGNAL LOST'), h('p', {}, `${game.pilot.bp.name || 'Your machine'} was destroyed. You keep your score.`),
-    h('div', { class: 'choices' }, again, h('button', { onclick: () => game.toHangar() }, 'CHANGE MACHINE')), !touch.on && h('p', { class: 'hint' }, h('kbd', {}, 'SPACE'), ' launch again  ', h('kbd', {}, 'B'), ' change machine'));
+    h('div', { class: 'choices' }, again, h('button', { onclick: () => game.toHangar() }, 'CHANGE MACHINE')), !touch.on && !pad.on && h('p', { class: 'hint' }, h('kbd', {}, 'SPACE'), ' launch again  ', h('kbd', {}, 'B'), ' change machine'));
 }
 
 game.onBanner = (title, sub, kind) => { if (game.mode !== 'join' && game.mode !== 'hangar') hud.say(title, sub, kind); };
@@ -148,6 +174,7 @@ function frame(now: number) {
 }
 /** One frame. Separate from the loop so that a test can run it by hand. */
 function tick(dt: number) {
+  pad.poll(dt);
   game.step(dt);
   if (game.mode === 'fight' || game.mode === 'menu' || game.mode === 'down') hud.update(dt);
   touch.update();
@@ -155,4 +182,4 @@ function tick(dt: number) {
   if (again && game.mode === 'down') { const left = WAIT - game.downFor; again.disabled = left > 0; again.textContent = left > 0 ? `LAUNCH AGAIN IN ${Math.ceil(left)}` : 'LAUNCH AGAIN'; }
 }
 requestAnimationFrame(frame);
-Object.assign(window, { game, hud, hangar, guide, touch, tick });
+Object.assign(window, { game, hud, hangar, guide, touch, pad, tick });
