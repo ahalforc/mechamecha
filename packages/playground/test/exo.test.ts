@@ -64,10 +64,10 @@ describe('the core', () => {
 describe('an exo next to a mech', () => {
   const mechs = catalogues.mecha.presets.map((bp) => tune('mecha', totalStats(catalogues.mecha.registry, resolve(catalogues.mecha.registry, loosen(bp.root))))), exos = presets.map((bp) => tune('exo', supplyOf(registry, rootOf(bp)).stats));
 
-  it('has far less integrity, a little less punch and more speed', () => {
+  it('has far less integrity, clearly less punch and more speed', () => {
     expect(middle(exos.map((t) => t.hp))).toBeLessThan(middle(mechs.map((t) => t.hp)) * 0.65);
     const punch = middle(exos.map((t) => t.damage)) / middle(mechs.map((t) => t.damage));
-    expect(punch).toBeGreaterThan(0.7); expect(punch).toBeLessThan(1);
+    expect(punch).toBeGreaterThan(0.6); expect(punch).toBeLessThan(0.82);
     expect(middle(exos.map((t) => t.speed))).toBeGreaterThan(middle(mechs.map((t) => t.speed)) * 1.2);
   });
 

@@ -290,7 +290,7 @@ describe('the battle', () => {
     const b = new Battle('fight'), p = join(b, 'ANNA'), q = join(b, 'BEN');
     p.say({ k: 'launch', machine: MECH }); q.say({ k: 'launch', machine: SHIP });
     const kinds = new Set<string>(), moves = new Set<string>();
-    for (const level of [4, 8, 13, 5, 10, 15, 20]) {
+    for (const level of [4, 8, 13, 14, 5, 10, 15, 20]) {
       b.skipTo(level);
       run(b, 45, () => {
         const a = b.time * 0.2;
@@ -302,7 +302,7 @@ describe('the battle', () => {
       expect(players).toHaveLength(2); expect(foes.length).toBeGreaterThan(0);
     }
     for (const s of p.snaps) for (const f of s.foes) { expect([...f.pos, f.yaw, f.hp].every(Number.isFinite), `${f.kind} ${f.state} ${f.move}`).toBe(true); expect(Math.hypot(f.pos[0], f.pos[2])).toBeLessThan(400); }
-    expect([...kinds].sort()).toEqual(['brute', 'colossus', 'kaiju', 'skitter', 'spitter', 'wraith', 'wyrm']);
+    expect([...kinds].sort()).toEqual(['brute', 'colossus', 'flicker', 'hive', 'kaiju', 'rampart', 'scarab', 'skitter', 'spitter', 'wraith', 'wyrm']);
     expect(p.of('wound').length + q.of('wound').length + p.of('cues').flatMap((c) => c.cues).filter((c) => c[0] === 'smite' || c[0] === 'shot').length).toBeGreaterThan(30);
     expect(moves.size).toBeGreaterThan(8);
     expect(JSON.stringify(p.of('cues'))).not.toContain('null'); // that is how a NaN looks in JSON

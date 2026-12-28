@@ -16,8 +16,8 @@ export interface Prop {
   n: number;
   /** A mesh of its own, for landmarks and for houses that are coming down. Null on the server. */
   mesh: THREE.Mesh | null;
-  /** Its share of the mesh of its quarter, for houses. */
-  part: { mesh: THREE.Mesh; from: number; count: number; plot: Plot } | null;
+  /** Its share of the mesh of its quarter, for houses, trees, cars and boats. Only a house has a plot, and leaves rubble. */
+  part: { mesh: THREE.Mesh; from: number; count: number; plot: Plot | null } | null;
   x: number;
   z: number;
   /** Half its width along its own X and Z, and `c`, `s` for the way it is turned. Round things have none, only a radius. */
@@ -25,8 +25,14 @@ export interface Prop {
   c: number;
   s: number;
   round: number;
-  /** About as wide as this. With 0 it can be walked through. */
+  /** About as wide as this. */
   r: number;
+  /** Can be walked and shot through: trees, cars, the spokes of a wheel. Whatever goes through still breaks it. */
+  soft: boolean;
+  what: Stuff;
+  /** Falls along with this one. If `shares` is set, it also has no integrity of its own: hitting one tower of a bridge hurts the bridge. */
+  on: Prop | null;
+  shares: boolean;
   base: number;
   top: number;
   hp: number;
@@ -35,6 +41,10 @@ export interface Prop {
   tilt: THREE.Vector3;
   own: THREE.Matrix4;
 }
+
+/** What something is made of, which says how it breaks. */
+export type Stuff = 'stone' | 'wood' | 'metal';
+type Shape = { half: readonly [number, number]; round: number; soft?: boolean; what?: Stuff; tall?: number };
 
 /** How a place is laid out. Mechs and ships share it: wide enough for a ship to turn, with streets a mech can hide in. */
 export const FIELD = { radius: 210, cell: 4.6, fog: [95, 390] as const, pad: 1.7, room: 34 };
@@ -51,7 +61,7 @@ export class World {
   readonly layout = FIELD;
   registry = new PartRegistry();
   props: Prop[] = [];
-  /** What stands on the landing pad. Only the small run into it. */
+  /** What stands on the landing pad. Only the small run into it, but anybody can break it. */
   private crates: Prop[] = [];
   plan!: Plan;
   sector: Sector = sectors[0]!;
@@ -61,6 +71,12 @@ export class World {
   private scape: THREE.Mesh[] = [];
   /** Props by square of the map, so that a shot does not have to ask each of them. */
   private squares = new Map<number, Prop[]>();
+  /** The same for the soft ones, and the height of the tallest. */
+  private loose = new Map<number, Prop[]>();
+  private canopy = 0;
+  private pad: Prop | null = null;
+  /** What is coming down right now. */
+  private down: Prop[] = [];
   /** Called when something comes down. */
   onCollapse: (p: Prop) => void = () => {};
   /** If set, damage goes here instead of being taken: a page asks the server, which knows what the others have broken. */
@@ -82,7 +98,7 @@ export class World {
    */
   floor(x: number, z: number, y: number, small = false) {
     let h = this.plan.height(x, z);
-    if (small) { const k = this.layout.pad, r = Math.hypot(x, z); h += (PAD.rise * k - SUNK) * Math.max(0, Math.min(1, (PAD.rim * k - r) / ((PAD.rim - PAD.deck) * k))); }
+    if (small && this.pad && this.pad.falling < 0) { const k = this.layout.pad, r = Math.hypot(x, z); h += (PAD.rise * k - SUNK) * Math.max(0, Math.min(1, (PAD.rim * k - r) / ((PAD.rim - PAD.deck) * k))); }
     for (const o of this.near(x, z, small)) if (o.falling < 0 && o.top > h && y > o.top - 0.6 && this.gap(o, x, z) < 0.4) h = o.top;
     return h;
   }
@@ -92,27 +108,34 @@ export class World {
     const { layout, view } = this, { radius } = layout, sector = (this.sector = sectors.find((s) => s.id === front.sector) ?? sectors[0]!), { city } = sector, rng = seeded(`${front.seed}props`), span = (a: number, b: number) => a + (b - a) * rng();
     const plan = (this.plan = new Plan(city, number(front.seed), radius, layout.room));
     this.changes++;
-    this.stand(wild.pad, {}, 0, 0, 0, this.layout.pad, { half: [0, 0], round: 0 }, Infinity);
-    // Not among the props: their numbers are what page and server talk about, and to everybody else these are not there.
-    this.crates = [];
-    for (let i = 0; i < PAD.crates; i++) { const k = layout.pad, a = ((PAD.start + (i * 360) / PAD.crates) * Math.PI) / 180; this.add({ x: Math.sin(a) * PAD.out * k, z: Math.cos(a) * PAD.out * k, turn: a, half: [PAD.half[0] * k, PAD.half[1] * k], round: 0, base: -SUNK, top: PAD.top * k - SUNK, hp: Infinity }, this.crates); }
+    const pad = (this.pad = this.stand(wild.pad, {}, 0, 0, 0, layout.pad, { half: [0, 0], round: PAD.rim * layout.pad, soft: true, tall: PAD.rise * layout.pad }, 6000));
+    this.crates = Array.from({ length: PAD.crates }, (_, i) => {
+      const k = layout.pad, turn = PAD.start + (i * 360) / PAD.crates, a = (turn * Math.PI) / 180, o = this.stand(wild.crate, {}, Math.sin(a) * PAD.out * k, Math.cos(a) * PAD.out * k, turn, k, { half: [PAD.half[0] * k, PAD.half[1] * k], round: 0, soft: true, what: 'metal', tall: PAD.top * k }, 160, -SUNK);
+      o.on = pad;
+      return o;
+    });
 
     for (const l of city.landmarks) {
       const part = byName[l.part], [x, z] = spot(l.at), turn = -(l.turn ?? 0), params = l.params ?? {};
       if (!part) throw new Error(`there is no landmark "${l.part}"`);
-      this.stand(part, params, x, z, turn, 1, { half: l.solid ?? [0, 0], round: 0 }, l.solid ? l.hp ?? 2000 : Infinity, l.afloat ? WATER : undefined);
-      if (part !== landmarks.bridge && part !== landmarks.towerbridge) continue;
-      // Of a bridge only the towers are in the way, and nothing brings those down.
+      const spans = part === landmarks.bridge || part === landmarks.towerbridge, size = Number(params.size ?? 0);
+      const whole = this.stand(part, params, x, z, turn, 1, l.solid ? { half: l.solid, round: 0 } : spans ? { half: [Number(params.length) / 2, 3.2], round: 0, soft: true, what: 'metal' } : { half: [size, 1.6], round: 0, soft: true, what: 'metal', tall: size * 2 + 3 }, l.hp ?? (spans ? 5200 : 2000), l.afloat ? WATER : undefined);
+      if (!spans) continue;
+      // Of a bridge only the towers are in the way. Enough damage to either of them brings down all of it.
       const a = (turn * Math.PI) / 180, long = Number(params.length) * (part === landmarks.bridge ? 0.29 : 0.22), tall = Number(params.height), thick: readonly [number, number] = part === landmarks.bridge ? [1.6, 4] : [2.8, 3.4];
-      for (const s of [-1, 1]) this.add({ x: x + Math.cos(a) * long * s, z: z - Math.sin(a) * long * s, turn: a, half: thick, round: 0, base: WATER, top: WATER + tall, hp: Infinity });
+      for (const s of [-1, 1]) this.add({ x: x + Math.cos(a) * long * s, z: z - Math.sin(a) * long * s, turn: a, half: thick, round: 0, base: WATER, top: WATER + tall, hp: whole.hp, on: whole, shares: true });
     }
 
     const quarters = new Map<number, Mason>(), quarter = (x: number, z: number) => { const key = Math.floor(x / QUARTER) * 4096 + Math.floor(z / QUARTER); let m = quarters.get(key); if (!m) quarters.set(key, (m = new Mason())); return m; };
-    const shares: { o: Prop; m: Mason; from: number; count: number; plot: Plot }[] = [];
-    for (const p of plan.plots) {
+    const shares: { o: Prop; m: Mason; from: number; count: number; plot: Plot | null }[] = [];
+    /** Something that shares the mesh of its quarter. The server only takes note of it. */
+    const raise = (o: Prop, plot: Plot | null, draw: (m: Mason) => void) => { if (view) { const m = quarter(o.x, o.z), from = m.count; draw(m); shares.push({ o, m, from, count: m.count - from, plot }); } };
+    const build = (p: Plot) => {
       const o = this.add({ x: p.x, z: p.z, turn: p.turn, half: [p.w / 2, p.d / 2], round: 0, base: p.y, top: p.y + p.h, hp: 90 + p.h * p.w * p.d * 0.09 });
-      if (view) { const m = quarter(p.x, p.z), from = m.count; house(m, p); shares.push({ o, m, from, count: m.count - from, plot: p }); }
-    }
+      raise(o, p, (m) => house(m, p));
+      return o;
+    };
+    for (const p of plan.plots) build(p);
 
     // What was here before the city, and what the brood has left in it.
     const scatter = (n: number, gap: number, place: (x: number, z: number) => void) => {
@@ -122,21 +145,16 @@ export class World {
       }
     };
     scatter(22, 3, (x, z) => { const h = span(2, 7) * (plan.height(x, z) > 9 ? 1.6 : 1), w = Math.max(2, h * span(0.5, 0.8)); this.stand(wild.rock, { height: h, width: w, lean: rng() }, x, z, span(0, 360), 1, { half: [0, 0], round: w * 0.5 }, 700); });
-    scatter(8, 4, (x, z) => this.stand(wild.ribs, { size: span(5, 10), pairs: Math.round(span(4, 7)) }, x, z, span(0, 360), 1, { half: [0, 0], round: 0 }, Infinity));
+    scatter(8, 4, (x, z) => { const size = span(5, 10), pairs = Math.round(span(4, 7)); this.stand(wild.ribs, { size, pairs }, x, z, span(0, 360), 1, { half: [size * 0.95, pairs * size * 0.21], round: 0, soft: true, tall: size * 1.3 }, 260); });
     scatter(16, 3, (x, z) => { const s = span(2, 5); this.stand(wild.crystal, { size: s, count: Math.round(span(4, 8)) }, x, z, span(0, 360), 1, { half: [0, 0], round: s * 0.3 }, 90); });
 
-    for (const p of this.props) if (p.r) {
-      const b = Math.hypot(...p.half) + p.round + 0.5;
-      for (let i = Math.floor((p.x - b) / SQUARE); i <= Math.floor((p.x + b) / SQUARE); i++) for (let j = Math.floor((p.z - b) / SQUARE); j <= Math.floor((p.z + b) / SQUARE); j++) {
-        const key = i * 4096 + j, list = this.squares.get(key);
-        if (list) list.push(p); else this.squares.set(key, [p]);
-      }
-    }
+    for (const p of this.props) this.enter(p);
+    // The same on the server and on every page, down to the last tree, or nobody could agree on what is gone.
+    this.dress(raise, build);
     if (!view) return;
 
     view.setFog(...layout.fog);
     view.setGround(plan.paint());
-    this.dress(quarter);
     const meshes = new Map<Mason, THREE.Mesh>();
     for (const m of quarters.values()) meshes.set(m, this.show(m.geometry(), 251, ROW.town));
     for (const { o, m, from, count, plot } of shares) o.part = { mesh: meshes.get(m)!, from, count, plot };
@@ -144,22 +162,38 @@ export class World {
     if (plan.wet) this.show(this.makeSea(), 249, ROW.ground).frustumCulled = false;
   }
 
-  /** Things that are only there to be looked at. They need not be the same for everybody. */
-  private dress(quarter: (x: number, z: number) => Mason) {
+  /** Puts a prop on the map of squares. */
+  private enter(p: Prop) {
+    const b = Math.hypot(...p.half) + p.round + 0.5, map = p.soft ? this.loose : this.squares;
+    if (p.soft) this.canopy = Math.max(this.canopy, p.top);
+    for (let i = Math.floor((p.x - b) / SQUARE); i <= Math.floor((p.x + b) / SQUARE); i++) for (let j = Math.floor((p.z - b) / SQUARE); j <= Math.floor((p.z + b) / SQUARE); j++) {
+      const key = i * 4096 + j, list = map.get(key);
+      if (list) list.push(p); else map.set(key, [p]);
+    }
+  }
+
+  /** What makes a city out of houses: trees, cars, boats, and the houses beyond the edge. */
+  private dress(raise: (o: Prop, plot: Plot | null, draw: (m: Mason) => void) => void, build: (p: Plot) => Prop) {
     const { plan } = this, { city } = this.sector, rng = seeded(`${this.sector.id}dress`), palms = plan.parks.some((p) => p.palms);
-    for (const p of plan.skyline) house(quarter(p.x, p.z), p);
-    const plant = (x: number, z: number, palm: boolean) => { const y = this.height(x, z); if (y > -0.2) tree(quarter(x, z), x, y, z, rng(), palm); };
+    for (const p of plan.skyline) this.enter(build(p));
+    const put = (o: Prop, draw: (m: Mason) => void) => { this.enter(o); raise(o, null, draw); };
+    const plant = (x: number, z: number, palm: boolean) => {
+      const y = this.height(x, z);
+      if (y <= -0.2) return;
+      const k = rng(), h = palm ? 3.6 + k * 1.8 : 2.4 + k * 1.9;
+      put(this.add({ x, z, turn: 0, half: [0, 0], round: h * 0.3, base: y, top: y + h, hp: 30, soft: true, what: 'wood' }), (m) => tree(m, x, y, z, k, palm));
+    };
     for (const p of plan.parks) {
       const xs = p.area.map((a) => a[0]), zs = p.area.map((a) => a[1]), [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
       for (let i = 0, t = 0; i < p.trees * 5 && t < p.trees * 30; t++) { const x = x0 + rng() * (x1 - x0), z = z0 + rng() * (z1 - z0); if (plan.within(p.area, x, z) && plan.wild(x, z, 1)) { plant(x, z, p.palms); i++; } }
     }
     // Wooded hills.
     if (this.sector.soil[1] === 'trim') for (let i = 0; i < 900; i++) { const a = rng() * Math.PI * 2, r = Math.sqrt(rng()) * 300, x = Math.sin(a) * r, z = Math.cos(a) * r, h = this.height(x, z); if (h > 9 && h < (city.snow ?? 99) * 0.7 && !this.near(x, z).some((o) => this.gap(o, x, z) < 1.5)) plant(x, z, false); }
-    const along = (from: readonly [number, number], to: readonly [number, number], step: number, side: number, put: (x: number, z: number, turn: number) => void) => {
+    const along = (from: readonly [number, number], to: readonly [number, number], step: number, side: number, each: (x: number, z: number, turn: number) => void) => {
       const dx = to[0] - from[0], dz = to[1] - from[1], l = Math.hypot(dx, dz) || 1;
-      for (let d = step * rng(); d < l; d += step) put(from[0] + (dx * d - dz * side) / l, from[1] + (dz * d + dx * side) / l, Math.atan2(dx, dz));
+      for (let d = step * rng(); d < l; d += step) each(from[0] + (dx * d - dz * side) / l, from[1] + (dz * d + dx * side) / l, Math.atan2(dx, dz));
     };
-    const park = (x: number, z: number, turn: number) => { const y = this.height(x, z); if (Math.hypot(x, z) > FIELD.room - 4 && y > -0.1) car(quarter(x, z), x, y, z, turn, rng()); };
+    const park = (x: number, z: number, turn: number) => { const y = this.height(x, z); if (Math.hypot(x, z) <= FIELD.room - 4 || y <= -0.1) return; const k = rng(), long = k > 0.9; put(this.add({ x, z, turn, half: [0.36, long ? 1.7 : 0.83], round: 0, base: y, top: y + (long ? 1.1 : 0.6), hp: long ? 110 : 50, soft: true, what: 'metal' }), (m) => car(m, x, y, z, turn, k)); };
     for (const { path, width } of plan.avenues) for (let i = 1; i < path.length; i++) {
       for (const s of [-1, 1]) {
         along(path[i - 1]!, path[i]!, 13, s * width * 0.14, (x, z, t) => { if (rng() < 0.6) park(x, z, t + (s > 0 ? 0 : Math.PI)); });
@@ -167,7 +201,7 @@ export class World {
       }
     }
     for (const { from, to, width } of plan.lanes) if (rng() < 0.55) along(from, to, 11, (rng() < 0.5 ? -1 : 1) * (width * 0.5 - 1.7), (x, z, t) => { if (rng() < 0.45 && plan.shore(x, z) > 2 && !this.near(x, z).some((o) => this.gap(o, x, z) < 0.6)) park(x, z, t); });
-    for (let i = 0, t = 0; i < (city.boats ?? 0) && t < 900; t++) { const a = rng() * Math.PI * 2, r = 40 + Math.sqrt(rng()) * 220, x = Math.sin(a) * r, z = Math.cos(a) * r; if (plan.shore(x, z) < -5 && this.height(x, z) < WATER) { boat(quarter(x, z), x, WATER, z, rng() * 6.3, rng()); i++; } }
+    for (let i = 0, t = 0; i < (city.boats ?? 0) && t < 900; t++) { const a = rng() * Math.PI * 2, r = 40 + Math.sqrt(rng()) * 220, x = Math.sin(a) * r, z = Math.cos(a) * r; if (plan.shore(x, z) < -5 && this.height(x, z) < WATER) { const turn = rng() * 6.3, k = rng(), l = 3.4 + k * 5; put(this.add({ x, z, turn, half: [l * 0.135, l / 2], round: 0, base: WATER, top: WATER + 2.6, hp: 90 + k * 160, soft: true, what: 'metal' }), (m) => boat(m, x, WATER, z, turn, k)); i++; } }
   }
 
   private show(g: THREE.BufferGeometry, index: number, row: number) {
@@ -179,17 +213,17 @@ export class World {
     return mesh;
   }
 
-  private add(o: { x: number; z: number; turn: number; half: readonly [number, number]; round: number; base: number; top: number; hp: number }, list = this.props): Prop {
-    const p: Prop = { n: list.length, mesh: null, part: null, x: o.x, z: o.z, half: o.half, c: Math.cos(o.turn), s: Math.sin(o.turn), round: o.round, r: (o.half[0] + o.half[1]) / 2 + o.round, base: o.base, top: o.top, hp: o.hp, falling: -1, tilt: new THREE.Vector3(), own: new THREE.Matrix4() };
-    list.push(p);
+  private add(o: { x: number; z: number; turn: number; half: readonly [number, number]; round: number; base: number; top: number; hp: number; soft?: boolean; what?: Stuff; on?: Prop; shares?: boolean }): Prop {
+    const p: Prop = { n: this.props.length, soft: o.soft ?? false, what: o.what ?? 'stone', on: o.on ?? null, shares: o.shares ?? false, mesh: null, part: null, x: o.x, z: o.z, half: o.half, c: Math.cos(o.turn), s: Math.sin(o.turn), round: o.round, r: (o.half[0] + o.half[1]) / 2 + o.round, base: o.base, top: o.top, hp: o.hp, falling: -1, tilt: new THREE.Vector3(), own: new THREE.Matrix4() };
+    this.props.push(p);
     return p;
   }
 
   /** Puts a part somewhere. `turn` in degrees around Y. */
-  private stand(part: PartDef, params: Record<string, ParamValue>, x: number, z: number, turn: number, scale: number, solid: { half: readonly [number, number]; round: number }, hp: number, level = this.height(x, z) - SUNK) {
+  private stand(part: PartDef, params: Record<string, ParamValue>, x: number, z: number, turn: number, scale: number, { tall, ...solid }: Shape, hp: number, level = this.height(x, z) - SUNK): Prop {
     // The server only has to know how tall a thing is. Shaping every one would hold up the battle.
-    const o = this.add({ x, z, turn: (turn * Math.PI) / 180, ...solid, base: level, top: level + Number(params.height ?? params.size ?? 1) * 1.1 * scale, hp });
-    if (!this.view) return;
+    const o = this.add({ x, z, turn: (turn * Math.PI) / 180, ...solid, base: level, top: level + (tall ?? Number(params.height ?? params.size ?? 1) * 1.1 * scale), hp });
+    if (!this.view) return o;
     const g = this.registry.template(part.id, params).bones[0]!.geometry!;
     o.own.compose(new THREE.Vector3(x, level, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (turn * Math.PI) / 180), new THREE.Vector3(scale, scale, scale));
     o.mesh = new THREE.Mesh(g, this.view.town);
@@ -197,6 +231,7 @@ export class World {
     Object.assign(o.mesh, { matrixAutoUpdate: false, matrixWorldAutoUpdate: false });
     o.mesh.matrixWorld.copy(o.own);
     this.object.add(o.mesh);
+    return o;
   }
 
   /** Land as flat triangles. Streets are painted on top, by the shader. */
@@ -260,8 +295,9 @@ export class World {
     return null;
   }
 
-  damage(o: Prop, amount: number, from: THREE.Vector3) {
-    if (o.falling >= 0 || o.hp === Infinity) return;
+  damage(o: Prop, amount: number, from: THREE.Vector3): void {
+    if (o.falling >= 0) return;
+    if (o.on && o.shares) { this.damage(o.on, amount, from); return; }
     if (this.report) { this.report(o, amount, from); return; }
     if ((o.hp -= amount) <= 0) this.topple(o, o.x - from.x, o.z - from.z);
   }
@@ -272,7 +308,9 @@ export class World {
     o.falling = 0;
     this.changes++;
     o.tilt.set(x, 0, z).normalize();
-    if (o.part) {
+    // A whole wood can go at once. Past a few dozen nobody sees which tree fell how.
+    if (o.part && !o.part.plot && this.down.length > 48) this.bury(o);
+    else if (o.part) {
       // The house leaves its quarter and falls by itself. What stays is rubble.
       const { mesh, from, count } = o.part, g = new THREE.BufferGeometry();
       for (const [name, a] of Object.entries(mesh.geometry.attributes)) g.setAttribute(name, new THREE.BufferAttribute((a.array as Float32Array).slice(from * a.itemSize, (from + count) * a.itemSize), a.itemSize));
@@ -283,39 +321,63 @@ export class World {
       this.object.add(o.mesh);
       this.bury(o);
     }
+    if (o.mesh) this.down.push(o);
     this.onCollapse(o);
+    for (const p of this.props) if (p.on === o) this.topple(p, x, z);
   }
 
   private bury(o: Prop) {
     if (!o.part) return;
     const { mesh, from, count, plot } = o.part, m = new Mason(), { geometry: { attributes: to } } = mesh;
-    rubble(m, plot, count);
+    if (plot) rubble(m, plot, count);
     for (const [name, list, size] of [['position', m.pos, 3], ['normal', m.nor, 3], ['uv', m.uv, 2], ['aDat', m.dat, 4]] as const) {
       const a = to[name] as THREE.BufferAttribute, all = a.array as Float32Array;
       all.fill(name === 'position' ? -50 : 0, from * size, (from + count) * size);
       all.set(list, from * size);
+      a.addUpdateRange(from * size, count * size);
       a.needsUpdate = true;
     }
     o.part = null;
   }
 
   /** For somebody who comes later: what already lies there, without the noise. */
-  flatten(list: readonly number[]) { for (const n of list) { const o = this.props[n]; if (o && o.falling < 0) { o.falling = 9; this.changes++; if (o.mesh) o.mesh.visible = false; this.bury(o); } } }
+  flatten(list: readonly number[]) { for (const n of list) { const o = this.props[n]; if (o && o.falling < 0) { o.falling = 9; this.changes++; if (o.mesh) o.mesh.visible = false; this.bury(o); for (const p of this.props) if (p.on === o) { p.falling = 9; if (p.mesh) p.mesh.visible = false; } } } }
 
   /** Everything within a blast takes damage. */
-  blast(at: THREE.Vector3, r: number, amount: number) {
-    for (const o of this.props) if (o.r && o.falling < 0 && at.y < o.top + r && Math.abs(o.x - at.x) < r + 60 && this.gap(o, at.x, at.z) < r) this.damage(o, amount, at);
+  blast(at: THREE.Vector3, r: number, amount: number) { for (const o of this.within(at.x, at.z, r, this.squares, this.loose)) if (at.y < o.top + r) this.damage(o, amount, at); }
+
+  /** Whatever stands that is closer to a point than `r`, each once. */
+  private within(x: number, z: number, r: number, ...maps: readonly Map<number, Prop[]>[]): Set<Prop> {
+    const found = new Set<Prop>();
+    for (let i = Math.floor((x - r) / SQUARE); i <= Math.floor((x + r) / SQUARE); i++) for (let j = Math.floor((z - r) / SQUARE); j <= Math.floor((z + r) / SQUARE); j++) for (const map of maps) {
+      for (const o of map.get(i * 4096 + j) ?? []) if (o.falling < 0 && !found.has(o) && this.gap(o, x, z) < r) found.add(o);
+    }
+    return found;
   }
 
-  update(dt: number) {
-    for (const o of this.props) if (o.mesh?.visible && o.falling >= 0) {
-      o.falling += dt;
-      const h = o.top - o.base, long = 1.5 + h * 0.03, k = Math.min(1, o.falling / long), axis = new THREE.Vector3(o.tilt.z, 0, -o.tilt.x);
-      const sink = new THREE.Matrix4().makeTranslation(0, -h * 1.1 * k * k, 0), turn = new THREE.Matrix4().makeRotationAxis(axis, k * k * 0.42);
-      const home = new THREE.Vector3(o.x, o.base, o.z), to = new THREE.Matrix4().makeTranslation(home), back = new THREE.Matrix4().makeTranslation(home.clone().negate());
-      o.mesh.matrixWorld.copy(sink).multiply(to).multiply(turn).multiply(back).multiply(o.own);
-      if (k >= 1) { o.mesh.visible = false; this.object.remove(o.mesh); o.mesh.geometry.dispose(); }
+  /** What a shot or a blade goes through on its way without being stopped. */
+  cut(from: THREE.Vector3, to: THREE.Vector3, r: number, amount: number) {
+    if (Math.min(from.y, to.y) > this.canopy + r) return;
+    const n = Math.max(1, Math.ceil(from.distanceTo(to) / 2.5)), p = new THREE.Vector3(), met = new Set<Prop>();
+    for (let i = 1; i <= n; i++) {
+      p.copy(from).lerp(to, i / n);
+      for (const o of this.loose.get(Math.floor(p.x / SQUARE) * 4096 + Math.floor(p.z / SQUARE)) ?? []) if (o.falling < 0 && !met.has(o) && p.y < o.top + r && p.y > o.base - 1 - r && this.gap(o, p.x, p.z) < r + 0.4) { met.add(o); this.damage(o, amount, from); }
     }
+  }
+
+  /** Something heavy stands or walks here. Trees and cars go under it, and houses too if it is `huge`. The pad was built for this. */
+  trample(at: THREE.Vector3, r: number, huge = false) { for (const o of this.within(at.x, at.z, r, this.loose, ...(huge ? [this.squares] : []))) if (o !== this.pad && at.y < o.top && (huge || o.top - o.base < 7)) this.damage(o, huge ? 1e6 : 400, at); }
+
+  update(dt: number) {
+    for (const o of this.down) {
+      o.falling += dt;
+      const h = o.top - o.base, long = 0.8 + Math.min(0.7, h * 0.1) + h * 0.03, k = Math.min(1, o.falling / long), axis = new THREE.Vector3(o.tilt.z, 0, -o.tilt.x);
+      const sink = new THREE.Matrix4().makeTranslation(0, -h * 1.1 * (o.what === 'wood' ? k ** 6 : k * k), 0), turn = new THREE.Matrix4().makeRotationAxis(axis, k * k * (o.what === 'wood' ? 1.35 : Math.min(0.42, 9 / Math.max(...o.half, o.round, 1))));
+      const home = new THREE.Vector3(o.x, o.base, o.z), to = new THREE.Matrix4().makeTranslation(home), back = new THREE.Matrix4().makeTranslation(home.clone().negate());
+      o.mesh!.matrixWorld.copy(sink).multiply(to).multiply(turn).multiply(back).multiply(o.own);
+      if (k >= 1) { o.mesh!.visible = false; this.object.remove(o.mesh!); o.mesh!.geometry.dispose(); }
+    }
+    if (this.down.length) this.down = this.down.filter((o) => o.mesh!.visible);
   }
 
   /** Marches along a ray until it meets the ground or a prop. Returns the distance, or `far`. The first steps are `fine` metres long. */
@@ -339,8 +401,8 @@ export class World {
     this.registry = new PartRegistry();
     for (const p of [...Object.values(wild), ...Object.values(landmarks)] as PartDef[]) this.registry.add(p);
     this.scape = [];
-    this.props = [];
-    this.squares.clear();
+    this.props = []; this.crates = []; this.down = []; this.pad = null; this.canopy = 0;
+    this.squares.clear(); this.loose.clear();
   }
 }
 

@@ -11,7 +11,7 @@ import type { Craft } from '../roster.ts';
  */
 export const PATH = '/battle';
 /** Goes up when an older page could not follow any more. The page then asks to be reloaded. */
-export const VERSION = 6;
+export const VERSION = 7;
 /** Steps of the battle per second, and how many of them go into one snapshot. */
 export const RATE = 40, EVERY = 2;
 /** Seconds that players see the world behind the server, so that there is always a next snapshot to move toward. */
@@ -114,7 +114,7 @@ export type ToPlayer =
 
 /* --------------------------------- the binary ---------------------------------- */
 
-export const FLAG = { on: 1, fire: 2, boost: 4, ground: 8, overdrive: 16 } as const;
+export const FLAG = { on: 1, fire: 2, boost: 4, ground: 8, overdrive: 16, guard: 32 } as const;
 
 export interface PlayerState {
   id: number;

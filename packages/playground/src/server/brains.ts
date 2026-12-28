@@ -108,6 +108,8 @@ const wraith: Brain = (f, dt, g) => {
     if (f.state === 'arrive') { speed *= 1.6; if (d < wide * 1.6 || f.t > 5) f.go('chase'); }
     if (f.state === 'chase' && f.calm <= 0 && d < wide * 2 && p.alive) f.go('wind');
     if (f.state === 'rest' && f.t > 1.1) { f.calm = 1.4 + random() * 2.2; f.go('chase'); }
+    // Every now and then it slips sideways, and whatever was fired at it goes by.
+    if (f.state === 'chase' && f.skirting < -1.1) { f.skirting = 0.2 + random() * 0.7; const side = random() < 0.5 ? 24 : -24; f.vel.x += f.dir.z * side; f.vel.z -= f.dir.x * side; f.vel.y += (random() - 0.5) * 14; }
   } else {
     tmp.copy(at).addScaledVector(p.vel, 0.3); turn = 3.4;
     if (f.state === 'wind') { speed *= 0.65; if (f.t > 0.55) f.go('act'); }
@@ -200,6 +202,128 @@ const brute: Brain = (f, dt, g) => {
     }
   }
   if (f.state === 'rest') { stride(walk(f, dt, g, 0, 0, 0), 0); f.set('pitch', 16); f.set('head', 14); if (f.t > 0.8) { f.calm = 0.7 + random() * 1.4; f.go('chase'); } }
+};
+
+/** Never in one place for long. It hangs there just long enough to be aimed at, and then it is a few metres to the side. */
+const flicker: Brain = (f, dt, g) => {
+  const p = f.prey, ship = !onFoot(p.craft), wide = ship ? 24 : 13, at = p.center(aim), d = f.pos.distanceTo(at);
+  let speed = f.kind.speed, grip = 9;
+  f.face(p.pos, 9, dt);
+  if (f.state === 'arrive' || f.state === 'chase' || f.state === 'rest') {
+    // A new spot every half second or so, always around its prey and never straight ahead.
+    if (f.skirting <= 0) { f.skirting = 0.45 + random() * 0.5; const a = Math.atan2(f.pos.x - at.x, f.pos.z - at.z) + (0.5 + random() * 0.9) * (random() < 0.5 ? -1 : 1); f.mark.set(sin(a) * wide * (0.7 + random() * 0.6), 2 + random() * (ship ? 16 : 6), cos(a) * wide * (0.7 + random() * 0.6)); }
+    tmp.copy(at).add(f.mark);
+    if (f.state === 'arrive' && (d < wide * 2.4 || f.t > 4)) f.go('chase');
+    if (f.state === 'rest' && f.t > 0.5) { f.calm = 1.3 + random() * 1.8; f.go('chase'); }
+    if (f.state === 'chase' && f.calm <= 0 && d < wide * 2 && p.alive) f.go('wind');
+    if (d > wide * 3) speed *= 1.5;
+    for (let i = 0; i < 4; i++) f.set(`t${i}`, 8);
+  } else if (f.state === 'wind') {
+    tmp.copy(f.pos); grip = 12;
+    for (let i = 0; i < 4; i++) f.set(`t${i}`, 42);
+    if (f.t > 0.42) { f.dir.copy(at).addScaledVector(p.vel, 0.18).sub(f.pos).normalize(); f.go('act'); g.sound('hiss', f.pos, 0.5); }
+  } else {
+    speed = 62; grip = 16; tmp.copy(f.pos).addScaledVector(f.dir, 20);
+    if (!f.n && touches(p, f.pos, 1.1)) { f.n = 1; g.wound(p, 24, f, 0.2, [f.dir.x * 8, 2, f.dir.z * 8]); }
+    if (f.t > 0.55) f.go('rest');
+  }
+  const to = tmp.sub(f.pos), far = to.length();
+  f.vel.lerp(to.multiplyScalar(min(speed, far * 7) / max(far, 1e-3)), 1 - Math.exp(-grip * dt));
+  f.pos.addScaledVector(f.vel, dt);
+  f.pos.y = max(f.pos.y, g.world.height(f.pos.x, f.pos.z) + 1.8);
+  const s = sin(f.yaw), c = cos(f.yaw), on = (f.vel.x * s + f.vel.z * c) / f.kind.speed, across = (f.vel.x * c - f.vel.z * s) / f.kind.speed;
+  f.body.pose.attitude = [clamp(on * 26, -34, 44), 0, clamp(-across * 46, -60, 60)];
+  f.gait += dt * 33;
+  for (let i = 0; i < 2; i++) for (const s of ['L', 'R']) f.set(`wing${i}${s}`, 10 + sin(f.gait + i * PI) * 42);
+};
+
+/** Walks straight at people. Nothing about it is quick or clever, but there is a lot of shell. */
+const scarab: Brain = (f, dt, g) => {
+  const p = f.prey, { d, x, z } = toPrey(f), high = altitude(g, p);
+  const legs = (v: number) => {
+    if (step(f, v * dt * 0.9) && v > 3) footfall(f, g, 0.35);
+    const go = min(1, v / 4);
+    for (let i = 0; i < 3; i++) for (const s of ['L', 'R']) { const a = f.gait + ((i + (s === 'L' ? 0 : 1)) % 2) * PI; f.set(`step${i}${s}`, sin(a) * 30 * go); f.set(`lift${i}${s}`, max(0, cos(a)) * 30 * go); }
+  };
+  if (f.state === 'arrive') { legs(0); f.set('pitch', -30 * (1 - emerge(f, g, 5, 0.9))); return; }
+  if (f.state === 'chase') {
+    legs(walk(f, dt, g, x, z, d > 5 ? f.kind.speed : 0));
+    f.face(p.pos, 2.2, dt); f.set('head', 10); f.set('pitch', 2);
+    if (f.calm <= 0 && p.alive) {
+      if (d < 16 && high < 7 && g.biting < g.bites) f.go('wind', 'charge');
+      else if (high >= 7 && d < 90) f.go('wind', 'throw');
+    }
+  } else if (f.state === 'wind') {
+    legs(walk(f, dt, g, -x, -z, 2)); f.face(p.pos, 4, dt);
+    f.set('head', f.move === 'throw' ? -40 : 26); f.set('pitch', f.move === 'throw' ? -22 : 8);
+    if (f.t > 0.65) { f.dir.set(x, 0, z); f.go('act', f.move); f.touched.clear(); g.sound(f.move === 'throw' ? 'spit' : 'heave', f.pos, 0.9); }
+  } else if (f.state === 'act' && f.move === 'charge') {
+    legs(walk(f, dt, g, f.dir.x, f.dir.z, 25, 9));
+    f.yaw = Math.atan2(f.dir.x, f.dir.z); f.set('head', -6); f.set('pitch', 4);
+    for (const o of g.targets) if (!f.touched.has(o.id) && touches(o, f.center, 2.6)) { f.touched.add(o.id); g.wound(o, 58, f, 0.45, [f.dir.x * 26, 10, f.dir.z * 26]); }
+    if (f.t > 0.75) f.go('rest');
+  } else if (f.state === 'act') {
+    legs(walk(f, dt, g, 0, 0, 0)); f.set('head', 20); f.set('pitch', 8);
+    if (!f.n) { f.n = 1; const from = f.point('head', 0, 0.8, 2.4), to = p.center(aim).addScaledVector(p.vel, 0.5); g.fire(p, { look: 'rock', p: from, v: to.sub(from).normalize().multiplyScalar(50), damage: 44, splash: 3, size: 0.9, color: f.glow, life: 2.6, r: 0.7, turn: 0.2 }); }
+    if (f.t > 0.4) f.go('rest');
+  } else {
+    legs(walk(f, dt, g, 0, 0, 0)); f.set('head', 16); f.set('pitch', 6);
+    if (f.t > 0.9) { f.calm = 0.9 + random() * 1.4; f.go('chase'); }
+  }
+};
+
+/** Artillery. It hardly moves, and it reaches almost everything. */
+const rampart: Brain = (f, dt, g) => {
+  const p = f.prey, ship = !onFoot(p.craft), { d, x, z } = toPrey(f), range = ship ? 135 : 80, high = ship || altitude(g, p) > 9, at = p.center(aim);
+  const off = ((((Math.atan2(x, z) - f.yaw) % (PI * 2)) + PI * 3) % (PI * 2)) - PI, up = high ? clamp(Math.atan2(at.y - f.pos.y - 9, d) * DEG, -4, 80) : 58;
+  if (f.state === 'arrive') { f.set('barrel', -20); f.set('pitch', -24 * (1 - emerge(f, g, 12, 1.8))); return; }
+  const v = walk(f, dt, g, x, z, f.state === 'chase' && d > range * 0.85 ? f.kind.speed : 0, 3);
+  if (step(f, v * dt * 0.5) && v > 1) footfall(f, g, 1.4);
+  const s = sin(f.gait) * 18 * min(1, v / 2);
+  f.set('hip0L', s); f.set('hip1R', s); f.set('hip0R', -s); f.set('hip1L', -s);
+  f.face(p.pos, 0.35, dt);
+  f.set('turn', off * DEG); f.set('barrel', -up); f.set('head', clamp(-up * 0.3, -30, 10));
+  if (f.state === 'chase') { f.set('recoil', 0); f.set('pitch', 0); if (f.calm <= 0 && p.alive && d < range * 1.15) { f.go('wind', 'barrage'); g.sound('charge', f.pos, 1.4); } }
+  else if (f.state === 'wind') { f.set('recoil', -1.2 * min(1, f.t)); f.set('pitch', 4); if (f.t > 1.25) f.go('act', 'barrage'); }
+  else if (f.state === 'act') {
+    const shells = 3 + min(2, Math.floor(g.level / 10));
+    if (f.n < shells && f.t > f.n * 0.42) {
+      const from = f.point('barrel', 0, 0, 5.4), spread = f.n++ * 3;
+      f.set('recoil', -1.6);
+      if (high) g.fire(p, { look: 'rock', p: from, v: at.addScaledVector(p.vel, (from.distanceTo(at) / 74) * 0.85).sub(from).normalize().multiplyScalar(74), damage: 56, splash: 6, size: 1.7, color: f.glow, life: 3.4, turn: 0.3, r: 1.2 });
+      else {
+        const T = clamp(d / 34, 1.3, 2.4), to = tmp.copy(p.pos).addScaledVector(p.vel, T * 0.6).add(new THREE.Vector3((random() - 0.5) * spread, 0, (random() - 0.5) * spread)).clone();
+        to.y = g.world.height(to.x, to.z);
+        g.fire(p, { look: 'rock', p: from, v: lob(from, to, T, 30), gravity: 30, damage: 64, splash: 6, size: 1.5, color: f.glow, life: T + 1, r: 0.8 });
+        g.warn(to, 6, T, f.glow);
+      }
+      g.muzzle(from, at.copy(p.pos).sub(from).normalize(), 3, f.glow); g.boom(from, 4); g.shake(f.pos, 0.25, 60);
+    } else f.set('recoil', f.t - (f.n - 1) * 0.42 < 0.1 ? -1.6 : 0);
+    if (f.t > shells * 0.42 + 0.4) f.go('rest');
+  } else if (f.t > 1.2) { f.calm = 2.4 + random() * 1.8; f.go('chase'); }
+};
+
+/** Drifts closer and lets its sacs go off all at once. */
+const hive: Brain = (f, dt, g) => {
+  const p = f.prey, wide = onFoot(p.craft) ? 17 : 32, at = p.center(aim), d = f.pos.distanceTo(at), a = g.time * 0.13 * (f.seed % 2 < 1 ? 1 : -1) + f.seed, busy = f.state === 'wind' || f.state === 'act';
+  tmp.set(at.x + sin(a) * wide, at.y + 8 + sin(g.time * 0.6 + f.seed) * 2, at.z + cos(a) * wide);
+  tmp.y = max(tmp.y, g.world.height(tmp.x, tmp.z) + 8);
+  if (f.state === 'arrive' && (d < wide * 2 || f.t > 4)) f.go('chase');
+  if (f.state === 'chase' && f.calm <= 0 && d < wide * 2.4 && p.alive) { f.go('wind'); g.sound('gather', f.pos, 1); }
+  if (f.state === 'wind' && f.t > 0.95) f.go('act');
+  if (f.state === 'act') {
+    if (f.n < 6 && f.t > f.n * 0.11) { const i = f.n++, b = f.yaw + (i / 6) * PI * 2; volley(f, g, f.point(`pod${i}`, 0, -2.2, 1), new THREE.Vector3(sin(b), 0.35, cos(b)).normalize(), 24, 13); }
+    if (f.t > 1) { f.calm = 2.6 + random() * 2; f.go('chase'); }
+  }
+  const to = tmp.sub(f.pos), far = to.length();
+  f.vel.lerp(to.multiplyScalar(min(f.kind.speed * (d > 70 ? 2.4 : busy ? 0.3 : 1), far) / max(far, 1e-3)), 1 - Math.exp(-1.6 * dt));
+  f.pos.addScaledVector(f.vel, dt);
+  f.pos.y = max(f.pos.y, g.world.height(f.pos.x, f.pos.z) + 5);
+  f.yaw += dt * (busy ? 1.6 : 0.35);
+  f.body.pose.attitude = [clamp(f.vel.z * 1.4, -16, 16), 0, clamp(-f.vel.x * 1.4, -16, 16)];
+  const swell = f.state === 'wind' ? -58 * min(1, f.t * 1.4) : f.state === 'act' ? 14 : -8 + sin(g.time * 1.7 + f.seed) * 7;
+  f.set('pitch', sin(g.time * 0.9 + f.seed) * 5);
+  for (let i = 0; i < 6; i++) f.set(`pod${i}`, swell);
 };
 
 const colossus: Brain = (f, dt, g) => {
@@ -332,4 +456,4 @@ const wyrm: Brain = (f, dt, g) => {
   }
 };
 
-export const brains: Record<Species['id'] | 'kaiju', Brain> = { skitter, spitter, wraith, brute, colossus, wyrm, kaiju };
+export const brains: Record<Species['id'] | 'kaiju', Brain> = { skitter, spitter, wraith, brute, colossus, wyrm, flicker, scarab, rampart, hive, kaiju };

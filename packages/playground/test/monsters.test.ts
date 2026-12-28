@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { PartRegistry, type PartDef } from '#engine';
 import { species, wildlife } from '../src/content/wildlife.ts';
-import { LAST_WAVE, crewFactor, isKaijuWave, toughness, waveOf, wavesToKaiju, type Crew } from '../src/content/waves.ts';
+import { TRAITS, gripOn, powerOn, preyOf, verdictOn } from '../src/content/matchups.ts';
+import { LAST_WAVE, crewFactor, crewOf, isKaijuWave, toughness, waveOf, wavesToKaiju } from '../src/content/waves.ts';
 import { KAIJU_RIG, catalogue, kaijuKind, marksOf, muzzles, rollKaiju } from '../src/content/kaiju.ts';
 import { Dummy } from '../src/game/body.ts';
 import { MOVES } from '../src/net/protocol.ts';
 import { brains } from '../src/server/brains.ts';
 import * as props from '../src/scenery/props.ts';
+import { CRAFTS, type Craft } from '../src/roster.ts';
 
 const registry = new PartRegistry();
 registry.strict = true;
@@ -81,7 +83,7 @@ describe('kaiju', () => {
 });
 
 describe('waves', () => {
-  const crews: Crew[] = [{ mechs: 1, ships: 0 }, { mechs: 0, ships: 1 }, { mechs: 1, ships: 1 }, { mechs: 12, ships: 12 }];
+  const crews = [[], ...CRAFTS.map((c) => [c]), ['mecha', 'dreadnought'], CRAFTS, Array.from({ length: 24 }, (_, i) => CRAFTS[i % 4]!)].map((x) => crewOf(x as Craft[]));
 
   it('bring a kaiju every fifth time and never run out', () => {
     for (const crew of crews) for (let n = 1; n <= LAST_WAVE; n++) {
@@ -96,9 +98,38 @@ describe('waves', () => {
   });
 
   it('grow with the number of players', () => {
-    for (let n = 1; n <= 20; n++) expect(waveOf(n, { mechs: 4, ships: 0 }).list.length).toBeGreaterThanOrEqual(waveOf(n, { mechs: 1, ships: 0 }).list.length);
+    for (const c of CRAFTS) for (let n = 1; n <= 20; n++) expect(waveOf(n, crewOf([c, c, c, c])).list.length).toBeGreaterThanOrEqual(waveOf(n, crewOf([c])).list.length);
     expect(crewFactor(1)).toBe(1); expect(crewFactor(4)).toBeGreaterThan(2);
   });
 
-  it('always have a brute for a mech from the fourth on', () => { for (const n of [4, 6, 7, 9]) expect(waveOf(n, { mechs: 1, ships: 1 }).list).toContain('brute'); });
+  it('always bring something that suits every machine on the field, and mostly that', () => {
+    for (const crew of [CRAFTS, ...CRAFTS.map((c) => [c])]) for (let n = 1; n <= LAST_WAVE; n++) {
+      const { list } = waveOf(n, crewOf(crew)), of = (c: Craft) => list.filter((id) => species[id].trait === preyOf(c)).length;
+      for (const c of crew) expect(of(c), `wave ${n} for ${crew.join()}`).toBeGreaterThan(0);
+      if (crew.length === 1 && n % 5 && n % 5 !== 3 && n > 3) { const weight = (c: Craft) => list.filter((id) => species[id].trait === preyOf(c)).reduce((sum, id) => sum + species[id].hp, 0); for (const c of CRAFTS) if (c !== crew[0]) expect(weight(crew[0]!), `wave ${n} for ${crew[0]}`).toBeGreaterThan(weight(c)); }
+    }
+  });
+
+  it('always bring a brute for a mech from the fourth on', () => { for (const n of [4, 6, 7, 9]) expect(waveOf(n, crewOf(['mecha', 'dreadnought'])).list).toContain('brute'); });
+});
+
+describe('matchups', () => {
+  it('give every class of monster one machine that does best against it, by a clear margin', () => {
+    expect(new Set(Object.values(TRAITS).map((t) => t.hunter))).toEqual(new Set(CRAFTS));
+    for (const t of Object.values(TRAITS)) for (const c of CRAFTS) if (c !== t.hunter) expect(t.power[t.hunter] * t.grip[t.hunter], `${t.name} ${c}`).toBeGreaterThan(t.power[c] * t.grip[c] * 1.4);
+  });
+
+  it('cover every monster, with more than one for each machine', () => {
+    for (const c of CRAFTS) { const mine = wildlife.filter((s) => TRAITS[s.trait].hunter === c); expect(mine.filter((s) => !s.boss).length, c).toBeGreaterThanOrEqual(2); for (const s of mine) expect(verdictOn(s, c), s.name).toBe('strong'); }
+  });
+
+  it('let a mech hit harder than an exo, but make nimble targets small to it', () => {
+    const [mech, exo] = (['mecha', 'exo'] as const).map((craft) => ({ craft, damage: craft === 'mecha' ? 180 : 134 }));
+    for (const s of wildlife) if (s.trait !== 'nimble' && s.trait !== 'cluster') expect(mech!.damage * powerOn(s, 'mecha')).toBeGreaterThan(exo!.damage * powerOn(s, 'exo') * 1.4);
+    expect(gripOn(species.flicker, 'mecha')).toBeLessThan(gripOn(species.flicker, 'exo') * 0.5);
+  });
+
+  it('count for less against a boss, and not at all against something without a class', () => {
+    for (const c of CRAFTS) { expect(powerOn(species.colossus, c)).toBeGreaterThan(0.6); expect(gripOn(species.wyrm, c)).toBe(1); expect(powerOn({}, c) * gripOn({}, c)).toBe(1); }
+  });
 });

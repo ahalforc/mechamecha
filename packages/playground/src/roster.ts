@@ -1,4 +1,5 @@
-import { PartRegistry, cleanBlueprint, decodeBlueprint, missingParts, randomUnit, seeded, type Blueprint, type Livery } from '#engine';
+import * as THREE from 'three';
+import { PATTERNS, PartRegistry, cleanBlueprint, decodeBlueprint, missingParts, randomUnit, seeded, type Blueprint, type Livery } from '#engine';
 import { liveries as mechaLiveries } from './models/mecha/content/liveries.ts';
 import { presets as mechaPresets } from './models/mecha/content/presets.ts';
 import { liveries as shipLiveries } from './models/dreadnought/content/liveries.ts';
@@ -58,18 +59,31 @@ export async function readBuild(text: string): Promise<Imported> {
   try {
     bp = t.startsWith('{') ? cleanBlueprint(JSON.parse(t)) : await decodeBlueprint(code ?? t);
   } catch {
-    throw new Error('That is not a build. Paste a SHARE link or EXPORT JSON from one of the editors.');
+    throw new Error('This is not a build. Paste a SHARE link or EXPORT JSON from one of the editors.');
   }
   const craft = craftOf(bp);
-  if (!craft) throw new Error(`No catalogue has the part "${bp.root.part}" that this build starts from.`);
+  if (!craft) throw new Error(`Unknown part "${bp.root.part}".`);
   return { craft, bp, missing: missingParts(catalogues[craft].registry, bp.root) };
 }
+
+/** Paint nobody has used before: one of the liveries, moved around the colour wheel. */
+export function randomLivery(craft: Craft, rng: () => number = Math.random): Livery {
+  const { liveries } = catalogues[craft], from = liveries[Math.floor(rng() * liveries.length)]!.livery, turn = rng(), light = rng(), c = new THREE.Color(), hsl = { h: 0, s: 0, l: 0 };
+  const colors = Object.fromEntries(Object.entries(from.colors).map(([slot, hex]) => {
+    // Lights turn by another amount than the plates, so that they stand out from them.
+    const by = ['glow', 'energy', 'heat', 'light'].includes(slot) ? light : ['primary', 'secondary', 'tertiary', 'trim'].includes(slot) ? turn : 0;
+    c.set(hex).getHSL(hsl); c.setHSL((hsl.h + by) % 1, hsl.s, hsl.l);
+    return [slot, `#${c.getHexString()}`];
+  }));
+  return { ...from, colors, pattern: rng() < 0.45 ? 'none' : PATTERNS[Math.floor(rng() * PATTERNS.length)]!, patternAmount: 0.25 + rng() * 0.6, wear: rng() * 0.7, grime: rng() * 0.6, circuit: rng() };
+}
+export const randomParts = (craft: Craft, seed = Math.random().toString(36).slice(2, 8)) => randomUnit(catalogues[craft].registry, catalogues[craft].rootKind, seed);
 
 /** Rolls a unit nobody has built before. */
 export function randomBuild(craft: Craft, seed = Math.random().toString(36).slice(2, 8)): Blueprint {
   const c = catalogues[craft], rng = seeded(seed);
   return {
     v: 1, name: `X-${seed.toUpperCase()}`, number: String(Math.floor(rng() * 99)).padStart(2, '0'), emblem: 'delta', pose: '',
-    livery: c.liveries[Math.floor(rng() * c.liveries.length)]!.livery, root: randomUnit(c.registry, c.rootKind, seed),
+    livery: randomLivery(craft, rng), root: randomUnit(c.registry, c.rootKind, seed),
   };
 }

@@ -1,8 +1,20 @@
+import type { Craft } from '../roster.ts';
 import type { Species } from './wildlife.ts';
 
 type Id = Species['id'];
-/** Who is on the field when a wave starts. Everything that flies counts as a ship. */
-export interface Crew { mechs: number; ships: number }
+/** How many machines of each kind are on the field when a wave starts. */
+export type Crew = Record<Craft, number>;
+export const crewOf = (crafts: readonly Craft[]): Crew => { const c: Crew = { mecha: 0, exo: 0, dreadnought: 0, swarm: 0 }; for (const x of crafts) c[x]++; return c; };
+/** Two monsters for each kind of machine, a small one and a big one: what one costs, and the wave it first shows up in. */
+const PREY: Record<Craft, readonly (readonly [id: Id, cost: number, from: number])[]> = {
+  exo: [['flicker', 1.7, 1], ['wraith', 1.8, 2]],
+  mecha: [['scarab', 3, 1], ['brute', 9, 4]],
+  dreadnought: [['spitter', 2, 1], ['rampart', 13, 4]],
+  swarm: [['skitter', 1, 1], ['hive', 4.5, 3]],
+};
+const CRAFTS = Object.keys(PREY) as Craft[];
+/** Share of a wave that is there for the machines on the field. The rest is a bit of everything. */
+const SUITED = 0.46;
 export interface Wave {
   n: number;
   /** How many kaiju that nobody has met before. Every fifth wave has some, and one more after every ten waves. */
@@ -32,26 +44,20 @@ export const packShare = (pack: number) => pack ** -0.6;
 /** How many of a pack may attack at the same time. The others circle and wait. */
 export const packBites = (pack: number, players: number) => Math.min(pack, 1 + Math.floor(pack / 4) + Math.ceil(players / 2));
 
-export function waveOf(n: number, { mechs, ships }: Crew): Wave {
-  const list: Id[] = [], players = mechs + ships, k = Math.min(4, crewFactor(players)), size = Math.min(n, 15) + Math.min(45, Math.max(0, n - 15)) * 0.25;
-  /** What has to bite cannot reach a ship. So ships draw what flies and what shoots, and mechs the rest. */
-  const air = players ? ships / players : 0.3, ground = 1 - air * 0.75, sky = 1 + air * 0.5;
-  const add = (id: Id, count: number) => { for (let i = 0; i < Math.floor(count + 1e-9); i++) list.push(id); };
+export function waveOf(n: number, crew: Crew): Wave {
+  const list: Id[] = [], players = CRAFTS.reduce((sum, c) => sum + crew[c], 0), k = Math.min(4, crewFactor(players)), size = Math.min(n, 15) + Math.min(45, Math.max(0, n - 15)) * 0.25;
+  const add = (id: Id, count: number) => { for (let i = 0; i < Math.round(count); i++) list.push(id); };
   const kaiju = kaijuIn(n), heavy: Id | null = n > 5 && n % 5 === 3 ? (n % 10 === 3 ? 'wyrm' : 'colossus') : null;
-  if (kaiju || heavy) {
-    // Company for the big one: enough to be a nuisance.
-    const few = kaiju ? packShare(kaiju) : 1;
-    add('skitter', (1 + size * 0.3) * k * ground * few);
-    add('wraith', (n > 5 ? 1 + size * 0.15 : 1) * k * sky * few);
-    if (heavy) add('spitter', 2 * k);
-  } else {
-    add('skitter', (5 + size * 1.1) * k * ground);
-    add('spitter', n < 2 ? 0 : (1 + size * 0.4) * k);
-    add('wraith', n < 2 ? air * 4 : (1 + (size - 2) * 0.6) * k * sky);
-    // Rounding must not take the only one from a lone mech among ships.
-    add('brute', n < 4 ? 0 : Math.max(mechs ? 1 : 0, (1 + (size - 4) * 0.25) * k * ground));
+  // A big one gets company: enough to be a nuisance.
+  const budget = (kaiju ? (3 + size * 0.7) * packShare(kaiju) : heavy ? 6 + size * 0.7 : 11 + (size - 1) * 4.8) * k;
+  for (const [nth, c] of CRAFTS.entries()) {
+    const here = crew[c] > 0, share = players ? (1 - SUITED) / CRAFTS.length + (SUITED * crew[c]) / players : 1 / CRAFTS.length, open = PREY[c].filter(([, , from]) => n >= from && (!(kaiju || heavy) || from < 4));
+    // The small one of each pair comes along whenever somebody is there who is made for it. From the fourth wave the big one does, too.
+    if (here) open.forEach(([id, cost], i) => add(id, Math.max(!i || !kaiju ? 1 : 0, (budget * share) / open.length / cost)));
+    // Of what suits nobody here there is one kind at a time, the big one if there is room for it.
+    else { const one = open[(n + nth) % open.length]!, [id, cost] = budget * share >= one[1] ? one : open[0]!; add(id, (budget * share) / cost); }
   }
-  if (!list.length) add('wraith', 3);
+  if (!list.length) add('skitter', 2);
   // Mixed, the same way every time.
   const mixed = list.map((id, i) => ({ id, k: (i * 0.618034) % 1 })).sort((a, b) => a.k - b.k).map((x) => x.id);
   return { n, kaiju, heavy, list: heavy ? [heavy, ...mixed] : mixed, crowd: Math.min(30, Math.round((7 + size) * Math.sqrt(k)) + kaiju) };

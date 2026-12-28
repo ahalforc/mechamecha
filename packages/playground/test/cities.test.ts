@@ -28,10 +28,10 @@ describe('cities', () => {
 
   it.each(sectors.map((s) => s.id))('%s: is the same on the server and on a page', (id) => {
     const view = { scene: new THREE.Scene(), town: new THREE.MeshBasicMaterial(), setFog() {}, setGround() {} } as unknown as View;
-    const a = on(id), b = on(id, 'x', view), brief = (w: World) => w.props.map((p) => [p.n, p.x, p.z, p.r, p.hp, p.base]);
+    const a = on(id), b = on(id, 'x', view), brief = (w: World) => w.props.map((p) => [p.n, p.x, p.z, p.r, p.hp, p.base, p.soft]);
     expect(brief(b)).toEqual(brief(a));
     // Every house comes down by itself, and leaves the rest of its street alone.
-    const house = b.props.find((p) => p.part)!, mesh = house.part!.mesh, before = mesh.geometry.getAttribute('position').count;
+    const house = b.props.find((p) => p.part?.plot)!, mesh = house.part!.mesh, before = mesh.geometry.getAttribute('position').count;
     b.topple(house, 1, 0);
     expect(house.mesh).not.toBeNull(); expect(mesh.geometry.getAttribute('position').count).toBe(before);
     b.update(20);
@@ -44,8 +44,39 @@ describe('cities', () => {
   });
 });
 
+describe('everything', () => {
+  it.each(sectors.map((s) => s.id))('%s: can be destroyed, down to the last tree', (id) => {
+    const w = on(id), from = new THREE.Vector3(500, 0, 0), fell = new Set<number>();
+    w.onCollapse = (p) => fell.add(p.n);
+    expect(w.props.length).toBeGreaterThan(300); expect(w.props.length).toBeLessThan(6000);
+    for (const p of w.props) { expect(Number.isFinite(p.hp), `${p.n} has an end`).toBe(true); w.damage(p, 1e7, from); expect(p.falling, `prop ${p.n}`).toBeGreaterThanOrEqual(0); }
+    expect(fell.size).toBe(w.props.length);
+  });
+
+  it('that a bridge is made of comes down together, and one tower is enough', () => {
+    const w = on('sanfrancisco'), tower = w.props.find((p) => p.shares)!, parts = w.props.filter((p) => p === tower.on || p.on === tower.on);
+    expect(parts).toHaveLength(3);
+    w.damage(tower, tower.on!.hp - 1, new THREE.Vector3()); expect(tower.falling).toBe(-1);
+    w.damage(tower, 2, new THREE.Vector3()); for (const p of parts) expect(p.falling).toBe(0);
+  });
+
+  it('that is small breaks when something goes through it, and is in nobody\'s way', () => {
+    const w = on('newyork'), tree = w.props.find((p) => p.what === 'wood' && p.hp === 30 && w.near(p.x, p.z).every((o) => w.gap(o, p.x, p.z) > 4))!, at = new THREE.Vector3(tree.x, tree.base + 1, tree.z), stood = at.clone();
+    expect(w.solidAt(at)).toBeNull(); expect(w.collide(at, 1.5)).toBeNull(); expect(at.distanceTo(stood)).toBe(0);
+    w.cut(at.clone().setY(tree.top + 9), at.clone().setY(tree.top + 9).setX(at.x + 5), 0.2, 99); expect(tree.falling, 'a shot over it').toBe(-1);
+    w.cut(at.clone().setX(at.x - 9), at.clone().setX(at.x + 9), 0.2, 99); expect(tree.falling).toBe(0);
+  });
+
+  it('light goes under the feet of something heavy, but houses only under a kaiju', () => {
+    const w = on('newyork'), car = w.props.find((p) => p.what === 'metal' && p.hp === 50)!, house = w.props.find((p) => !p.soft && p.hp > 400)!;
+    w.trample(new THREE.Vector3(car.x, car.base, car.z), 1.5); expect(car.falling).toBe(0);
+    w.trample(new THREE.Vector3(house.x, house.base, house.z), 3); expect(house.falling).toBe(-1);
+    w.trample(new THREE.Vector3(house.x, house.base, house.z), 3, true); expect(house.falling).toBe(0);
+  });
+});
+
 describe('houses', () => {
-  const w = on('newyork'), o = w.props.find((p) => p.half[0] > 3 && p.hp < 1e6)!, axis = new THREE.Vector3(o.c, 0, -o.s);
+  const w = on('newyork'), o = w.props.find((p) => p.half[0] > 3 && !p.soft)!, axis = new THREE.Vector3(o.c, 0, -o.s);
   it('are as solid as they look, whichever way they are turned', () => {
     const wall = new THREE.Vector3(o.x, 0, o.z).addScaledVector(axis, o.half[0] - 0.1), street = wall.clone().addScaledVector(axis, 0.5);
     expect(w.gap(o, wall.x, wall.z)).toBeCloseTo(-0.1); expect(w.gap(o, street.x, street.z)).toBeCloseTo(0.4);

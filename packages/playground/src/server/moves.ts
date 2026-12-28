@@ -28,10 +28,11 @@ export function walk(f: Beast, dt: number, g: Arena, dx: number, dz: number, spe
   f.pos.x += f.vel.x * dt;
   f.pos.z += f.vel.z * dt;
   if (f.kind.boss) {
-    for (const o of g.world.props) if (o.r && o.falling < 0 && g.world.gap(o, f.pos.x, f.pos.z) < f.kind.radius * 0.55) g.world.damage(o, 1e6, f.pos);
+    g.world.trample(f.pos, f.kind.radius * 0.55, true);
     const m = Math.hypot(f.pos.x, f.pos.z), most = g.world.layout.radius;
     if (m > most) { f.pos.x *= most / m; f.pos.z *= most / m; }
   } else if (g.world.collide(f.pos, f.kind.radius) && f.skirting <= 0) { f.skirt = random() < 0.5 ? 1 : -1; f.skirting = 0.7; }
+  if (f.kind.mass >= 10 && !f.kind.boss) g.world.trample(f.pos, f.kind.radius * 0.7);
   f.pos.y = g.world.height(f.pos.x, f.pos.z);
   return Math.hypot(f.vel.x, f.vel.z);
 }

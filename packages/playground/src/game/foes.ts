@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GROUND, KAIJU_RIG, OPEN, SHELL, catalogue, kaijuKind, marksOf, type KaijuKind } from '../content/kaiju.ts';
+import { gripOn, powerOn, verdictOn } from '../content/matchups.ts';
 import { modelOf, wildlife, type Species } from '../content/wildlife.ts';
 import { mix, mixTurn, type Moment } from '../net/link.ts';
 import { KAIJU, type FoePose, type FoeState, type Move, type Threat } from '../net/protocol.ts';
@@ -38,6 +39,8 @@ export class Foe {
   readonly glow: THREE.Vector3;
   readonly kaiju: KaijuKind | null;
   private marks: { at: THREE.Vector3; on: THREE.Object3D }[];
+  /** The sizes of its balls before anybody aims at it. */
+  private sizes: number[];
   private rig: readonly string[];
   private blink = 0;
   /** Seconds of trembling that are left after a blow, how hard, and where it came from. */
@@ -75,6 +78,7 @@ export class Foe {
       this.glow = view.palette.color('glow', row);
       this.rig = rigOf(this.actor.unit);
     }
+    this.sizes = this.balls.map((b) => b.r);
     this.sleep();
   }
   private angles: Record<string, number>;
@@ -86,6 +90,10 @@ export class Foe {
   get gone() { return this.state === 'gone'; }
   /** Times the damage it takes right now: more when it is down, less while it roars. */
   get soft() { return softness(this); }
+  /** What the own machine does to it, and how easy it is to hit for that machine. */
+  get power() { return powerOn(this.kind, this.g.pilot.craft); }
+  get grip() { return gripOn(this.kind, this.g.pilot.craft); }
+  get verdict() { return verdictOn(this.kind, this.g.pilot.craft); }
   get index() { return this.actor.unit.instances[0]!.index; }
 
   /** World position of a point on one of its joints. */
@@ -137,8 +145,9 @@ export class Foe {
 
   private place() {
     let r = 0;
+    const { grip } = this;
     this.center.copy(this.pos).setY(this.pos.y + this.kind.middle);
-    this.marks.forEach(({ at, on }, i) => { const b = this.balls[i]!; b.p.copy(at).applyMatrix4(on.matrixWorld); r = Math.max(r, b.p.distanceTo(this.center) + b.r); });
+    this.marks.forEach(({ at, on }, i) => { const b = this.balls[i]!; b.p.copy(at).applyMatrix4(on.matrixWorld); b.r = this.sizes[i]! * grip; r = Math.max(r, b.p.distanceTo(this.center) + b.r); });
     this.reach = r;
   }
 

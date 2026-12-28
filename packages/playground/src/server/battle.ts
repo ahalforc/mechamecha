@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { cleanBlueprint } from '#engine';
 import { REEL, kaijuKind, rollKaiju, type KaijuKind } from '../content/kaiju.ts';
 import { sectors } from '../content/sectors.ts';
-import { bossFactor, crewFactor, ferocity, kaijuIn, packBites, toughness, waveAfter, waveOf, wavesToKaiju, type Wave } from '../content/waves.ts';
+import { bossFactor, crewFactor, crewOf, ferocity, kaijuIn, packBites, toughness, waveAfter, waveOf, wavesToKaiju, type Wave } from '../content/waves.ts';
+import { TRAITS } from '../content/matchups.ts';
 import { species, type Species } from '../content/wildlife.ts';
 import { hullOf, middleOf, onFoot, type Ball } from '../game/hull.ts';
 import { World } from '../game/world.ts';
@@ -87,6 +88,9 @@ class Lure implements Prey {
   move(time: number, world: World) { const a = time * 0.05, r = 70 + Math.sin(time * 0.031) * 45; this.pos.set(Math.sin(a) * r, 0, Math.cos(a) * r); this.pos.y = world.height(this.pos.x, this.pos.z); }
   center(target = new THREE.Vector3()) { return target.copy(this.pos).setY(this.pos.y + 5); }
 }
+
+/** They have to touch somebody to hurt them, so a ship is out of their reach. */
+const BITERS = new Set(['skitter', 'brute', 'scarab']);
 
 /** Seconds of calm after a wave, and after a kaiju, when everybody moves on to the next front. */
 const CALM = 6, MARCH = 9;
@@ -196,9 +200,9 @@ export class Battle implements Arena {
       case 'hangar': if (seat.machine) { seat.leave(); this.meet(seat); } break;
       case 'hits': if (Array.isArray(m.hits)) for (const h of m.hits.slice(0, 60)) if (Array.isArray(h) && h.every(Number.isFinite)) this.hit(seat, h[0], h[1], new THREE.Vector3(h[3], h[4], h[5]), h[6] ?? h[1]); break;
       case 'props':
-        if (seat.alive && Array.isArray(m.props)) for (const h of m.props.slice(0, 60)) {
+        if (seat.alive && Array.isArray(m.props)) for (const h of m.props.slice(0, 150)) {
           const p = Array.isArray(h) && h.every(Number.isFinite) ? this.world.props[h[0]] : undefined;
-          if (p?.r) this.world.damage(p, clamp(h[1], 0, 4000), new THREE.Vector3(h[2], 0, h[3]));
+          if (p) this.world.damage(p, clamp(h[1], 0, 4000), new THREE.Vector3(h[2], 0, h[3]));
         }
         break;
       case 'down':
@@ -212,7 +216,7 @@ export class Battle implements Arena {
   }
 
   private hurtBy = new Map<number, { name: string; at: number }>();
-  private blame(seat: Seat) { const h = this.hurtBy.get(seat.id); return h && this.time - h.at < 6 ? h.name : this.beasts.find((b) => b.prey === seat)?.kind.name ?? 'THE FIELD'; }
+  private blame(seat: Seat) { const h = this.hurtBy.get(seat.id); return h && this.time - h.at < 6 ? h.name : this.beasts.find((b) => b.prey === seat)?.kind.name ?? 'THE ENEMY'; }
 
   private meet(seat: Seat) { this.news.push({ k: 'member', member: seat.member }); this.stale.scores = true; }
   private scores() { return [...this.seats.values()].filter((s) => s.name).map((s) => s.tally); }
@@ -338,8 +342,9 @@ export class Battle implements Arena {
     let best: Prey = this.lure, least = Infinity;
     const total = [...f.harm.values()].reduce((a, b) => a + b, 0) || 1;
     for (const s of this.alive) {
-      const ship = !onFoot(s.craft), biter = f.kind.id === 'skitter' || f.kind.id === 'brute', crowd = this.beasts.filter((o) => o !== f && o.prey === s && !!o.kaiju === !!f.kaiju).length;
-      const worth = f.pos.distanceTo(s.pos) * (biter && ship ? 3 : 1) * (f.kind.boss ? 1.4 - (f.harm.get(s.id) ?? 0) / total : 1) + crowd * (f.kaiju ? 22 : f.kind.boss ? 0 : 7) - (f.prey === s ? 14 : 0);
+      const ship = !onFoot(s.craft), biter = BITERS.has(f.kind.id), crowd = this.beasts.filter((o) => o !== f && o.prey === s && !!o.kaiju === !!f.kaiju).length;
+      // It would rather take on the machine that is made for it. That way everybody gets targets that suit them.
+      const worth = f.pos.distanceTo(s.pos) * (biter && ship ? 3 : 1) * (TRAITS[f.kind.trait].hunter === s.craft ? 0.6 : 1) * (f.kind.boss ? 1.4 - (f.harm.get(s.id) ?? 0) / total : 1) + crowd * (f.kaiju ? 22 : f.kind.boss ? 0 : 7) - (f.prey === s ? 14 : 0);
       if (worth < least) { least = worth; best = s; }
     }
     f.prey = best;
@@ -348,7 +353,7 @@ export class Battle implements Arena {
 
   /** Somewhere to appear: near the players, but not on top of them. */
   private place(kind: Species | KaijuKind): THREE.Vector3 {
-    const { world, alive } = this, { radius } = world.layout, s = alive[Math.floor(Math.random() * alive.length)] ?? null, p = s?.pos ?? this.lure.pos, v = new THREE.Vector3();
+    const { world, alive } = this, { radius } = world.layout, suited = alive.filter((o) => o.craft === TRAITS[kind.trait].hunter), some = suited.length && Math.random() < 0.7 ? suited : alive, s = some[Math.floor(Math.random() * some.length)] ?? null, p = s?.pos ?? this.lure.pos, v = new THREE.Vector3();
     for (let i = 0; i < 30; i++) {
       const a = (s?.state?.yaw ?? 0) + (Math.random() - 0.5) * (i < 12 ? 2.4 : 6.28), d = kind.id === 'kaiju' ? 105 : kind.boss ? 85 : (48 + Math.random() * 35) * (s && !onFoot(s.craft) ? 1.3 : 1);
       v.set(p.x + Math.sin(a) * d, 0, p.z + Math.cos(a) * d);
@@ -430,8 +435,7 @@ export class Battle implements Arena {
     this.rest = 0;
     this.level = n;
     if (!this.threats.length) this.foresee(n + wavesToKaiju(n));
-    const { alive } = this, ships = alive.filter((s) => !onFoot(s.craft)).length;
-    this.wave = waveOf(n, { mechs: alive.length - ships, ships });
+    this.wave = waveOf(n, crewOf(this.alive.map((s) => s.craft)));
     const { kaiju, list } = this.wave, each = Math.ceil(list.length / Math.max(1, kaiju));
     if (kaiju) while (this.threats.length < kaiju) this.roll();
     // Between two kaiju comes a share of the small ones.
@@ -458,7 +462,7 @@ export class Battle implements Arena {
       s.silent += dt;
       if ((s.comboLeft -= dt) <= 0) s.combo = 0;
       // A salvo, the special and overdrive together can go well above the main guns for a few seconds.
-      if (s.machine) s.allowance = Math.min(s.machine.damage * 44, s.allowance + s.machine.damage * 9 * dt);
+      if (s.machine) s.allowance = Math.min(s.machine.damage * 60, s.allowance + s.machine.damage * 13 * dt);
     }
     this.alive = [...this.seats.values()].filter((s) => s.alive);
     this.lure.move(this.time, this.world);

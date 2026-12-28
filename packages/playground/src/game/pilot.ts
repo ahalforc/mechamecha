@@ -50,7 +50,7 @@ export function tune(craft: Craft, s: Record<string, number>): Tuning {
   const stat = (k: string, or: number) => (Number.isFinite(s[k]) ? s[k]! : or);
   if (craft === 'mecha') return {
     hp: Math.round(495 + clamp(stat('armor', 100), 0, 400) * 2.8),
-    damage: 120 + clamp(stat('firepower', 80), 0, 320) * 0.55,
+    damage: 134 + clamp(stat('firepower', 80), 0, 320) * 0.56,
     speed: clamp(9.6 + stat('mobility', 60) * 0.034 - Math.max(0, stat('mass', 80) - 90) * 0.014, 8.4, 16),
     heft: clamp((stat('mass', 80) - 45) / 115, 0, 1),
     recharge: clamp(26 + stat('thrust', 80) * 0.09, 26, 52),
@@ -59,7 +59,7 @@ export function tune(craft: Craft, s: Record<string, number>): Tuning {
   if (craft === 'exo') return {
     hp: Math.round(290 + clamp(stat('armor', 80), 0, 200) * 2.1),
     heft: clamp((stat('mass', 30) - 20) / 38, 0, 1),
-    damage: 84 + clamp(stat('firepower', 180), 0, 360) * 0.345,
+    damage: 78 + clamp(stat('firepower', 180), 0, 360) * 0.31,
     speed: clamp(16.7 + stat('mobility', 90) * 0.0276 - Math.max(0, stat('mass', 30) - 25) * 0.0575, 15, 22.4),
     recharge: clamp(30 + stat('thrust', 100) * 0.06 + clamp(stat('output', 100) + stat('power', -100), 0, 120) * 0.15, 30, 60),
   };

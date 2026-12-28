@@ -5,6 +5,7 @@ import { liveries } from '../models/kaiju/content/liveries.ts';
 import { kaijuName } from '../models/kaiju/content/names.ts';
 import type { Move } from '../net/protocol.ts';
 import { packShare } from './waves.ts';
+import type { TraitId } from './matchups.ts';
 import type { Kind } from './wildlife.ts';
 
 /** The parts of `models-kaiju`. Every kaiju in the battle is put together from them on the spot. */
@@ -30,6 +31,8 @@ export const REEL = 5, OPEN = 1.5, SHELL = 0.4;
 /** What kind of animal it is. Two kaiju with the same claws still do not fight the same way. */
 export interface Temper {
   name: string;
+  /** Its class, and so the machine that does best against it. */
+  trait: TraitId;
   /** For the banner when it arrives. */
   say: string;
   /** Times the ordinary value: integrity, speed on its feet, pause between attacks, how hard it is to throw off balance. */
@@ -48,10 +51,10 @@ export interface Temper {
 }
 const CALM_RAGE = [1, 1.14, 1.3] as const;
 export const TEMPERS: readonly Temper[] = [
-  { name: 'STALKER', say: 'It wants to be close to you', hp: 0.92, speed: 1.45, calm: 0.75, sturdy: 0.85, rage: CALM_RAGE, combo: [1, 1, 2], near: 7, likes: { swipe: 1.8, leap: 2.4, charge: 1.8, sweep: 1.4 } },
-  { name: 'BULWARK', say: 'Slow, and hard to move', hp: 1.12, speed: 0.8, calm: 1.1, sturdy: 1.4, rage: [1, 1.08, 1.18], combo: [0, 1, 1], near: 9, likes: { slam: 2.2, stomp: 2.2, rupture: 1.8, hurl: 1.6 } },
-  { name: 'STORMCALLER', say: 'It keeps away and calls things down', hp: 0.94, speed: 0.95, calm: 0.95, sturdy: 0.8, rage: CALM_RAGE, combo: [0, 1, 1], near: 38, likes: { rain: 2.2, breath: 1.7, barrage: 1.8, gale: 1.4, nova: 1.2 } },
-  { name: 'BERSERKER', say: 'The longer it lasts, the worse it gets', hp: 0.96, speed: 1.1, calm: 0.95, sturdy: 1, rage: [0.94, 1.18, 1.42], combo: [0, 1, 3], near: 8, likes: { swipe: 1.5, slam: 1.4, charge: 1.6, nova: 1.4 } },
+  { name: 'STALKER', trait: 'nimble', say: 'Fast. Stays close and leaps at you', hp: 0.92, speed: 1.45, calm: 0.75, sturdy: 0.85, rage: CALM_RAGE, combo: [1, 1, 2], near: 7, likes: { swipe: 1.8, leap: 2.4, charge: 1.8, sweep: 1.4 } },
+  { name: 'BULWARK', trait: 'armored', say: 'Slow and tough. Hard to stagger', hp: 1.12, speed: 0.8, calm: 1.1, sturdy: 1.4, rage: [1, 1.08, 1.18], combo: [0, 1, 1], near: 9, likes: { slam: 2.2, stomp: 2.2, rupture: 1.8, hurl: 1.6 } },
+  { name: 'STORMCALLER', trait: 'fortress', say: 'Keeps its distance and attacks from above', hp: 0.94, speed: 0.95, calm: 0.95, sturdy: 0.8, rage: CALM_RAGE, combo: [0, 1, 1], near: 38, likes: { rain: 2.2, breath: 1.7, barrage: 1.8, gale: 1.4, nova: 1.2 } },
+  { name: 'BERSERKER', trait: 'cluster', say: 'Gets faster and hits harder as it loses health', hp: 0.96, speed: 1.1, calm: 0.95, sturdy: 1, rage: [0.94, 1.18, 1.42], combo: [0, 1, 3], near: 8, likes: { swipe: 1.5, slam: 1.4, charge: 1.6, nova: 1.4 } },
 ];
 
 export interface KaijuKind extends Kind {
@@ -106,7 +109,7 @@ export function kaijuKind(bp: Blueprint, title: string, nth = 0, pack = 1): Kaij
   const share = packShare(pack), scale = (1.35 + of('mass', 220) * 0.4) * (0.72 + 0.28 * share), body = catalogue.template(root.node.part, root.node.params), box = new THREE.Box3();
   for (const b of body.bones) if (b.geometry) box.union(b.geometry.boundingBox!);
   return {
-    id: 'kaiju', name: bp.name, title, jp: '怪獣', bp, root, moves: movesOf(root), temper, scale, fury: (0.85 + of('fury', 260) * 0.4) * (0.4 + 0.6 * share), nth,
+    id: 'kaiju', name: bp.name, title, jp: '怪獣', trait: temper.trait, bp, root, moves: movesOf(root), temper, scale, fury: (0.85 + of('fury', 260) * 0.4) * (0.4 + 0.6 * share), nth,
     hp: Math.round((HP[0] + (of('vigor', 160) + of('hide', 300)) * HP[1]) * temper.hp * share), speed: (5.5 + of('speed', 120) * 4) * temper.speed, radius: Math.min(9, Math.max(5, (box.max.x - box.min.x) * 0.5)) * scale, middle: 15 * scale,
     score: Math.round(12_000 * Math.sqrt(share)), drop: 1, boss: true, mass: 600,
   };

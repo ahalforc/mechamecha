@@ -56,6 +56,7 @@ export function shine(g: Game, own: { tick: number }, dt: number, o: Ray): boole
   if (own.tick <= 0) {
     own.tick += 0.1;
     const part = (o.damage * 0.1) / long;
+    if (mine) g.world.cut(at, end, wide * 0.5, part);
     for (const f of [...g.foes.live]) {
       if (!f.solid) continue;
       const touch = (b: Ball) => { const along = Math.max(0, to.subVectors(b.p, at).dot(dir)); return along < land + 2 && to.addScaledVector(dir, -along).length() < b.r + wide * (o.keen ? 0.8 : 1.5); }, weak = o.keen ? f.balls.find((b) => b.weak && touch(b)) : undefined, hit = weak ?? f.balls.find(touch);

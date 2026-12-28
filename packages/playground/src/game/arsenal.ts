@@ -236,6 +236,8 @@ export class Arsenal implements Weapons {
     return { main: this.ship ? 'BATTERIES' : this.halo ? 'FLOATING GUNS' : 'MAIN GUNS', salvo: !salvo.length ? this.melee?.kind.wave.name ?? 'SALVO' : salvo[0]!.mount.inst.def.kind === 'escort' ? 'FIGHTERS' : 'MISSILES', special: this.melee ? this.melee.set.title : prow.length ? 'PROW' : 'BROADSIDE' };
   }
 
+  /** What it can do up close, for the help page. */
+  get moves() { const { melee } = this; return melee ? { set: melee.set, kind: melee.kind } : null; }
   get move() { return this.melee?.move ?? 0; }
   get flair() { return this.melee?.flair ?? null; }
   get ready(): [number, number] { return [this.bearing, this.guns.main.length]; }
@@ -246,7 +248,7 @@ export class Arsenal implements Weapons {
       if (pods.length) out.push(['HALO', cold ? `${pods.length - cold} of ${count(pods.length, 'gun')} run, the core cannot feed more` : `${count(pods.length, 'gun')}, all fed by the core`]);
     }
     out.push(...this.lines(main, 1, (x) => `${x.fire.say}. ${reachOf(x.fire)}`));
-    if (!salvo.length && this.hasSalvo) out.push([names.salvo, `from the blade. ${this.pause.salvo} s`]);
+    if (!salvo.length && this.hasSalvo) out.push([names.salvo, `fired from the blade. ${this.pause.salvo} s`]);
     out.push(...this.lines(salvo, 1, (x) => `${x.rack.say}. ${Math.round(x.rack.load * 10) / 10} s`));
     out.push([names.special, this.melee ? `${this.melee.kind.say}. ${this.melee.set.all.length - 1} moves` : prow.length ? prow[0]!.bow.say : 'all batteries at once']);
     if (flak.length) out.push(['FLAK', `${count(flak.length, 'barrel')}, automatic`]);

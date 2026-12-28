@@ -10,7 +10,8 @@ import { addVulcans, type Shooter, type Weapons } from './arsenal.ts';
 import { board, walks } from './board.ts';
 import { Cues } from './cues.ts';
 import { Debris } from './debris.ts';
-import { Effects, WHITE, scatter } from './effects.ts';
+import { Edge } from './edge.ts';
+import { Effects, FIRE, WHITE, scatter } from './effects.ts';
 import { ExoPilot } from './exo.ts';
 import { Foes, type Foe } from './foes.ts';
 import { Ghost } from './ghost.ts';
@@ -20,6 +21,7 @@ import { Input } from './input.ts';
 import { clamp, type Controls, type MechPilot, type ShipPilot } from './pilot.ts';
 import { across, lightning } from './ray.ts';
 import { Rig } from './rig.ts';
+import { Shield } from './shield.ts';
 import { Shots, type Extra } from './shots.ts';
 import { Sound } from './sound.ts';
 import { arm } from './swarm.ts';
@@ -29,7 +31,7 @@ import { World } from './world.ts';
 /** The battle never stops. These only say what this player is doing meanwhile. In `menu` the machine stands still, but it stands on the field. */
 export type Mode = 'join' | 'hangar' | 'fight' | 'menu' | 'down';
 
-export interface Tag { p: THREE.Vector3; text: string; age: number; kind: 'hit' | 'weak' | 'heal'; drift: number }
+export interface Tag { p: THREE.Vector3; text: string; age: number; kind: 'hit' | 'weak' | 'heal' | 'poor' | 'strong'; drift: number }
 interface Cell { p: THREE.Vector3; v: THREE.Vector3; age: number }
 type Late = { t: number } & ({ cues: readonly Cue[] } | { wound: Extract<ToPlayer, { k: 'wound' }> });
 
@@ -46,7 +48,7 @@ const NEAR: Record<Craft, number> = { mecha: 5, exo: 1.6, dreadnought: 30, swarm
 const CALL: Record<Craft, string> = { mecha: '出撃 // SORTIE', exo: '着装 // SUIT UP', dreadnought: '抜錨 // WEIGH ANCHOR', swarm: '群飛 // SWARM OUT' };
 
 const STILL: Controls = { x: 0, z: 0, up: false, down: false, boost: false, dash: false, jump: false, yaw: 0, pitch: 0, busy: false };
-const SPARK = new THREE.Vector3(1, 0.7, 0.3), HEAL = new THREE.Vector3(0.3, 1, 0.6), LAMP = new THREE.Vector3(0.62, 0.64, 0.7), BRIGHT = LAMP.clone().multiplyScalar(2.3);
+const SPARK = new THREE.Vector3(1, 0.7, 0.3), LEAF = new THREE.Vector3(0.3, 0.55, 0.2), HEAL = new THREE.Vector3(0.3, 1, 0.6), LAMP = new THREE.Vector3(0.62, 0.64, 0.7), BRIGHT = LAMP.clone().multiplyScalar(2.3);
 const v = new THREE.Vector3();
 
 /** What this page adds to the battle: the own machine, and a picture of everything else. */
@@ -62,9 +64,11 @@ export class Game implements Shooter {
   readonly foes: Foes;
   readonly cues: Cues;
   readonly debris: Debris;
+  readonly edge: Edge;
   readonly link: Link;
   pilot!: MechPilot | ShipPilot;
   arsenal!: Weapons;
+  shield!: Shield;
   mode: Mode = 'join';
 
   /** Number the server gave us. */
@@ -108,8 +112,8 @@ export class Game implements Shooter {
   private cooling = 0;
   /** Who is on fire, for how long, and how much of that is still to come. */
   private fires = new Map<Foe, { left: number; pool: number; color: THREE.Vector3; tick: number }>();
-  /** Slides the picture to the side while a panel covers part of it. */
-  shift = 0;
+  /** Mount whose part lights up in the hangar. */
+  picked: string | null = null;
 
   onMode: (m: Mode) => void = () => {};
   onBanner: (title: string, sub: string, kind?: 'warn' | 'good') => void = () => {};
@@ -130,11 +134,20 @@ export class Game implements Shooter {
     this.foes = new Foes(this);
     this.cues = new Cues(this);
     this.debris = new Debris(this.view, this.world, this.effects);
+    this.edge = new Edge(this);
     this.link = new Link(undefined, key);
     this.world.onCollapse = (p) => {
-      const at = new THREE.Vector3(p.x, this.world.height(p.x, p.z), p.z);
+      const at = new THREE.Vector3(p.x, p.base, p.z), wide = Math.min(16, Math.hypot(...p.half) + p.round), near = at.distanceTo(this.view.camera.position);
+      if (p.soft && wide < 5) {
+        // A tree snaps, a car goes up in a ball of fire. Far away that is a puff of dust.
+        if (near > 180) return;
+        this.effects.puff(at, 0.4 + wide * 0.4, near < 90 ? 5 : 2);
+        if (p.what === 'metal') { this.effects.explode(at.clone().setY(at.y + 0.6), 0.9 + wide * 0.7, FIRE, { smoke: near < 60 }); this.sound.boom(at, 1.5 + wide * 0.6); }
+        else { this.sound.play('crack', at, 0.5); if (near < 90) for (let i = 0; i < 4; i++) this.view.sprites.emit('spark', at.clone().setY(at.y + 1.6), { size: 0.09, color: LEAF, life: 0.7, vel: scatter(0).multiplyScalar(8), gravity: 14 }); }
+        return;
+      }
       this.effects.puff(at, 2 + p.r, 16);
-      this.effects.explode(at.clone().setY(at.y + (p.top - at.y) * 0.4), 2 + p.r * 0.6);
+      this.effects.explode(at.clone().setY(at.y + (p.top - at.y) * 0.4), 2 + Math.min(10, p.r) * 0.6);
       this.sound.boom(at, 6);
       if (at.distanceTo(this.pilot.pos) < 70) this.rig.shake(0.16);
     };
@@ -196,7 +209,7 @@ export class Game implements Shooter {
       case 'front': this.march(m.front); break;
       case 'begin': this.begin(m.count, m.level, m.heavy); break;
       case 'clear':
-        if (m.level >= LAST_WAVE) { this.onBanner(`ALL ${MOST_KAIJU} DOWN`, `全滅 // +${m.bonus.toLocaleString('en')} // BACK TO WAVE 1`, 'good'); this.onNews(`Wave ${m.level} is over. The count starts again at wave 1.`, 'good'); }
+        if (m.level >= LAST_WAVE) { this.onBanner(`ALL ${MOST_KAIJU} DOWN`, `全滅 // +${m.bonus.toLocaleString('en')} // BACK TO WAVE 1`, 'good'); this.onNews(`Wave ${m.level} cleared. Back to wave 1.`, 'good'); }
         else this.onBanner(`WAVE ${m.level} CLEAR`, `+${m.bonus}`, 'good');
         if (this.pilot.alive) this.pilot.hp = Math.min(this.pilot.tuning.hp, this.pilot.hp + this.pilot.tuning.hp * 0.12);
         break;
@@ -213,7 +226,7 @@ export class Game implements Shooter {
         const mine = m.points.find(([id]) => id === this.me)?.[1], by = m.by === this.me ? 'you' : this.members.get(m.by)?.name;
         if (m.by === this.me) { this.combo++; this.comboLeft = 5; }
         this.onBanner(`${m.name} DOWN`, mine ? `撃破 // +${mine.toLocaleString('en')}` : '撃破', 'good');
-        this.onNews(`${m.name} was brought down${by ? `, last hit by ${by}` : ''}`, 'good');
+        this.onNews(`${m.name} destroyed${by ? `, last hit by ${by}` : ''}`, 'good');
         break;
       }
       case 'burst': { const foe = this.foes.get(m.foe); if (foe) { this.drop(foe.center, m.cells); this.burst(foe); } break; }
@@ -228,11 +241,11 @@ export class Game implements Shooter {
         const by = m.by === this.me ? 'you' : this.members.get(m.by)?.name, foe = this.foes.get(m.foe);
         if (foe) this.drop(foe.center, m.cells);
         if (m.by === this.me) this.sync = Math.min(100, this.sync + 12);
-        this.onNews(`${m.name} was thrown off balance${by ? ` by ${by}` : ''}`, 'good');
-        if (this.foes.bosses.length < 3) this.onBanner('BREAK', '体勢崩壊 // IT IS OPEN', 'good');
+        this.onNews(`${m.name} staggered${by ? ` by ${by}` : ''}`, 'good');
+        if (this.foes.bosses.length < 3) this.onBanner('BREAK', '体勢崩壊 // EXTRA DAMAGE', 'good');
         break;
       }
-      case 'down': if (m.id !== this.me) { this.ghosts.get(m.id)?.fall(); this.onNews(`${this.members.get(m.id)?.name ?? 'Somebody'} went down to ${m.by}`, 'warn'); } break;
+      case 'down': if (m.id !== this.me) { this.ghosts.get(m.id)?.fall(); this.onNews(`${this.members.get(m.id)?.name ?? 'Someone'} was shot down by ${m.by}`, 'warn'); } break;
       case 'pop': this.shots.pop(m.shot); break;
       case 'cues': this.late.push({ t: m.t, cues: m.cues }); break;
       case 'wound': this.late.push({ t: m.t, wound: m }); break;
@@ -291,6 +304,7 @@ export class Game implements Shooter {
     this.pilot = next;
     this.pilot.alive = false;
     this.arsenal = arm(this, this.pilot, this);
+    this.shield = new Shield(this.pilot);
     this.toPad();
   }
 
@@ -313,6 +327,7 @@ export class Game implements Shooter {
     Object.assign(pilot, { hp: pilot.tuning.hp, energy: 100, spent: false, alive: true, overdrive: 0 });
     if ('engine' in pilot) pilot.engine = 0.35;
     this.arsenal = arm(this, pilot, this);
+    this.shield.reset();
     Object.assign(this, { combo: 0, sync: 0, safe: 3, downFor: 0 });
     this.setMode('fight');
     this.toPad();
@@ -342,7 +357,7 @@ export class Game implements Shooter {
   private get state(): PlayerState | null {
     const { pilot, arsenal } = this;
     if (!this.out || !pilot.alive) return null;
-    const flags = FLAG.on | (this.firing ? FLAG.fire : 0) | (pilot.boosting ? FLAG.boost : 0) | (pilot.grounded ? FLAG.ground : 0) | (pilot.overdrive > 0 ? FLAG.overdrive : 0);
+    const flags = FLAG.on | (this.firing ? FLAG.fire : 0) | (pilot.boosting ? FLAG.boost : 0) | (pilot.grounded ? FLAG.ground : 0) | (pilot.overdrive > 0 ? FLAG.overdrive : 0) | (this.shield.up ? FLAG.guard : 0);
     return {
       id: this.me, flags, pos: pilot.pos.toArray(), vel: pilot.vel.toArray(), yaw: pilot.heading, aim: this.aim.toArray(), hp: pilot.hp / pilot.tuning.hp, engine: 'engine' in pilot ? pilot.engine : 0,
       salvo: arsenal.used.salvo, special: arsenal.used.special, move: arsenal.move ?? 0, dash: pilot.dashes, swarm: arsenal.share ?? 0,
@@ -379,14 +394,15 @@ export class Game implements Shooter {
   }
 
   private deal(foe: Foe, amount: number, at: THREE.Vector3, dir: THREE.Vector3, weak: boolean, shock: number) {
-    const dealt = amount * foe.soft;
+    // Every class of monster has a machine that is made for it, see `content/matchups.ts`.
+    const dealt = amount * foe.soft * foe.power, { verdict } = foe, kind = weak ? 'weak' : verdict === 'even' ? 'hit' : verdict;
     this.link.hit(foe.id, dealt, weak, dir.x, dir.y, dir.z, dealt * shock);
     foe.blinkWhite();
     this.marker = 1; this.markerWeak = weak;
     if (this.pilot.overdrive <= 0) this.sync = Math.min(100, this.sync + (Math.min(dealt, foe.kind.hp) / this.pilot.tuning.damage) * DRIVE.gain);
     // Small hits on the same spot add up to one number.
     const near = this.tags.find((t) => t.kind !== 'heal' && t.age < 0.22 && t.p.distanceTo(at) < 2.5 + foe.kind.radius);
-    if (near) { near.text = String(Number(near.text) + Math.round(dealt)); if (weak) near.kind = 'weak'; } else if (this.tags.length < 50) this.tags.push({ p: at.clone(), text: String(Math.round(dealt)), age: 0, kind: weak ? 'weak' : 'hit', drift: Math.random() - 0.5 });
+    if (near) { near.text = String(Number(near.text) + Math.round(dealt)); near.kind = kind === 'weak' || near.kind === 'weak' ? 'weak' : kind; } else if (this.tags.length < 50) this.tags.push({ p: at.clone(), text: String(Math.round(dealt)), age: 0, kind, drift: Math.random() - 0.5 });
     this.sound.play(weak ? 'crit' : 'hit');
   }
 
@@ -456,7 +472,9 @@ export class Game implements Shooter {
     if (!pilot.alive) return;
     if (this.safe > 0) { if (this.slip > 0 && !steady) this.graze(); return; }
     // Behind a swinging blade is a bad place to hit somebody. The heavier, the more so.
-    const set = 'rooted' in pilot && pilot.rooted ? 1 - BRACE - BRACE * 0.5 * pilot.tuning.heft : 1, meant = amount * TENDER[pilot.craft] * set, dealt = this.arsenal.absorb?.(meant, from) ?? meant;
+    const set = 'rooted' in pilot && pilot.rooted ? 1 - BRACE - BRACE * 0.5 * pilot.tuning.heft : 1, meant = this.guarded(amount * TENDER[pilot.craft] * set, from, steady);
+    if (meant <= 0) return;
+    const dealt = this.arsenal.absorb?.(meant, from) ?? meant;
     pilot.hp -= dealt;
     this.grudge = Math.min(pilot.tuning.hp - Math.max(0, pilot.hp), this.grudge + dealt * 0.8); this.cooling = 4;
     if (!steady || Math.random() < 0.15) {
@@ -467,6 +485,27 @@ export class Game implements Shooter {
     }
     this.rig.shake(shake);
     if (pilot.hp <= 0) this.fall();
+  }
+
+  /** What the shield lets through. Raised at the last moment it stops everything, and that is worth something. */
+  private guarded(meant: number, from: THREE.Vector3, steady: boolean) {
+    const { pilot, shield, sound, view: { sprites } } = this;
+    if (!shield?.up) return meant;
+    const { left, stopped, parried, broke } = shield.block(meant, from, this.aim, steady), c = pilot.center(new THREE.Vector3());
+    if (!stopped) return meant;
+    const out = from.clone().sub(c).normalize(), at = c.clone().addScaledVector(out, pilot.scale * 0.7);
+    if (!steady) { sprites.emit('pulse', at, { size: pilot.scale * 0.45, grow: 1.8, color: pilot.coat.color('glow'), life: 0.24, ...across(out) }); sound.play(parried ? 'parry' : 'block', null, 1); }
+    if (parried) {
+      pilot.energy = Math.min(100, pilot.energy + 25); shield.charge = Math.min(1, shield.charge + 0.12);
+      if (pilot.overdrive <= 0) this.sync = Math.min(100, this.sync + 8);
+      this.tags.push({ p: c, text: 'PARRIED', age: 0, kind: 'heal', drift: 0 });
+      sprites.emit('ring', c, { size: pilot.scale * 0.7, grow: 3, color: HEAL, life: 0.35 });
+    }
+    // A mirror gives it back to whoever stands where it came from. A parry with any other shield gives back a little.
+    const back = shield.spec.back * (parried ? 2 : 1) + (parried ? 0.4 : 0), foe = back && !steady ? this.foes.live.filter((f) => f.solid).map((f) => ({ f, d: f.center.distanceTo(from) - f.reach })).sort((a, b) => a.d - b.d)[0] : undefined;
+    if (foe && foe.d < 45) { lightning(this, at, foe.f.center, pilot.coat.color('glow'), 0.16); this.strike(foe.f, stopped * back, foe.f.center.clone(), out, false, { shock: parried ? 2 : 1 }); }
+    if (broke) { shield.shatter(this); sound.play('shatter', null, 0.6); this.rig.shake(0.35); this.tags.push({ p: c.clone(), text: 'SHIELD DOWN', age: 0, kind: 'poor', drift: 0 }); }
+    return left;
   }
 
   /** A blow of a blade has landed that was worth `amount`. */
@@ -550,12 +589,13 @@ export class Game implements Shooter {
 
   private takeAim() {
     const { rig: { eye, dir }, pilot, foes, world } = this, far = world.layout.radius * 1.9, near = eye.distanceTo(pilot.center(v)) + NEAR[pilot.craft];
-    let best: Foe | null = null, least = onFoot(pilot.craft) ? 0.085 : 0.07;
+    let best: Foe | null = null, least = (onFoot(pilot.craft) ? 0.085 : 0.07) * (this.input.touch ? 1.8 : 1); // a thumb is not a mouse
     for (const f of foes.live) {
       if (!f.solid) continue;
       const to = v.subVectors(f.center, eye), d = to.length();
       if (d > far || d < near * 0.6) continue;
-      const a = dir.angleTo(to) - Math.atan(f.kind.radius / d) * 0.8 - (f === this.lock ? 0.03 : 0);
+      // What is hard to hit is also hard to follow.
+      const a = (dir.angleTo(to) - Math.atan(f.kind.radius / d) * 0.8 - (f === this.lock ? 0.03 : 0)) / Math.min(1, f.grip);
       if (a < least) { least = a; best = f; }
     }
     this.lock = best;
@@ -600,6 +640,7 @@ export class Game implements Shooter {
     for (const [id, g] of this.ghosts) if (g.here && !seen.has(id)) g.hide();
     this.cues.update(dt);
     this.world.update(dt);
+    this.edge.update(dt);
     this.shots.update(dt);
     this.debris.update(dt);
     this.smoulder(dt); this.brood(dt);
@@ -622,7 +663,9 @@ export class Game implements Shooter {
     // Before somebody has a name they get to see what they are in for.
     if (this.mode === 'join') { this.rig.orbit(new THREE.Vector3(0, 16, 0), 92, this.turntable + 0.5, 34, this.world); return; }
     const r = pilot.bulk, tall = pilot.pos.y + (ship ? 0 : pilot.size.y * 0.47);
-    this.rig.orbit(new THREE.Vector3(0, tall, 0), r * (ship ? 2.6 : 3.1), this.turntable + 0.5, r * (ship ? 0.75 : 0.12), this.world, this.shift);
+    // On a phone that is held upright the panels take the lower part, so the machine moves up and further away.
+    const { aspect } = view.camera, tallScreen = aspect < 0.8, far = tallScreen ? Math.min(2.2, 1 / aspect) : 1;
+    this.rig.orbit(new THREE.Vector3(0, tall, 0), r * (ship ? 2.6 : 3.1) * far, this.turntable + 0.5, r * (ship ? 0.75 : 0.12) * far, this.world, tallScreen ? 0.56 : 0);
   }
 
   private fight(dt: number) {
@@ -638,23 +681,30 @@ export class Game implements Shooter {
     pilot.overdrive = Math.max(0, pilot.overdrive - dt);
     const dash = input.hit('ShiftLeft', 'ShiftRight'), before = pilot.actor.yaw, { dashes } = pilot;
     this.slip -= dt;
-    pilot.move(dt, { x: input.axis('KeyA', 'KeyD'), z: input.axis('KeyS', 'KeyW'), up: input.held('Space'), down: input.held('KeyC'), boost: input.held('ShiftLeft', 'ShiftRight'), dash, jump: input.hit('Space'), yaw: rig.yaw, pitch: rig.pitch, busy: this.busy > 0 }, world, this.aim);
+    pilot.move(dt, { x: input.axis('KeyA', 'KeyD') || input.stick.x, z: input.axis('KeyS', 'KeyW') || input.stick.z, up: input.held('Space'), down: input.held('KeyC'), boost: input.held('ShiftLeft', 'ShiftRight'), dash, jump: input.hit('Space'), yaw: rig.yaw, pitch: rig.pitch, busy: this.busy > 0 }, world, this.aim);
     // Only a dash that really happened gets it past a blow.
     if (mech && pilot.dashes !== dashes) { this.safe = Math.max(this.safe, 0.24); this.slip = 0.24; }
+    // Two hundred tons do not walk around a parked car.
+    if (pilot.craft === 'mecha' && pilot.pos.y < world.height(pilot.pos.x, pilot.pos.z) + 3 && Math.hypot(pilot.vel.x, pilot.vel.z) > 2) world.trample(pilot.pos, 1.5);
+    else if (pilot.craft === 'dreadnought') world.trample(v.copy(pilot.pos).setY(pilot.pos.y + pilot.box.min.y), pilot.size.x * 0.3);
     // The view comes along when a ship turns.
     if (!mech) rig.turn(pilot.actor.yaw - before, 0);
     this.react(pilot, true);
     rig.follow(pilot, dt, world);
     this.takeAim();
+    const change = this.shield.update(dt, on && input.held('KeyV'));
+    if (change) { sound.play(change === 'up' ? 'guard' : change === 'whole' ? 'ready' : 'lower'); if (change === 'up') this.view.spark(pilot.center(v), pilot.scale * 3, pilot.coat.color('glow').clone().multiplyScalar(0.25), 0.2); }
     const still = this.hitch > 0 ? 0.05 : 1;
     this.hitch = Math.max(0, this.hitch - dt);
     pilot.actor.update(dt * still, view.time, { deploy: 1, aim: this.aim, throttle: pilot.throttle, power: pilot.overdrive > 0 ? 1.6 : 1, idle: true });
     pilot.placeBalls();
+    this.shield.draw(this, this.aim, true);
     this.firing = input.held('Mouse0', 'KeyJ');
     this.busy = this.firing || input.held('Mouse2', 'KeyR') ? 0.45 : Math.max(0, this.busy - dt);
     // Held down, a blade keeps cutting. The heavy blows of a mech and the big gun of a ship want to be asked every time.
-    const fresh = mech ? input.hit('KeyE') : input.hit('KeyE', 'KeyF');
-    arsenal.update(dt * still, { main: this.firing, salvo: input.hit('Mouse2', 'KeyR'), melee: fresh || (mech && input.held('KeyE')), fresh, heavy: mech && input.hit('KeyF', 'Mouse1'), down: input.held('KeyC') }, this.aim);
+    // Whoever holds a shield up has no hand free for a blade.
+    const open = !(mech && this.shield.up), fresh = open && (mech ? input.hit('KeyE') : input.hit('KeyE', 'KeyF'));
+    arsenal.update(dt * still, { main: this.firing, salvo: input.hit('Mouse2', 'KeyR'), melee: fresh || (mech && open && input.held('KeyE')), fresh, heavy: mech && open && input.hit('KeyF', 'Mouse1'), down: input.held('KeyC') }, this.aim);
     this.wash(pilot, dt);
     sound.engine(pilot.throttle, !mech);
   }
@@ -746,7 +796,7 @@ export class Game implements Shooter {
       // The camera hangs so low behind an exo that every monster in between would fill the picture.
       ...(pilot.craft === 'exo' && (mode === 'fight' || mode === 'menu') ? { clear: { near: pilot.center(v).sub(this.rig.eye).dot(this.rig.dir) * 0.8, mine: pilot.coat } } : {}),
       // The outline of a target also tints it. On a kaiju that would cover the paint, and nobody loses sight of one.
-      selected: this.lock && !this.lock.kaiju ? this.lock.index : 0,
+      selected: mode === 'hangar' && this.picked !== null ? pilot.actor.unit.byPath.get(this.picked)?.index ?? 0 : this.lock && !this.lock.kaiju ? this.lock.index : 0,
     });
   }
 }

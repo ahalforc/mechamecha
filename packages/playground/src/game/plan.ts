@@ -14,6 +14,8 @@ import { noise2D } from './noise.ts';
 export const WATER = -0.85, BED = -1.9;
 /** Half the width of the painted part of the ground, and its texels across. */
 export const PAINT = { reach: 300, size: 2048 };
+/** The painted band where the field ends: how wide, and into how many stripes it is cut. */
+const EDGE = { wide: 3.4, stripes: 420 };
 /** Houses are drawn out to here. Those beyond the edge of the field are only there to be looked at. */
 const SKYLINE = 318;
 const CELL = 4, HALF = 344, SIDE = (HALF / CELL) * 2 + 1;
@@ -217,6 +219,9 @@ export class Plan {
       disc(x, z, l.gap - 1, paving); disc(x, z, l.gap - 2.4, yard); disc(x, z, l.gap - 4, paving);
     }
     disc(0, 0, this.pad - 2, paving); disc(0, 0, this.pad - 3.4, asphalt); disc(0, 0, this.pad - 6.5, paving);
+    // Stripes where the field ends, over everything else.
+    const around = (r: number, i: number, n: number): P => [sin((i / n) * PI * 2) * r, cos((i / n) * PI * 2) * r];
+    for (let i = 0; i < EDGE.stripes; i++) fill([around(this.radius - EDGE.wide, i, EDGE.stripes), around(this.radius - EDGE.wide, i + 1, EDGE.stripes), around(this.radius + 0.6, i + 1.6, EDGE.stripes), around(this.radius + 0.6, i + 0.6, EDGE.stripes)], slot(i % 2 ? 'hazard' : 'dark'));
     return data;
   }
 

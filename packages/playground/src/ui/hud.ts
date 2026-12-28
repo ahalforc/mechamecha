@@ -1,15 +1,17 @@
 import * as THREE from 'three';
+import { TRAITS } from '../content/matchups.ts';
 import { DRIVE } from '../content/weapons.ts';
 import { h } from '../engine/ui/dom.ts';
 import type { Foe } from '../game/foes.ts';
-import type { Game } from '../game/game.ts';
+import type { Game, Tag } from '../game/game.ts';
 import { onFoot } from '../game/hull.ts';
 import type { Ghost } from '../game/ghost.ts';
-import { KEYS } from './hangar.ts';
+import { tipsOf } from '../content/controls.ts';
 
 /** Size of a pixel on the glass pane. The picture behind it may be coarser, but this has to stay readable. */
 const PIXEL = 2;
-const p = new THREE.Vector3(), q = new THREE.Vector3(), WHITE = new THREE.Vector3(1, 1, 1);
+const p = new THREE.Vector3(), q = new THREE.Vector3(), WHITE = new THREE.Vector3(1, 1, 1), ZERO = new THREE.Vector3();
+const TAG: Record<Tag['kind'], string> = { hit: '#fff', weak: '#ffc94a', heal: '#5dffae', strong: '#ff9d5c', poor: '#8b9a96' };
 const rgb = (v: THREE.Vector3) => `rgb(${v.toArray().map((c) => Math.round(c * 255)).join(' ')})`;
 
 /** Bars and numbers are HTML. What belongs to a place in the world is drawn on a glass pane at the size of the game's own pixels. */
@@ -27,7 +29,7 @@ export class Hud {
   /** Name of the last blow, and how far into a run it was. */
   private flair = h('div', { class: 'flair' }, h('b'), h('i'));
   private struck = '';
-  private guns: { el: HTMLElement; name: HTMLElement; info: HTMLElement; bar: HTMLElement }[] = ['L CLICK', 'R CLICK', 'E'].map((key) => {
+  private guns: { el: HTMLElement; name: HTMLElement; info: HTMLElement; bar: HTMLElement }[] = ['L CLICK', 'R CLICK', 'E', 'V'].map((key) => {
     const name = h('span'), info = h('em'), bar = h('div', { class: 'gauge' }, h('i'));
     return { el: h('div', { class: 'arm' }, h('kbd', {}, key), name, info, bar), name, info, bar };
   });
@@ -48,7 +50,7 @@ export class Hud {
     this.accent = accent; this.ghost = 1; this.shown = 0;
     this.tips.className = 'tips';
     this.guns[2]!.el.firstChild!.textContent = onFoot(this.game.pilot.craft) ? 'E  F' : 'E';
-    this.tips.replaceChildren(...KEYS[this.game.pilot.craft].map(([k, v]) => h('span', {}, h('kbd', {}, k), v)));
+    this.tips.replaceChildren(...tipsOf(this.game.pilot.craft).map(([k, v]) => h('span', {}, h('kbd', {}, k), v)));
   }
 
   say(title: string, sub: string, kind = '') {
@@ -86,10 +88,10 @@ export class Hud {
     fill(this.energy, pilot.energy / 100);
     const over = pilot.overdrive > 0, full = game.sync >= 100;
     fill(this.sync, over ? pilot.overdrive / DRIVE.time : game.sync / 100); this.sync.classList.toggle('full', over || full);
-    put(this.syncText, over ? 'OVERDRIVE' : full ? 'PRESS Q' : `${Math.floor(game.sync)}%`);
+    put(this.syncText, over ? 'OVERDRIVE' : full ? (game.input.touch ? 'READY' : 'PRESS Q') : `${Math.floor(game.sync)}%`);
     // Right after a kaiju wave the count is still 0, but the next one is a whole round away.
     const { wave } = game, [k] = foes.next, far = wave.next === 0 && wave.rest ? 5 : wave.next, pack = wave.kaiju > 1 ? `${wave.kaiju} KAIJU` : '';
-    put(this.wave, wave.level ? `WAVE ${wave.level}` : 'STAND BY'); put(this.left, wave.left ? `敵影 ${wave.left}` : '敵影なし');
+    put(this.wave, wave.level ? `WAVE ${wave.level}` : 'STAND BY'); put(this.left, wave.left ? `敵影 ${wave.left} HOSTILES` : '敵影なし CLEAR');
     put(this.next, foes.boss?.kaiju ? (pack ? `${foes.bosses.filter((f) => f.kaiju && f.alive).length} OF ${pack}` : foes.boss.kaiju.title) : far > 1 ? `${pack || 'KAIJU'} IN ${far} WAVES` : k ? `NEXT: ${pack || k.name}` : ''); this.next.classList.toggle('soon', far <= 1);
     const show = game.input.held('Tab');
     if (show && (this.board.hidden || (this.listed += dt) > 0.5)) { this.board.replaceChildren(this.table()); this.listed = 0; }
@@ -104,22 +106,23 @@ export class Hud {
     while (this.boss.children.length > bosses.length) this.boss.lastChild!.remove();
     bosses.sort((a, b) => a.id - b.id).forEach((f, i) => {
       const el = (this.boss.children[i] ?? this.boss.appendChild(h('div', {}, h('b'), h('div', { class: 'gauge' }, h('i')), h('div', { class: 'gauge strain' }, h('i'))))) as HTMLElement;
-      put(el.firstChild as HTMLElement, bosses.length > 1 ? f.kind.name : `${f.kind.name} ${f.kaiju ? f.kaiju.temper.name : f.kind.jp}`); fill(el.children[1] as HTMLElement, f.hp); fill(el.lastChild as HTMLElement, f.strain);
+      put(el.firstChild as HTMLElement, bosses.length > 1 ? f.kind.name : `${f.kind.name} ${f.kaiju ? f.kaiju.temper.name : f.kind.jp} / ${TRAITS[f.kind.trait].name}`); fill(el.children[1] as HTMLElement, f.hp); fill(el.lastChild as HTMLElement, f.strain);
       el.classList.toggle('kaiju', !!f.kaiju); el.classList.toggle('open', f.state === 'reel'); el.classList.toggle('shut', f.soft < 1);
       el.classList.toggle('on', f === game.lock);
     });
 
-    const { names, ready: [some, most] } = arsenal, ship = !onFoot(pilot.craft), rows: [string, string, number][] = [
+    const { shield } = game, { names, ready: [some, most] } = arsenal, ship = !onFoot(pilot.craft), rows: [string, string, number][] = [
       [names.main, `${some}/${most}`, most ? some / most : 0],
       [names.salvo, arsenal.salvo >= 1 ? 'READY' : `${((1 - arsenal.salvo) * arsenal.pause.salvo).toFixed(1)}`, arsenal.salvo],
       [names.special, arsenal.special >= 1 ? 'READY' : `${((1 - arsenal.special) * arsenal.pause.special).toFixed(1)}`, arsenal.special],
+      [shield.spec.name, shield.broken ? 'BROKEN' : shield.up ? 'UP' : shield.charge >= 1 ? 'READY' : `${Math.floor(shield.charge * 100)}%`, shield.charge],
     ];
     rows.forEach(([name, info, v], i) => {
       const g = this.guns[i]!;
       put(g.name, name); put(g.info, info); fill(g.bar, v);
       g.el.hidden = i === 1 ? !arsenal.hasSalvo : i === 0 && !most;
-      g.el.classList.toggle('wait', v < 1 && i > 0);
-      g.el.classList.toggle('low', i === 0 && pilot.craft === 'swarm' && v < 0.4);
+      g.el.classList.toggle('wait', i === 3 ? shield.broken : v < 1 && i > 0);
+      g.el.classList.toggle('low', (i === 0 && pilot.craft === 'swarm' && v < 0.4) || (i === 3 && (shield.broken || v < 0.25)));
     });
     const { flair } = arsenal, blow = flair ? `${flair.name}/${flair.step}/${arsenal.used.special}` : '';
     if (flair && blow !== this.struck) {
@@ -166,6 +169,10 @@ export class Hud {
         for (const sx of [-1, 1]) for (const sy of [-1, 1]) { const x = c.x + sx * r, y = c.y + sy * r; box(sx < 0 ? x : x - l + 1, y, l, 1, accent); box(x, sy < 0 ? y : y - l + 1, 1, l, accent); }
         if (!lock.kind.boss) { const bw = Math.max(16, Math.round(r * 1.6)); box(c.x - bw / 2 - 1, c.y - r - 6, bw + 2, 4, 'rgb(0 0 0 / .7)'); box(c.x - bw / 2, c.y - r - 5, Math.max(1, Math.round(bw * lock.hp)), 2, '#ff6a3d'); }
         this.text(`${Math.round(lock.center.distanceTo(pilot.pos))}M`, c.x + r + 3, c.y - r + 6, accent);
+        // Its class, and what that means for this machine.
+        const trait = TRAITS[lock.kind.trait], { power, verdict } = lock;
+        this.text(trait.name, c.x + r + 3, c.y - r + 15, trait.color);
+        if (verdict !== 'even') this.text(verdict === 'strong' ? `BONUS x${power.toFixed(1)}` : power < 0.8 ? `RESISTS x${power.toFixed(1)}` : 'HARD TO HIT', c.x + r + 3, c.y - r + 24, TAG[verdict]);
       }
     }
 
@@ -175,13 +182,23 @@ export class Hud {
     box(cx, cy, 1, 1, on);
     if (game.marker > 0.1) for (let i = 3; i < 7; i++) for (const sx of [-1, 1]) for (const sy of [-1, 1]) box(cx + sx * i, cy + sy * i, 1, 1, game.markerWeak ? '#ffc94a' : '#fff');
 
+    // What the shield still has, around the crosshair while it is up or was hit.
+    const { shield } = game;
+    if (shield.up || shield.broken) {
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgb(0 0 0 / .5)'; ctx.beginPath(); ctx.arc(cx + 0.5, cy + 0.5, 17, Math.PI * 0.75, Math.PI * 2.25); ctx.stroke();
+      ctx.strokeStyle = shield.broken || shield.charge < 0.25 ? '#ff6a3d' : accent; ctx.beginPath(); ctx.arc(cx + 0.5, cy + 0.5, 17, Math.PI * 0.75, Math.PI * (0.75 + 1.5 * shield.charge)); ctx.stroke();
+    }
+
     for (const t of game.tags) {
       const c = at(q.copy(t.p).setY(t.p.y + t.age * 4));
       if (!c) continue;
       ctx.globalAlpha = Math.min(1, (0.9 - t.age) * 4);
-      this.text(t.text, c.x + t.drift * 16, c.y - 4, t.kind === 'weak' ? '#ffc94a' : t.kind === 'heal' ? '#5dffae' : '#fff', t.kind === 'heal' || Number(t.text) > pilot.tuning.damage * 0.45 ? 16 : 8, 'center');
+      this.text(t.text, c.x + t.drift * 16, c.y - 4, TAG[t.kind], t.kind === 'heal' || Number(t.text) > pilot.tuning.damage * 0.45 ? 16 : 8, 'center');
       ctx.globalAlpha = 1;
     }
+
+    const { edge } = game;
+    if (edge.near && (edge.gap > 12 || view.time % 0.6 < 0.42)) this.text(edge.gap < 1.5 ? 'EDGE OF THE MAP' : `MAP ENDS IN ${Math.round(edge.gap)}M`, cx, cy + Math.round(hh * 0.16), '#ff6a3d', 16, 'center');
 
     // Where the last hits came from.
     for (const o of game.hurts) {
@@ -189,7 +206,7 @@ export class Hud {
       ctx.strokeStyle = `rgb(255 80 50 / ${(1 - o.age).toFixed(2)})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(cx, cy, r, a - Math.PI / 2 - 0.28, a - Math.PI / 2 + 0.28); ctx.stroke();
     }
     this.pointers(cx, cy, foes.live);
-    this.radar(w - 46, 74, 32, foes.live);
+    if (game.input.touch) this.radar(w - 34, 54, 24, foes.live); else this.radar(w - 46, 74, 32, foes.live);
     const low = pilot.hp / pilot.tuning.hp;
     if (low < 0.3) { const a = (0.3 - low) * (0.8 + 0.4 * Math.sin(view.time * 7)), g = ctx.createRadialGradient(cx, cy, hh * 0.35, cx, cy, hh * 0.95); g.addColorStop(0, 'rgb(255 40 20 / 0)'); g.addColorStop(1, `rgb(255 40 20 / ${a.toFixed(3)})`); ctx.fillStyle = g; ctx.fillRect(0, 0, w, hh); }
   }
@@ -235,6 +252,13 @@ export class Hud {
     ctx.fillStyle = 'rgb(3 6 8 / .62)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
     ctx.strokeStyle = accent; ctx.globalAlpha = 0.45; ctx.lineWidth = 1;
     for (const k of [1, 0.55]) { ctx.beginPath(); ctx.arc(x, y, r * k, 0, 7); ctx.stroke(); }
+    // Everything past the end of the field is red.
+    const off = Math.hypot(pilot.pos.x, pilot.pos.z), size = game.world.layout.radius, turn = this.bearing(ZERO), ex = x + (Math.sin(turn) * off / range) * r, ey = y - (Math.cos(turn) * off / range) * r;
+    if (off + range > size) {
+      ctx.save(); ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip();
+      ctx.beginPath(); ctx.rect(x - r, y - r, r * 2, r * 2); ctx.arc(ex, ey, (size / range) * r, 0, Math.PI * 2); ctx.fillStyle = 'rgb(255 70 30 / .34)'; ctx.fill('evenodd');
+      ctx.beginPath(); ctx.arc(ex, ey, (size / range) * r, 0, Math.PI * 2); ctx.strokeStyle = '#ff6a3d'; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+    }
     const half = Math.atan(Math.tan((game.view.camera.fov * Math.PI) / 360) * game.view.camera.aspect);
     ctx.beginPath(); for (const s of [-1, 1]) { ctx.moveTo(x, y); ctx.lineTo(x + Math.sin(half * s) * r, y - Math.cos(half * s) * r); } ctx.stroke();
     ctx.globalAlpha = 1;

@@ -106,7 +106,7 @@ export class Link {
     // The machine first, so that a hit never comes from somebody who is not there yet.
     if (state) this.ws!.send(encodePlayer(state));
     if (this.hits.length) { this.say({ k: 'hits', hits: this.hits }); this.hits = []; }
-    if (this.props.size) { this.say({ k: 'props', props: [...this.props].slice(0, 60).map(([n, [a, x, z]]) => [n, Math.round(Math.min(4000, a)), Math.round(x), Math.round(z)] as const) }); this.props.clear(); }
+    if (this.props.size) { this.say({ k: 'props', props: [...this.props].slice(0, 150).map(([n, [a, x, z]]) => [n, Math.round(Math.min(4000, a)), Math.round(x), Math.round(z)] as const) }); this.props.clear(); }
   }
 }
 

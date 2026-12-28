@@ -29,10 +29,10 @@ export const wayOf = (tags: readonly string[] = []): Way => WAYS.find((w) => tag
 
 /** What all of them can do together. The emitter under the core decides which one it is. */
 const FORMATIONS = {
-  spear: 'one long drill, straight through',
-  gate: 'a ring, and light through the middle',
-  nova: 'close in from all sides, then burst',
-  hammer: 'climb, make a fist, come down',
+  spear: 'the drones form a drill and charge through the target',
+  gate: 'the drones form a ring and fire a beam through it',
+  nova: 'the drones close in from all sides and explode',
+  hammer: 'the drones climb and slam down on the target',
 } as const;
 export type Formation = keyof typeof FORMATIONS;
 export const formationOf = (tags: readonly string[] = []): Formation => (Object.keys(FORMATIONS) as Formation[]).find((f) => tags.includes(f)) ?? 'spear';
@@ -159,7 +159,7 @@ export class Swarm implements Weapons {
   get hasSalvo() { return this.drones.length > 0; }
   get names() { return { main: 'SWARM', salvo: 'MARTYRS', special: this.formation.toUpperCase() }; }
   get sheet() {
-    return [...this.flights.map((f) => [f.name, `${f.n}, ${f.kind.say}`] as const), [this.names.salvo, `${MARTYRS} give themselves up`] as const, [this.names.special, `${FORMATIONS[this.formation]}. ${this.pause.special} s`] as const];
+    return [...this.flights.map((f) => [f.name, `${f.n}, ${f.kind.say}`] as const), [this.names.salvo, `${MARTYRS} drones dive in and explode`] as const, [this.names.special, `${FORMATIONS[this.formation]}. ${this.pause.special} s`] as const];
   }
 
   /* ---- orders ---- */

@@ -8,6 +8,7 @@ import type { Foe } from './foes.ts';
 import type { Game } from './game.ts';
 import { board } from './board.ts';
 import type { MechPilot, ShipPilot } from './pilot.ts';
+import { Shield } from './shield.ts';
 import { arm } from './swarm.ts';
 
 const v = new THREE.Vector3();
@@ -20,6 +21,7 @@ export class Ghost implements Shooter {
   readonly mine = false;
   readonly pilot: MechPilot | ShipPilot;
   readonly arsenal: Weapons;
+  readonly shield: Shield;
   readonly aim = new THREE.Vector3();
   lock: Foe | null = null;
   /** Has been heard of since it launched. */
@@ -36,6 +38,7 @@ export class Ghost implements Shooter {
     try { pilot = make(m.bp); } catch { pilot = make(catalogues[m.craft].presets[0]!); }
     this.pilot = pilot;
     this.arsenal = arm(g, pilot, this);
+    this.shield = new Shield(pilot);
     this.hide();
   }
 
@@ -59,6 +62,10 @@ export class Ghost implements Shooter {
     if (melee) this.arsenal.special = 1;
     this.arsenal.update(dt, { main: !!(b.flags & FLAG.fire), salvo, melee, ...(melee ? { move: b.move } : {}) }, aim);
     this.arsenal.match?.(b.swarm, dt);
+    // Its page keeps count of the charge. Here it only has to be seen.
+    this.shield.charge = 1; this.shield.broken = false;
+    if (this.shield.update(dt, !!(b.flags & FLAG.guard)) === 'up') g.sound.play('guard', pilot.pos, 0.8);
+    this.shield.draw(g, aim, false);
     g.wash(pilot, dt);
   }
 

@@ -102,6 +102,7 @@ export class Shots {
       g.effects.impact(at, back, 0.7 + size * big * 0.6, color);
       if (mine) g.strike(h.foe, damage * fade(h.t * reach, range, far), at, dir, h.weak, extra); else if (extra.burn) g.ignite(h.foe, 0, extra.burn, color);
     }
+    if (mine) g.world.cut(from, stop, size * big * 0.35, damage);
     if ((pierce || !first) && reach < long) {
       g.effects.impact(end, back, 0.6 + size * 0.5, color);
       const prop = g.world.solidAt(q.copy(end).addScaledVector(dir, 1.6), 0.6);
@@ -125,6 +126,7 @@ export class Shots {
       s.flown += s.p.distanceTo(to);
       const done = s.foe ? this.atPlayers(s, to) : this.atFoes(s, to);
       if (done) return false;
+      if (this.counts(s)) this.g.world.cut(s.p, to, s.look === 'slash' ? s.size * 0.6 : s.r, s.damage);
       if (!s.pierce || s.look !== 'slash') {
         const wall = this.wall(s, to);
         if (wall) { this.burst(s, wall, null); return false; }
@@ -147,7 +149,7 @@ export class Shots {
       q.divideScalar(d || 1);
       // The ones that wind their way in find a straight line only at the very end.
       if (s.weave && d > 9) { const wide = s.weave * Math.min(1, d / 40); q.x += (Math.sin(a) * dir.z + Math.cos(a * 0.8) * 0.3) * wide; q.y += Math.cos(a) * wide; q.z -= Math.sin(a) * dir.x * wide; q.normalize(); }
-      steer(dir, q, s.turn * dt * Math.min(1, (s.age - s.arm + 0.16) * 2.2));
+      steer(dir, q, s.turn * dt * Math.min(1, (s.age - s.arm + 0.16) * 2.2) * (s.foe || !s.mine ? 1 : Math.min(1, s.target?.grip ?? 1)));
     }
     s.v.copy(dir).multiplyScalar(next);
   }

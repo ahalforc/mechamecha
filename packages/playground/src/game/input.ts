@@ -1,4 +1,4 @@
-/** Keyboard and mouse, read once per frame. */
+/** Keyboard, mouse and touch, read once per frame. */
 export class Input {
   private down = new Set<string>();
   private fresh = new Set<string>();
@@ -8,6 +8,10 @@ export class Input {
   enabled = false;
   /** The browser let go of the mouse, for example because Escape was pressed. */
   onRelease: () => void = () => {};
+  /** Fingers instead of a mouse. Then nothing takes the pointer. */
+  touch = false;
+  /** Where the thumb stick is, right and forward, -1..1. */
+  readonly stick = { x: 0, z: 0 };
   /** Radians per pixel. */
   sensitivity = 0.0024;
 
@@ -21,7 +25,7 @@ export class Input {
     // A key that goes up while another window has the focus is never heard of.
     addEventListener('blur', () => this.down.clear());
     canvas.addEventListener('pointerdown', (e) => {
-      if (!this.enabled) return;
+      if (!this.enabled || e.pointerType === 'touch') return;
       this.capture();
       this.press(`Mouse${e.button}`);
     });
@@ -36,11 +40,11 @@ export class Input {
 
   /** Takes the pointer. Some places, such as an embedded browser, refuse. The game plays without it. */
   capture() {
-    if (this.locked) return;
+    if (this.locked || this.touch) return;
     try { void Promise.resolve(this.canvas.requestPointerLock()).catch(() => {}); } catch { /* same as above */ }
   }
 
-  release() { this.down.clear(); this.fresh.clear(); if (this.locked) document.exitPointerLock(); }
+  release() { this.down.clear(); this.fresh.clear(); this.stick.x = this.stick.z = 0; if (this.locked) document.exitPointerLock(); }
 
   press(code: string) { this.down.add(code); this.fresh.add(code); }
   lift(code: string) { this.down.delete(code); }
@@ -49,6 +53,9 @@ export class Input {
   /** Went down since the last frame. */
   hit(...codes: string[]) { return codes.some((c) => this.fresh.has(c)); }
   axis(less: string, more: string) { return (this.down.has(more) ? 1 : 0) - (this.down.has(less) ? 1 : 0); }
+
+  /** A finger has moved this many pixels. */
+  turn(dx: number, dy: number) { this.dx += dx; this.dy += dy; }
 
   /** How far the view should turn, in radians. */
   look(dt: number) {

@@ -53,6 +53,10 @@ const RECIPES = {
   graze: { tone: ['sine', 1200, 2600, 0.22, 0.12], second: ['triangle', 1800, 3900, 0.3, 0.06], gap: 0.2 },
   shatter: { noise: ['highpass', 6200, 700, 0.8, 0.5], tone: ['square', 1900, 70, 0.5, 0.18], second: ['sine', 110, 28, 1.1, 0.6], gap: 0.5 },
   drive: { tone: ['sawtooth', 110, 880, 0.55, 0.16], second: ['square', 220, 1760, 0.6, 0.07], noise: ['bandpass', 500, 3800, 0.5, 0.16], gap: 0.5 },
+  guard: { tone: ['triangle', 180, 620, 0.22, 0.16], second: ['sine', 360, 1240, 0.26, 0.07], noise: ['bandpass', 900, 3200, 0.2, 0.1], gap: 0.15 },
+  lower: { tone: ['triangle', 520, 190, 0.18, 0.08], gap: 0.15 },
+  block: { tone: ['triangle', 940, 420, 0.12, 0.16], noise: ['bandpass', 3000, 1200, 0.1, 0.22], gap: 0.06 },
+  parry: { tone: ['triangle', 1560, 3100, 0.26, 0.2], second: ['sine', 2340, 4700, 0.32, 0.08], noise: ['highpass', 5200, 8000, 0.12, 0.3], gap: 0.1 },
   click: { tone: ['square', 760, 940, 0.04, 0.05], gap: 0.03 },
 } satisfies Record<string, Recipe>;
 export type SoundName = keyof typeof RECIPES;

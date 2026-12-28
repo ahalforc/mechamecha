@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { resolve, type Blueprint } from '#engine';
 import { marksOf } from '../src/content/kaiju.ts';
+import { gripOn, powerOn, verdictOn } from '../src/content/matchups.ts';
 import type { Species } from '../src/content/wildlife.ts';
 import { Arsenal, addVulcans, type Gun, type Trigger, type Weapons } from '../src/game/arsenal.ts';
 import { aura } from '../src/game/auras.ts';
@@ -47,26 +48,32 @@ class Target {
   private marks: { at: THREE.Vector3; on: THREE.Object3D }[];
   private was = new V();
   readonly actor: Beast['body'];
+  private sizes: number[];
+  /** Whoever looks at it right now. What is hard to hit for one is easy for another. */
+  craft: Craft = 'mecha';
   constructor(readonly beast: Beast) {
     const { kind, kaiju, body } = beast;
     this.actor = body;
     if (kaiju) { const marks = marksOf(body.unit); this.marks = marks; this.balls = marks.map((m) => ({ p: new V(), r: m.r * kaiju.scale, ...(m.weak ? { weak: true } : {}) })); }
     else { const { hits } = kind as Species; this.marks = hits.map(({ on, at }) => ({ at: new V(...at), on: body.joint(on)!.bone.object })); this.balls = hits.map(({ r, weak }) => ({ p: new V(), r, ...(weak ? { weak } : {}) })); }
     this.was.copy(beast.pos);
+    this.sizes = this.balls.map((b) => b.r);
     this.look(0);
   }
   get id() { return this.beast.id; } get kind() { return this.beast.kind; } get kaiju() { return this.beast.kaiju; } get state() { return this.beast.state; } get move() { return this.beast.move; } get t() { return this.beast.t; }
   get spot() { return this.beast.spot; } get glow() { return this.beast.glow; } get pos() { return this.beast.pos; } get center() { return this.beast.center; } get hp() { return this.beast.hp / this.beast.max; }
   get strain() { return this.beast.strain; } get phase() { return this.beast.phase; } get soft() { return softness(this); }
+  get power() { return powerOn(this.kind, this.craft); } get grip() { return gripOn(this.kind, this.craft); } get verdict() { return verdictOn(this.kind, this.craft); }
   get alive() { return this.beast.alive; }
   get solid() { return this.alive && !(this.state === 'arrive' && !this.kind.flies && this.t < 0.5); }
   point(name: string, x = 0, y = 0, z = 0) { return this.beast.point(name, x, y, z); }
   blinkWhite() {} stagger() {}
+  for(craft: Craft) { this.craft = craft; this.balls.forEach((b, i) => { b.r = this.sizes[i]! * this.grip; }); }
   look(dt: number) {
     let r = 0;
     if (dt > 0) this.vel.lerp(this.was.subVectors(this.pos, this.was).divideScalar(dt), 1 - Math.exp(-12 * dt));
     this.was.copy(this.pos);
-    this.marks.forEach(({ at, on }, i) => { const b = this.balls[i]!; b.p.copy(at).applyMatrix4(on.matrixWorld); r = Math.max(r, b.p.distanceTo(this.center) + b.r); });
+    this.marks.forEach(({ at, on }, i) => { const b = this.balls[i]!; b.p.copy(at).applyMatrix4(on.matrixWorld); b.r = this.sizes[i]! * this.grip; r = Math.max(r, b.p.distanceTo(this.center) + b.r); });
     this.reach = r;
   }
 }
@@ -79,7 +86,7 @@ class Dummy {
     this.center = post.pos.clone(); this.pos = this.center; this.vel = post.vel?.clone() ?? new V(); this.reach = post.r; this.balls = [{ p: this.center, r: post.r, ...(post.weak ? { weak: true } : {}) }];
     this.kind = { hp: 1e9, radius: post.r, boss: post.boss ?? post.r > 4, id: 'post' };
   }
-  readonly soft = 1; readonly strain = 0; readonly phase = 0; readonly move = ''; readonly glow = new V(1, 1, 1);
+  readonly soft = 1; readonly power = 1; readonly grip = 1; readonly verdict = 'even'; readonly strain = 0; readonly phase = 0; readonly move = ''; readonly glow = new V(1, 1, 1);
   blinkWhite() {} stagger() {}
 }
 
@@ -309,6 +316,7 @@ export function fight(level: number, players: readonly Player[], o: { limit?: nu
     for (const { page, seat } of pages) {
       const { g } = page, { pilot } = g;
       if (!pilot.alive) { if ((page.away -= STEP) <= 0) { page.launch(0, 0); battle.hear(seat, JSON.stringify({ k: 'launch', machine: pilot.machine })); } else if (!seat.down) battle.hear(seat, '{"k":"down"}'); }
+      for (const t of targets.values()) t.for(pilot.craft);
       g.foes.live = [...targets.values()] as unknown as Foe[];
       page.step(STEP);
       if (pilot.alive && n % 2 === 0) battle.hear(seat, encodePlayer({ id: seat.id, flags: FLAG.on | FLAG.fire, pos: pilot.pos.toArray(), vel: pilot.vel.toArray(), yaw: pilot.heading, aim: g.aim.toArray(), hp: pilot.hp / pilot.tuning.hp, engine: 0, salvo: 0, special: 0, move: 0, dash: 0, swarm: 0 }));
@@ -342,7 +350,7 @@ export function fight(level: number, players: readonly Player[], o: { limit?: nu
 /* ---------------------------------- a bench ---------------------------------- */
 
 /** Ground without anything on it. */
-export const plain = { height: () => 0, surface: () => 0, floor: () => 0, collide: () => false, cast: (_: unknown, __: unknown, far: number) => far, solidAt: () => null, damage() {}, blast() {}, layout: { radius: 210, pad: 1.7 }, props: [], near: () => [] } as unknown as World;
+export const plain = { height: () => 0, surface: () => 0, floor: () => 0, collide: () => false, cast: (_: unknown, __: unknown, far: number) => far, solidAt: () => null, damage() {}, blast() {}, cut() {}, trample() {}, layout: { radius: 210, pad: 1.7 }, props: [], near: () => [] } as unknown as World;
 
 export interface Bench { /** Only this part, whatever the build carries. A gun or a blade. */ part?: string; blade?: string; only?: (g: Gun) => boolean; press: 'main' | 'salvo' | 'melee' | 'heavy' | 'special' | 'all'; seconds?: number; posts: readonly Post[]; warm?: number }
 /** Damage per second of a build that is bolted to the floor and fires at some posts, for each post. */

@@ -350,6 +350,7 @@ export class Melee {
   /** A blade that meets a wall leaves a mark on it. */
   private hew(at: THREE.Vector3, r: number, power: number, color: THREE.Vector3, dir: THREE.Vector3) {
     const { g } = this, prop = g.world.solidAt(at, r);
+    if (this.by.mine) g.world.cut(at, at, r + 1.2 * this.k, power * 0.6);
     if (!prop) return;
     g.effects.impact(at, dir.clone().negate(), 2, color);
     if (this.by.mine) g.world.damage(prop, power * 0.6, this.pilot.pos);

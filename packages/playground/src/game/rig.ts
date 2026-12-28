@@ -61,7 +61,7 @@ export class Rig {
     // The camera falls behind a little when the player speeds up.
     this.lead.lerp(p.vel, 1 - Math.exp(-5 * dt));
     this.pivot.copy(p.pos).addScaledVector(this.lead, -lag);
-    const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), from = this.pivot.clone().setY(this.pivot.y + height).addScaledVector(right, side);
+    const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), from = this.pivot.clone().setY(this.pivot.y + height).addScaledVector(right, side * Math.min(1, camera.aspect / 1.2));
 
     // Nothing solid between the camera and the player.
     const small = distance < 9, room = small ? 0.3 : 1.2, near = small ? 0.9 : 3, back = this.dir.clone().negate(), free = world.cast(from, back, distance + room * 1.25, small ? 0.3 : 1.5) - room;
@@ -91,16 +91,16 @@ export class Rig {
   private look = new THREE.Vector3();
 
   /** Circles a point, for the hangar and after a defeat. */
-  orbit(center: THREE.Vector3, distance: number, angle: number, height: number, world: World, shift = 0) {
+  orbit(center: THREE.Vector3, distance: number, angle: number, height: number, world: World, lift = 0) {
     const { camera } = this.view;
     camera.position.set(center.x + Math.sin(angle) * distance, center.y + height, center.z + Math.cos(angle) * distance);
     camera.position.y = Math.max(camera.position.y, world.height(camera.position.x, camera.position.z) + Math.min(1.5, distance * 0.12));
     camera.up.copy(UP);
     camera.fov = 40;
     camera.lookAt(center);
-    // Slides the picture sideways, to leave room for a panel.
+    // Slides the picture up, to leave room for the panels on a phone that is held upright.
     camera.updateProjectionMatrix();
-    camera.projectionMatrix.elements[8]! += shift;
+    camera.projectionMatrix.elements[9]! -= lift;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camera.updateMatrixWorld();
   }

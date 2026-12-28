@@ -28,6 +28,10 @@ export function aura(f: Foe, dt: number, g: Game) {
   }
   if (kind.id === 'spitter' && winding) effects.gather(f.point('aim', 0, 0, 1.7), 0.5, glow, min(1, t / 0.75), dt);
   else if (kind.id === 'wraith' && winding) effects.gather(f.point('pitch', 0, -0.1, 2.1), 0.35, glow, min(1, t / 0.55), dt);
+  else if (kind.id === 'flicker' && winding) effects.gather(f.point('t3', 0, -0.3, -1), 0.22, glow, min(1, t / 0.42), dt);
+  else if (kind.id === 'scarab' && winding) { if (random() < dt * 14) effects.puff(f.pos, 1, 2); if (move === 'throw') sprites.draw('orb', f.point('head', 0, 0.8, 2.6), 0.9, glow); }
+  else if (kind.id === 'rampart' && winding) effects.gather(f.point('barrel', 0, 0, 5.4), 1.5, glow, min(1, t / 1.25), dt);
+  else if (kind.id === 'hive' && winding) { for (let i = 0; i < 6; i++) sprites.draw('glow', f.point(`pod${i}`, 0, -1.7, 1), 0.8 + min(1, t) * 1.4, glow, 0.4); effects.gather(f.point('pitch', 0, -0.3, 0), 0.7, glow, min(1, t / 0.95), dt); }
   else if (kind.id === 'brute') {
     if (move === 'charge' && winding && random() < dt * 16) effects.puff(f.pos, 1.2, 2);
     if (move === 'throw' && winding) sprites.draw('orb', f.point('elbowR', 0, -4, 0), 1.3, glow);

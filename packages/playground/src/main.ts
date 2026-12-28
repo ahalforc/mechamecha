@@ -5,9 +5,11 @@ import { h } from './engine/ui/dom.ts';
 import { Game, type Mode } from './game/game.ts';
 import { Pace, Strain } from './game/pace.ts';
 import { NAME_LENGTH, cleanName } from './net/protocol.ts';
+import { Guide } from './ui/guide.ts';
 import { Hangar } from './ui/hangar.ts';
 import { Hud } from './ui/hud.ts';
 import { keep, recall, sessionKey } from './ui/store.ts';
+import { Touch } from './ui/touch.ts';
 
 const app = document.getElementById('app')!, canvas = h('canvas', { 'aria-label': 'The game' });
 const root = h('div', { class: 'game' }, canvas);
@@ -18,9 +20,17 @@ try { game = new Game(canvas, sessionKey()); } catch (e) {
   root.append(h('div', { class: 'veil' }, h('div', { class: 'sheet lost panel' }, h('h2', {}, 'NO START'), h('p', {}, (e as Error).message))));
   throw e;
 }
-const launch = () => { paintAccent(); hud.begin(accent()); game.launch(); };
-const hud = new Hud(game), hangar = new Hangar(game, launch), veil = h('div', { class: 'veil', hidden: true }), line = h('div', { class: 'line-lost', role: 'status', hidden: true }), wipe = h('div', { class: 'wipe' });
-root.append(hud.glass, hud.el, hangar.el, veil, wipe, line);
+const launch = () => { paintAccent(); hud.begin(accent()); touch.begin(); game.launch(); };
+const hud = new Hud(game), guide = new Guide(game), hangar = new Hangar(game, launch, () => guide.open('KEYS')), veil = h('div', { class: 'veil', hidden: true }), line = h('div', { class: 'line-lost', role: 'status', hidden: true }), wipe = h('div', { class: 'wipe' });
+/** Fingers or a mouse. Left alone, that depends on what the device has, and on what is used first. */
+const TOUCHES = ['auto', 'on', 'off'] as const;
+let fingers = recall<(typeof TOUCHES)[number]>('touch', 'auto');
+if (!TOUCHES.includes(fingers)) fingers = 'auto';
+const coarse = matchMedia('(pointer: coarse)');
+const touch = new Touch(game, root, fingers === 'on' || (fingers === 'auto' && coarse.matches));
+coarse.addEventListener('change', () => { if (fingers === 'auto') touch.use(coarse.matches); });
+addEventListener('pointerdown', (e) => { if (fingers === 'auto' && (e.pointerType === 'touch') !== touch.on && e.pointerType !== 'pen') touch.use(e.pointerType === 'touch'); }, { capture: true });
+root.append(hud.glass, hud.el, touch.el, hangar.el, veil, guide.el, wipe, line);
 game.sound.muted = recall('muted', false);
 game.input.sensitivity = recall('sensitivity', 0.0024);
 
@@ -32,7 +42,7 @@ if (!DETAILS.includes(detail)) detail = 'auto';
 if (rate !== null && !RATES.includes(rate)) rate = null;
 const settle = () => { game.view.simple = detail === 'simple' || (detail === 'auto' && tired); };
 settle();
-const NO_CARD = 'This browser is not using your graphics card, so the processor has to paint every pixel. It will be slow and run hot. Look for "hardware acceleration" or "graphics acceleration" in the settings of the browser, turn it on and restart the browser.';
+const NO_CARD = 'This browser is not using your graphics card, so the game will be slow. Turn on "hardware acceleration" (or "graphics acceleration") in the browser settings and restart the browser.';
 
 /** The interface glows like the machine it belongs to. Dark colours are lifted until they can be read. */
 function accent() {
@@ -45,13 +55,15 @@ const paintAccent = () => root.style.setProperty('--accent', accent());
 function joinSheet() {
   const field = h('input', { type: 'text', maxLength: NAME_LENGTH, value: recall('name', ''), placeholder: 'YOUR NAME', 'aria-label': 'Your name', spellcheck: false });
   const go = h('button', { type: 'submit', class: 'launch' }, 'JOIN THE BATTLE');
-  const form = h('form', { class: 'sheet join panel' }, h('h2', {}, 'PLAYGROUND'), h('p', {}, 'One battle, and everybody is in it. Bring a mech, an exo, a ship or a swarm. Every fifth wave something very large turns up.'), field, go, software && h('p', { class: 'hint slow' }, NO_CARD));
+  const help = h('button', { type: 'button', class: 'btn' }, 'CONTROLS');
+  help.onclick = () => guide.open('KEYS');
+  const form = h('form', { class: 'sheet join panel' }, h('h2', {}, 'PLAYGROUND'), h('p', {}, 'Online co-op for up to 24 players. Pick a mech, exo, ship or drone swarm and fight waves of monsters. A kaiju attacks every fifth wave.'), field, go, help, software && h('p', { class: 'hint slow' }, NO_CARD));
   form.onsubmit = (e) => { e.preventDefault(); const name = cleanName(field.value); if (!name) { field.focus(); return; } keep('name', name); game.enter(name); };
   return form;
 }
 
 function menuSheet() {
-  const out = h('output', {}, String(Math.round(game.input.sensitivity * 1e4))), range = h('input', { type: 'range', min: '6', max: '70', value: String(Math.round(game.input.sensitivity * 1e4)), 'aria-label': 'Mouse speed' });
+  const out = h('output', {}, String(Math.round(game.input.sensitivity * 1e4))), range = h('input', { type: 'range', min: '6', max: '70', value: String(Math.round(game.input.sensitivity * 1e4)), 'aria-label': 'Aim speed' });
   const paint = () => range.style.setProperty('--f', `${((Number(range.value) - 6) / 64) * 100}%`);
   paint();
   range.oninput = () => { paint(); out.textContent = range.value; game.input.sensitivity = Number(range.value) / 1e4; keep('sensitivity', game.input.sensitivity); };
@@ -61,10 +73,14 @@ function menuSheet() {
   often.onclick = () => { rate = RATES[(RATES.indexOf(rate ?? (software ? 30 : 60)) + 1) % RATES.length]!; keep('rate', rate); often.textContent = rateIs(); };
   const detailIs = () => (detail === 'auto' ? `AUTO: ${game.view.simple ? 'SIMPLE' : 'FULL'}` : detail.toUpperCase()), fine = h('button', { class: 'btn' }, detailIs());
   fine.onclick = () => { detail = DETAILS[(DETAILS.indexOf(detail) + 1) % DETAILS.length]!; keep('detail', detail); settle(); fine.textContent = detailIs(); };
-  return h('div', { class: 'sheet wide panel' }, h('h2', {}, 'MENU'), h('p', {}, 'The battle does not wait. Your machine is still out there.'), hud.table(),
-    h('label', { class: 'set' }, h('span', {}, 'Mouse speed'), out, range), h('div', { class: 'set' }, h('span', {}, 'Sound'), mute),
-    h('div', { class: 'set' }, h('span', {}, 'Frame rate'), often), h('div', { class: 'set' }, h('span', {}, 'Detail'), fine), software && h('p', { class: 'hint slow' }, NO_CARD),
-    h('div', { class: 'choices' }, h('button', { onclick: () => game.resume() }, 'BACK TO THE FIGHT'), h('button', { onclick: () => game.toHangar() }, 'CHANGE MACHINE')));
+  const touchIs = () => (fingers === 'auto' ? `AUTO: ${touch.on ? 'ON' : 'OFF'}` : fingers.toUpperCase()), thumbs = h('button', { class: 'btn' }, touchIs());
+  thumbs.onclick = () => { fingers = TOUCHES[(TOUCHES.indexOf(fingers) + 1) % TOUCHES.length]!; keep('touch', fingers); touch.use(fingers === 'on' || (fingers === 'auto' && coarse.matches)); thumbs.textContent = touchIs(); };
+  const full = document.fullscreenEnabled && h('button', { class: 'btn' }, document.fullscreenElement ? 'LEAVE' : 'ENTER');
+  if (full) full.onclick = () => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).then(() => { full.textContent = document.fullscreenElement ? 'LEAVE' : 'ENTER'; }, () => {}); };
+  return h('div', { class: 'sheet wide panel' }, h('h2', {}, 'MENU'), h('p', {}, 'The game keeps running while this menu is open.'), hud.table(),
+    h('label', { class: 'set' }, h('span', {}, 'Aim speed'), out, range), h('div', { class: 'set' }, h('span', {}, 'Sound'), mute),
+    h('div', { class: 'set' }, h('span', {}, 'Frame rate'), often), h('div', { class: 'set' }, h('span', {}, 'Detail'), fine), h('div', { class: 'set' }, h('span', {}, 'Touch controls'), thumbs), full && h('div', { class: 'set' }, h('span', {}, 'Full screen'), full), software && h('p', { class: 'hint slow' }, NO_CARD),
+    h('div', { class: 'choices' }, h('button', { onclick: () => game.resume() }, 'RESUME'), h('button', { onclick: () => guide.open('KEYS') }, 'CONTROLS AND COMBOS'), h('button', { onclick: () => game.toHangar() }, 'CHANGE MACHINE')));
 }
 
 /** Seconds before somebody who was shot down can launch again. Long enough to hurt a little. */
@@ -72,8 +88,8 @@ const WAIT = 3;
 let again: HTMLButtonElement | null = null;
 function lostSheet() {
   again = h('button', { onclick: launch, disabled: true }, 'LAUNCH AGAIN');
-  return h('div', { class: 'sheet lost panel' }, h('h2', {}, 'SIGNAL LOST'), h('p', {}, `${game.pilot.bp.name || 'The machine'} is gone. Your score is not.`),
-    h('div', { class: 'choices' }, again, h('button', { onclick: () => game.toHangar() }, 'CHANGE MACHINE')), h('p', { class: 'hint' }, h('kbd', {}, 'SPACE'), ' launch again  ', h('kbd', {}, 'B'), ' change machine'));
+  return h('div', { class: 'sheet lost panel' }, h('h2', {}, 'SIGNAL LOST'), h('p', {}, `${game.pilot.bp.name || 'Your machine'} was destroyed. You keep your score.`),
+    h('div', { class: 'choices' }, again, h('button', { onclick: () => game.toHangar() }, 'CHANGE MACHINE')), !touch.on && h('p', { class: 'hint' }, h('kbd', {}, 'SPACE'), ' launch again  ', h('kbd', {}, 'B'), ' change machine'));
 }
 
 game.onBanner = (title, sub, kind) => { if (game.mode !== 'join' && game.mode !== 'hangar') hud.say(title, sub, kind); };
@@ -96,11 +112,13 @@ game.onMode = (m) => {
 };
 game.onLine = (open, why) => {
   line.hidden = open;
-  line.replaceChildren(why === 'full' ? 'The battle is full.' : why === 'version' ? 'There is a newer version of this page.' : 'The line to the battle is down. Trying again.');
+  line.replaceChildren(why === 'full' ? 'The game is full.' : why === 'version' ? 'A new version is available.' : 'Connection lost. Reconnecting.');
   if (why) line.append(h('button', { class: 'btn', onclick: () => (why === 'version' ? location.reload() : game.link.retry()) }, why === 'version' ? 'RELOAD' : 'TRY AGAIN'));
 };
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
+  if (e.code === 'Escape' && guide.shown) { guide.close(); return; }
+  if (guide.shown) return;
   if (e.code === 'Escape' && game.mode === 'menu') { game.resume(); return; }
   if (game.mode !== 'down') return;
   if (e.code === 'KeyB') game.toHangar(); else if (e.code === 'Space' && game.downFor > WAIT) { e.preventDefault(); launch(); }
@@ -126,14 +144,15 @@ function frame(now: number) {
   last = now;
   if (document.hidden || (game as Game & { hold?: boolean }).hold) return;
   tick(dt);
-  if (detail === 'auto' && !tired && strain.add(gap, pace.goal)) { tired = true; settle(); hud.tell('Drawing with less detail now, to keep up. The menu can change that.'); }
+  if (detail === 'auto' && !tired && strain.add(gap, pace.goal)) { tired = true; settle(); hud.tell('Detail lowered to keep the frame rate up. You can change this in the menu.'); }
 }
 /** One frame. Separate from the loop so that a test can run it by hand. */
 function tick(dt: number) {
   game.step(dt);
   if (game.mode === 'fight' || game.mode === 'menu' || game.mode === 'down') hud.update(dt);
+  touch.update();
   if (game.mode === 'hangar') hangar.watch();
   if (again && game.mode === 'down') { const left = WAIT - game.downFor; again.disabled = left > 0; again.textContent = left > 0 ? `LAUNCH AGAIN IN ${Math.ceil(left)}` : 'LAUNCH AGAIN'; }
 }
 requestAnimationFrame(frame);
-Object.assign(window, { game, hud, hangar, tick });
+Object.assign(window, { game, hud, hangar, guide, touch, tick });
