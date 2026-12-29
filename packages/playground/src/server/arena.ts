@@ -3,6 +3,9 @@ import type { Species } from '../content/wildlife.ts';
 import type { World } from '../game/world.ts';
 import type { Bullet, Smite } from '../net/protocol.ts';
 import type { Beast, Prey } from './beast.ts';
+
+/** Whoever is to blame: a monster, or the weather. */
+export interface Culprit { pos: THREE.Vector3; kind: { name: string } }
 import type { Paths } from './paths.ts';
 
 type V = THREE.Vector3;
@@ -30,7 +33,7 @@ export interface Arena {
   /** Hurts one player. `push` is a shove in units per second. */
   wound(prey: Prey, damage: number, f: Beast, shake: number, push?: readonly [number, number, number]): void;
   /** Hurts everybody close to a point. */
-  smite(f: Beast, s: Pick<Smite, 'r' | 'up' | 'damage' | 'shake' | 'push' | 'one'> & { at: V }): void;
+  smite(f: Culprit, s: Pick<Smite, 'r' | 'up' | 'damage' | 'shake' | 'push' | 'one'> & { at: V }): void;
   fire(prey: Prey, s: Omit<Bullet, 'id' | 'prey' | 'p' | 'v' | 'color'> & { p: V; v: V; color: V }): void;
   /** Marks the ground where something will come down in `life` seconds. */
   warn(at: V, r: number, life: number, color: V): void;

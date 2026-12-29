@@ -18,9 +18,9 @@ const view = {
   time: 0, camera: new THREE.PerspectiveCamera(), shared: { hull: new THREE.MeshBasicMaterial(), fx: {}, warm: new Map(), renderer: { properties: { has: () => false } } },
   palette: { color: () => new V(1, 1, 1) }, enter() {}, leave() {}, strip() {}, coat: () => ({ rowOf: () => 0, color: () => new V(1, 1, 1) }), skins: { wrap: () => ({ mesh: {} }), drop() {} },
 } as unknown as View;
-const plain = { height: () => 0, floor: () => 0, collide: () => false } as unknown as World;
+const plain = { pull: 1, height: () => 0, floor: () => 0, collide: () => false } as unknown as World;
 /** Nothing but ground, and a wall that is 14 high and starts at z = 20. */
-const walled = { height: () => 0, floor: (_x: number, z: number, y: number) => (z > 20 && y > 13.4 ? 14 : 0), collide: (p: THREE.Vector3, r: number) => { if (p.y > 13.4 || p.z < 20 - r) return false; p.z = 20 - r; return true; } } as unknown as World;
+const walled = { pull: 1, height: () => 0, floor: (_x: number, z: number, y: number) => (z > 20 && y > 13.4 ? 14 : 0), collide: (p: THREE.Vector3, r: number) => { if (p.y > 13.4 || p.z < 20 - r) return false; p.z = 20 - r; return true; } } as unknown as World;
 
 const STILL: Controls = { x: 0, z: 0, up: false, down: false, boost: false, dash: false, jump: false, yaw: 0, pitch: 0, busy: false }, AIM = new V(0, 1, 90);
 /** Holds the same keys for a while. `press` are those that go down in the first frame. */
@@ -142,7 +142,7 @@ describe('an exo moves', () => {
   });
 
   it('stands on the landing pad, not in it, and has to go round or over the crates', () => {
-    const w = new World(null); w.build({ sector: 'tokyo', seed: 'tokyo-x-1' });
+    const w = new World(null).build();
     const p = exo(); p.pos.y = 0.35; hold(p, 0.5, {}, {}, w); expect(p.pos.y).toBeCloseTo(0.275, 2);
     // The crates stand at 45 degrees and every quarter turn from there, 21.4 from the middle.
     for (const quarter of [0, 1, 2, 3]) {
@@ -157,7 +157,7 @@ describe('an exo moves', () => {
   });
 
   it('not through houses, even flat out in a real city', () => {
-    const w = new World(null); w.build({ sector: 'tokyo', seed: 'tokyo-x-1' });
+    const w = new World(null).build();
     for (let a = 0; a < 12; a++) {
       const p = exo(), yaw = (a / 12) * Math.PI * 2; p.pos.y = w.height(0, 0);
       for (let i = 0; i < 6; i++) hold(p, 0.4, { z: 1, boost: true, yaw }, { dash: true }, w, () => { const q = p.pos.clone(); expect(w.collide(q, 0.36) ? q.distanceTo(p.pos) : 0, `${a}`).toBeLessThan(0.12); });

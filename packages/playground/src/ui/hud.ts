@@ -21,7 +21,7 @@ export class Hud {
   private energy = h('div', { class: 'gauge thin', style: '--c:#e8f0ee' }, h('i'));
   private sync = h('div', { class: 'gauge thin', style: '--c:#ffc94a' }, h('i')); private syncText = h('span');
   private vitals = h('div', { class: 'corner vitals' }, h('div', { class: 'hp' }, this.hp, this.max), this.hpBar, h('small', {}, h('span', {}, 'ENERGY')), this.energy, h('small', {}, h('span', {}, 'SYNC'), this.syncText), this.sync);
-  private wave = h('b'); private left = h('p'); private next = h('p', { class: 'next' }); private crew = h('ul', { class: 'crew' });
+  private wave = h('b'); private front = h('p', { class: 'front' }); private left = h('p'); private storm = h('p', { class: 'storm' }); private next = h('p', { class: 'next' }); private crew = h('ul', { class: 'crew' });
   private news = h('ul', { class: 'news', 'aria-live': 'polite' });
   private board = h('div', { class: 'board panel', hidden: true });
   private score = h('b'); private combo = h('em');
@@ -33,9 +33,13 @@ export class Hud {
     const name = h('span'), info = h('em'), bar = h('div', { class: 'gauge' }, h('i'));
     return { el: h('div', { class: 'arm' }, h('kbd', {}, key), name, info, bar), name, info, bar };
   });
+  /** How high up, how full the jump drive is, and what the one key for long distances does right now. */
+  private helm = { high: h('b'), bar: h('div', { class: 'gauge thin' }, h('i')), note: h('span'), key: h('kbd'), what: h('span') };
+  private call = h('p', {}, this.helm.key, this.helm.what);
+  private flying = h('div', { class: 'corner helm', hidden: true }, this.helm.high, this.helm.bar, this.helm.note, this.call);
   private banner = h('div', { class: 'banner' });
   private tips = h('div', { class: 'tips' });
-  readonly el = h('div', { class: 'hud' }, this.vitals, h('div', { class: 'corner status' }, this.wave, this.left, this.next, this.crew), h('div', { class: 'corner points' }, this.score, this.combo), this.boss, h('div', { class: 'corner arms' }, this.guns.map((g) => g.el)), this.flair, this.banner, this.news, this.board, this.tips);
+  readonly el = h('div', { class: 'hud' }, this.vitals, h('div', { class: 'corner status' }, this.wave, this.front, this.left, this.next, this.storm, this.crew), h('div', { class: 'corner points' }, this.score, this.combo), this.boss, h('div', { class: 'corner arms' }, this.guns.map((g) => g.el)), this.flair, this.flying, this.banner, this.news, this.board, this.tips);
   private ctx = this.glass.getContext('2d')!;
   private accent = '#2ff5a6';
   private ghost = 1;
@@ -99,6 +103,7 @@ export class Hud {
     const { wave } = game, [k] = foes.next, far = wave.next === 0 && wave.rest ? 5 : wave.next, pack = wave.kaiju > 1 ? `${wave.kaiju} KAIJU` : '';
     put(this.wave, wave.level ? `WAVE ${wave.level}` : 'STAND BY'); put(this.left, wave.left ? `敵影 ${wave.left} HOSTILES` : '敵影なし CLEAR');
     put(this.next, foes.boss?.kaiju ? (pack ? `${foes.bosses.filter((f) => f.kaiju && f.alive).length} OF ${pack}` : foes.boss.kaiju.title) : far > 1 ? `${pack || 'KAIJU'} IN ${far} WAVES` : k ? `NEXT: ${pack || k.name}` : ''); this.next.classList.toggle('soon', far <= 1);
+    this.travel(put, fill);
     const show = game.input.held('Tab');
     if (show && (this.board.hidden || (this.listed += dt) > 0.5)) { this.board.replaceChildren(this.table()); this.listed = 0; }
     this.board.hidden = !show;
@@ -143,6 +148,26 @@ export class Hud {
     this.ready = now;
     if ((this.shown += dt) > 16) this.tips.classList.add('gone');
     this.paint();
+  }
+
+  /** Everything about where on the planet this is, and the ways to somewhere else. */
+  private travel(put: (el: HTMLElement, t: string) => void, fill: (el: HTMLElement, v: number) => void) {
+    const { game, helm } = this, { flight, climate, view: { orb }, input } = game, { mode, push, spool } = flight, key = (k: string) => keyName(k, input.pad ? input.brand : null), far = `${Math.round(game.distance).toLocaleString('en')} M`;
+    put(this.front, `${orb.planet.name} / ${game.site.name}`);
+    const { now, sting, sheltered, spec } = climate, burning = sting > 0;
+    put(this.storm, climate.bath ? `${orb.planet.liquid === 'lava' ? 'LAVA' : 'ACID'} // GET OUT OF THERE` : now.stage === 'warn' ? `${spec.name} IN ${Math.max(0, Math.ceil(now.left))}` : now.stage === 'storm' && climate.k > 0.15 ? `${spec.name}${burning ? ' // HULL DAMAGE' : spec.burn && sheltered ? ' // SHELTERED' : ''}` : '');
+    this.storm.classList.toggle('bad', burning);
+    const way = game.stray && !game.climbing, free = mode === 'free' && (game.pilot.pos.y > 90 || spool > 0), show = game.pilot.alive && (push > 0.06 || free || way || mode === 'hop');
+    this.flying.hidden = !show; this.tips.classList.toggle('off', show);
+    if (!show) return;
+    const ready = flight.ready, up = key('SPACE');
+    put(helm.high, `${Math.max(0, Math.round(flight.high)).toLocaleString('en')} M`); helm.high.hidden = mode === 'off';
+    helm.bar.hidden = helm.note.hidden = mode === 'hop' || (mode === 'off' && push <= 0.06);
+    fill(helm.bar, mode === 'free' ? spool : push); helm.bar.classList.toggle('full', ready);
+    put(helm.note, mode !== 'free' ? `HOLD ${up} TO LEAVE THE GROUND BEHIND` : ready ? 'JUMP DRIVE READY' : `JUMP DRIVE ${Math.floor(spool * 100)}% // ${game.pilot.pos.y < 170 ? `HOLD ${up} TO CLIMB` : 'KEEP CLIMBING'}`);
+    this.call.hidden = !ready && !way && mode !== 'hop';
+    helm.key.hidden = mode === 'hop'; put(helm.key, key('G')); put(helm.what, ready ? 'FTL JUMP' : mode === 'hop' ? `TO THE FRONT // ${far}` : `BACK TO THE FRONT // ${far}`);
+    this.flying.classList.toggle('ready', ready);
   }
 
   /** The others and how they are doing. */
@@ -203,8 +228,7 @@ export class Hud {
       ctx.globalAlpha = 1;
     }
 
-    const { edge } = game;
-    if (edge.near && (edge.gap > 12 || view.time % 0.6 < 0.42)) this.text(edge.gap < 1.5 ? 'EDGE OF THE MAP' : `MAP ENDS IN ${Math.round(edge.gap)}M`, cx, cy + Math.round(hh * 0.16), '#ff6a3d', 16, 'center');
+    this.places();
 
     // Where the last hits came from.
     for (const o of game.hurts) {
@@ -215,6 +239,26 @@ export class Hud {
     if (game.input.touch) this.radar(w - 34, 54, 24, foes.live); else this.radar(w - 46, 74, 32, foes.live);
     const low = pilot.hp / pilot.tuning.hp;
     if (low < 0.3) { const a = (0.3 - low) * (0.8 + 0.4 * Math.sin(view.time * 7)), g = ctx.createRadialGradient(cx, cy, hh * 0.35, cx, cy, hh * 0.95); g.addColorStop(0, 'rgb(255 40 20 / 0)'); g.addColorStop(1, `rgb(255 40 20 / ${a.toFixed(3)})`); ctx.fillStyle = g; ctx.fillRect(0, 0, w, hh); }
+  }
+
+  /** Names of the places down there, once somebody is high enough to see more than one. The front always has one. */
+  private places() {
+    const { game, ctx } = this, { view, view: { orb }, flight } = game, high = game.pilot.pos.y;
+    if (flight.mode === 'warp') return;
+    orb.globe.sites.forEach((s, i) => {
+      const front = i === game.base;
+      if (!(front ? game.distance > 240 || high > 150 : high > 190)) return;
+      const c = orb.globe.charts[i]!, spot = c.toPlanet(q.set(0, Math.max(0, orb.globe.heightAt(i, 0, 0)) + 26, 0), q);
+      if (!orb.sees(spot)) return;
+      view.spot(spot, p);
+      if (p.z >= 1) return;
+      const x = Math.round(p.x / PIXEL), y = Math.round(p.y / PIXEL), color = front ? '#ff6a3d' : '#dfe7e4';
+      ctx.globalAlpha = front ? 1 : 0.7;
+      ctx.fillStyle = '#000'; ctx.fillRect(x - 2, y - 2, 5, 5); ctx.fillStyle = color; ctx.fillRect(x - 1, y - 1, 3, 3);
+      this.text(s.name, x, y - 9, color, 8, 'center');
+      if (front && (view.time % 1 < 0.7 || !game.foes.boss)) this.text('KAIJU', x, y - 18, color, 8, 'center');
+      ctx.globalAlpha = 1;
+    });
   }
 
   /** Names over the machines of the others, smaller the further away they are. */
@@ -241,6 +285,7 @@ export class Hud {
   /** Arrows at the edge for what is out of sight. */
   private pointers(cx: number, cy: number, live: Foe[]) {
     const { ctx, game: { view } } = this, r = Math.min(cx, cy) - 14;
+    if (this.game.pilot.pos.y > 190) return; // they are all down there
     for (const f of live) {
       if (!f.solid) continue;
       view.project(f.center, p);
@@ -258,9 +303,9 @@ export class Hud {
     ctx.fillStyle = 'rgb(3 6 8 / .62)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
     ctx.strokeStyle = accent; ctx.globalAlpha = 0.45; ctx.lineWidth = 1;
     for (const k of [1, 0.55]) { ctx.beginPath(); ctx.arc(x, y, r * k, 0, 7); ctx.stroke(); }
-    // Everything past the end of the field is red.
+    // The kaiju do not leave their field. Everything past the end of it is red.
     const off = Math.hypot(pilot.pos.x, pilot.pos.z), size = game.world.layout.radius, turn = this.bearing(ZERO), ex = x + (Math.sin(turn) * off / range) * r, ey = y - (Math.cos(turn) * off / range) * r;
-    if (off + range > size) {
+    if (game.near && off + range > size && off - range < size) {
       ctx.save(); ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip();
       ctx.beginPath(); ctx.rect(x - r, y - r, r * 2, r * 2); ctx.arc(ex, ey, (size / range) * r, 0, Math.PI * 2); ctx.fillStyle = 'rgb(255 70 30 / .34)'; ctx.fill('evenodd');
       ctx.beginPath(); ctx.arc(ex, ey, (size / range) * r, 0, Math.PI * 2); ctx.strokeStyle = '#ff6a3d'; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();

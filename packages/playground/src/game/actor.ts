@@ -86,6 +86,9 @@ export class Actor extends Body {
     if (lamps.visible && this.dim && this.frame) { this.dim = false; this.fx.update(this.frame, this.unit); }
   }
 
+  /** It has not moved, only its map is another one. */
+  settle() { this.last.copy(this.pos); }
+
   /** Blinks the whole unit in one colour for a moment. */
   flash(seconds: number, row: number = ROW.flash) {
     this.tint = seconds;

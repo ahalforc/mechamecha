@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Cue, Vec } from '../net/protocol.ts';
 import type { Game } from './game.ts';
 import { onFoot } from './hull.ts';
+import type { Hop } from './sphere.ts';
 import type { SoundName } from './sound.ts';
 
 /** A warning on the ground until something comes down there. */
@@ -33,6 +34,7 @@ export class Cues {
       case 'impact': effects.impact(v(c[1]), v(c[2]), c[3], v(c[4])); break;
       case 'rake': this.rake(v(c[1]), v(c[2]), v(c[3]), c[4], v(c[5])); break;
       case 'sound': sound.play(c[1] as SoundName, v(c[2]), c[3]); break;
+      case 'bolt': g.climate.strike(v(c[1]), v(c[2])); break;
       case 'boom': sound.boom(v(c[1]), c[2]); break;
       case 'shake': g.rig.shake(c[2] * Math.max(0, 1 - v(c[1]).distanceTo(g.pilot.pos) / c[3])); break;
       case 'warn': { const at = v(c[1]); this.zones.push({ at: at.setY(g.world.height(at.x, at.z) + 0.35), r: c[2], age: 0, life: c[3], color: v(c[4]) }); break; }
@@ -75,5 +77,6 @@ export class Cues {
     });
   }
 
+  hop(h: Hop) { for (const { at } of [...this.zones, ...this.quakes]) h.point(at); }
   clear() { this.zones = []; this.quakes = []; this.felt = []; }
 }

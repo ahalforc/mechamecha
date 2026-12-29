@@ -171,7 +171,7 @@ export class ExoPilot extends MechPilot {
     if (!this.grounded && !this.flying && !this.treads && free) {
       // It hangs at the top for a moment, and comes down harder than it went up.
       const weight = this.hang > 0 && vel.y < 4 ? 0.12 : Math.abs(vel.y) < 3.5 ? 0.62 : vel.y < 0 ? 1.3 : 1;
-      vel.y -= GRAVITY * weight * dt + (c.down ? 90 * dt : 0);
+      vel.y -= GRAVITY * world.pull * weight * dt + (c.down ? 90 * dt : 0);
       if (this.hang > 0 && vel.y < -1) vel.y = damp(vel.y, -1, 9, dt);
       // Dry, the wings still carry it down.
       if (c.up && this.spent && vel.y < -5.5) vel.y = damp(vel.y, -5.5, 8, dt);

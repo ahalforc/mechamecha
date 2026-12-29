@@ -2,14 +2,15 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { PATH } from '../net/protocol.ts';
-import { Battle, type Line } from './battle.ts';
+import type { Line } from './battle.ts';
+import { War } from './war.ts';
 
 /** Bytes that may wait for a slow reader before snapshots are skipped, and before we give up on them. */
 const SLOW = 256 * 1024, HOPELESS = 8 * 1024 * 1024;
 
-/** Runs the battle and connects it to the network. Hangs onto any HTTP server, the one of Vite as well as our own. */
+/** Runs the war and connects it to the network. Hangs onto any HTTP server, the one of Vite as well as our own. */
 export class Host {
-  readonly battle = new Battle();
+  readonly war = new War();
   private sockets = new WebSocketServer({ noServer: true, maxPayload: 192 * 1024 });
   private timers: NodeJS.Timeout[] = [];
   private quiet = new WeakSet<WebSocket>();
@@ -18,7 +19,7 @@ export class Host {
   constructor() {
     // For trying things out: `WAVE=5 npm run dev` starts right before the first kaiju.
     const wave = Number(process.env.WAVE);
-    if (wave > 0) this.battle.skipTo(Math.floor(wave));
+    if (wave > 0) this.war.skipTo(Math.floor(wave));
     this.sockets.on('connection', (ws: WebSocket) => this.welcome(ws));
     this.timers.push(setInterval(() => this.tick(), 12), setInterval(() => this.check(), 15_000));
   }
@@ -38,30 +39,29 @@ export class Host {
       },
       close: (reason) => ws.close(4000, reason),
     };
-    const seat = this.battle.join(line);
-    if (!seat) return;
+    const post = this.war.join(line);
+    if (!post) return;
     let strikes = 0;
     ws.on('message', (data: Buffer, binary: boolean) => {
       this.quiet.delete(ws);
       // A message that makes no sense costs its sender the line, sooner or later. It must never cost everybody the battle.
-      try { this.battle.hear(seat, binary ? data : data.toString('utf8')); } catch { if (++strikes > 20) ws.terminate(); }
+      try { post.battle.hear(post.seat, binary ? data : data.toString('utf8')); } catch { if (++strikes > 20) ws.terminate(); }
     });
     ws.on('pong', () => this.quiet.delete(ws));
-    ws.on('close', () => this.battle.leave(seat));
+    ws.on('close', () => this.war.leave(post));
     ws.on('error', () => ws.terminate());
   }
 
   private tick() {
     const now = performance.now(), dt = (now - this.last) / 1000;
     this.last = now;
-    // Nobody is watching, so the monsters hold their breath. It all goes on when the next player connects.
-    if (this.battle.seats.size) this.battle.run(dt);
+    this.war.run(dt);
   }
 
   /** Finds lines that broke without a word. */
   private check() { for (const ws of this.sockets.clients) { if (this.quiet.has(ws)) { ws.terminate(); continue; } this.quiet.add(ws); ws.ping(); } }
 
-  get health() { const { battle } = this; return { ok: true, players: battle.seats.size, wave: battle.level, front: battle.front.sector }; }
+  get health() { return { ok: true, ...this.war.health }; }
 
   close() { for (const t of this.timers) clearInterval(t); for (const ws of this.sockets.clients) ws.close(4001, 'restart'); this.sockets.close(); }
 }

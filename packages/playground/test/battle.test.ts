@@ -6,7 +6,7 @@ import { Battle } from '../src/server/battle.ts';
 
 const MECH: Machine = { craft: 'mecha', bp: { v: 1, name: 'TEST', number: '01', emblem: 'delta', pose: '', root: { part: 'torso.x' }, livery: { colors: {}, pattern: 'none', patternAmount: 0, circuit: 0, wear: 0, grime: 0, shadow: '#000000' } }, hp: 1000, damage: 200, low: [-3, 0, -2], high: [3, 11, 2] };
 const SHIP: Machine = { ...MECH, craft: 'dreadnought', hp: 3700, damage: 250, low: [-18, -16, -30], high: [18, 16, 30] };
-const still = (over: Partial<PlayerState> = {}): PlayerState => ({ id: 0, flags: FLAG.on | FLAG.ground, pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, aim: [0, 5, 60], hp: 1, engine: 0, salvo: 0, special: 0, move: 0, dash: 0, swarm: 0, ...over });
+const still = (over: Partial<PlayerState> = {}): PlayerState => ({ id: 0, site: 0, flags: FLAG.on | FLAG.ground, pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, aim: [0, 5, 60], hp: 1, engine: 0, salvo: 0, special: 0, move: 0, dash: 0, swarm: 0, ...over });
 
 /** A player without a page: remembers what it was told and can be made to say things. */
 function join(battle: Battle, name?: string, key = `key-${name}`) {
@@ -165,7 +165,8 @@ describe('the battle', () => {
     p.move({ pos: [NaN, 0, 0] }); p.move({ pos: [1e9, 0, 0] });
     p.say({ k: 'hits', hits: [[foe.id, -500, 0, 0, 0, 1], [foe.id, NaN, 0, 0, 0, 1]] });
     expect(foe.hp).toBe(hp);
-    expect(p.seat.pos.length()).toBeLessThan(400);
+    // As far out as the last moon is fine, for somebody who flies there. Anything else is not.
+    expect(p.seat.pos.length()).toBeLessThan(10_000);
     p.seat.allowance = 100;
     p.say({ k: 'hits', hits: [[foe.id, 1e12, 0, 0, 0, 1]] });
     expect(foe.max - foe.hp).toBeLessThanOrEqual(100);

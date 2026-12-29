@@ -1,5 +1,5 @@
 import { SLOTS, type Slot } from '#engine';
-import type { Area, City, District, Spot, Style } from '../content/cities.ts';
+import type { Area, City, District, Field, Spot, Style } from '../content/cities.ts';
 import { noise2D } from './noise.ts';
 
 /**
@@ -14,10 +14,8 @@ import { noise2D } from './noise.ts';
 export const WATER = -0.85, BED = -1.9;
 /** Half the width of the painted part of the ground, and its texels across. */
 export const PAINT = { reach: 300, size: 2048 };
-/** The painted band where the field ends: how wide, and into how many stripes it is cut. */
-const EDGE = { wide: 3.4, stripes: 420 };
-/** Houses are drawn out to here. Those beyond the edge of the field are only there to be looked at. */
-const SKYLINE = 318;
+/** Houses stand out to here. The kaiju keep to the field in the middle, but the town goes on. */
+export const SKYLINE = 318;
 const CELL = 4, HALF = 344, SIDE = (HALF / CELL) * 2 + 1;
 
 type P = readonly [x: number, z: number];
@@ -29,8 +27,6 @@ const ease = (t: number) => { const k = clamp(t, 0, 1); return k * k * (3 - 2 * 
 
 /** A building that stands somewhere. `w` runs along its local X, `d` along its local Z. */
 export interface Plot { x: number; z: number; turn: number; w: number; d: number; h: number; y: number; style: Style; dice: number }
-/** A stretch of street, for whoever wants to put cars or trees along it. */
-export interface Lane { from: P; to: P; width: number }
 
 /** The same number for the same four, between 0 and 1. */
 export function dice(a: number, b: number, c: number, d: number) {
@@ -67,13 +63,14 @@ export class Plan {
   readonly plots: Plot[] = [];
   /** Houses past the edge of the field. */
   readonly skyline: Plot[] = [];
-  readonly lanes: Lane[] = [];
   readonly wet: boolean;
   private noise;
   private land; private rivers; private lakes; private islands; private hills;
   readonly avenues: { path: Loop; width: number }[];
   readonly parks: { area: Loop; trees: number; palms: boolean }[];
   readonly sand: Loop[];
+  /** Fields, with half their width and length, turned like a district. */
+  readonly fields: (Omit<Field, 'at' | 'turn' | 'size'> & { x: number; z: number; turn: number; c: number; s: number; w: number; d: number })[];
   private heights = new Float32Array(SIDE * SIDE);
   private claims: { n: number; x: number; z: number; half: number }[] = [];
   private blocks: { x: number; z: number; c: number; s: number; w: number; d: number; street: readonly [number, number] }[] = [];
@@ -89,6 +86,7 @@ export class Plan {
     this.avenues = (city.avenues ?? []).map((a) => ({ path: bend(loop(a.path)), width: a.width }));
     this.parks = (city.parks ?? []).map((p) => ({ area: loop(p.area), trees: p.trees, palms: !!p.palms }));
     this.sand = (city.sand ?? []).map(loop);
+    this.fields = (city.fields ?? []).map(({ at, turn, size, look, crop }) => { const [x, z] = spot(at), t = -turn * RAD; return { x, z, turn: t, c: cos(t), s: sin(t), w: size[0] / 2, d: size[1] / 2, look, crop }; });
     this.wet = !!(this.land || this.rivers.length || this.lakes.length);
     for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) this.heights[j * SIDE + i] = this.shape(i * CELL - HALF, j * CELL - HALF);
     this.settle();
@@ -116,7 +114,7 @@ export class Plan {
       const t = 1 - reach(k.path, x, z) / k.reach;
       if (t > 0) h += ease(k.steep ? t * 1.8 : t) * k.height * (0.84 + 0.32 * n(x / 21 + 5, z / 21));
     }
-    h = max(h, -0.25) * ease((r - this.pad * 0.7) / 26);
+    h = (this.city.pit ? h : max(h, -0.25)) * ease((r - this.pad * 0.7) / 26);
     if (rim) h += min(1, max(0, r - this.radius * 0.97) / (this.radius * 0.34)) ** 1.5 * (0.45 + 0.85 * n(x / 25 + 7, z / 25)) * this.radius * 0.5 * rim;
     const k = ease(s / 9);
     return h * k + 0.15 * (1 - k);
@@ -140,6 +138,7 @@ export class Plan {
       for (const m of marks) if (hypot(m.p[0] - x, m.p[1] - z) < m.gap + half * 0.8) return false;
       for (const p of this.parks) if (inside(p.area, x, z) || reach(p.area, x, z, true) < half * 0.7) return false;
       for (const l of this.sand) if (inside(l, x, z)) return false;
+      if (this.grown(x, z, half)) return false;
       for (const a of roads) if (reach(a.path, x, z) < a.width / 2 + half) return false;
       return !this.wet || this.shore(x, z) > half + 1.5;
     };
@@ -175,9 +174,25 @@ export class Plan {
     return true;
   }
 
-  /** What is painted on the ground: one number for each texel, 0 for bare earth, else a colour slot plus one. */
-  paint(): Uint8Array {
-    const { size, reach: far } = PAINT, data = new Uint8Array(size * size), k = size / (far * 2), slot = (s: Slot) => SLOTS.indexOf(s) + 1;
+  /** The streets between the blocks, for whoever wants to leave a car there. */
+  get lanes(): { from: P; to: P; width: number }[] {
+    return this.blocks.flatMap((b) => {
+      const w = b.w + b.street[0], d = b.d + b.street[1], at = (i: number, j: number): P => [b.x + b.c * i * w * 0.5 + b.s * j * d * 0.5, b.z + b.c * j * d * 0.5 - b.s * i * w * 0.5];
+      return [{ from: at(1, 1), to: at(-1, 1), width: b.street[1] }, { from: at(1, 1), to: at(1, -1), width: b.street[0] }];
+    });
+  }
+
+  /** The field that a spot is in, if there is one. */
+  grown(x: number, z: number, gap = 0) {
+    return this.fields.find((f) => { const dx = x - f.x, dz = z - f.z; return f.look === 'pivot' ? hypot(dx, dz) < f.w + gap : Math.abs(f.c * dx - f.s * dz) < f.w + gap && Math.abs(f.s * dx + f.c * dz) < f.d + gap; });
+  }
+
+  /**
+   * What is painted on the ground: one number for each texel, 0 for bare earth, else a colour slot plus one. A small
+   * picture is for looking at from far above, and leaves out what would only flicker.
+   */
+  paint(size = PAINT.size): Uint8Array {
+    const { reach: far } = PAINT, small = size < 1024, data = new Uint8Array(size * size), k = size / (far * 2), slot = (s: Slot) => SLOTS.indexOf(s) + 1;
     const fill = (l: Loop, v: number) => {
       let top = Infinity, end = -Infinity;
       for (const p of l) { top = min(top, p[1]); end = max(end, p[1]); }
@@ -196,12 +211,28 @@ export class Plan {
     const [asphalt, paving, yard, grass, sand, white] = [slot('frame'), slot('joint'), slot('primary'), slot('trim'), slot('gold'), slot('white')];
 
     for (const l of this.sand) fill(l, sand);
+    for (const f of this.fields) {
+      const put = (u: number, v: number): P => [f.x + f.c * u + f.s * v, f.z + f.c * v - f.s * u], rect = (u0: number, v0: number, u1: number, v1: number): Loop => [put(u0, v0), put(u1, v0), put(u1, v1), put(u0, v1)], crop = slot(f.crop), soil = slot(f.crop === 'tertiary' ? 'secondary' : 'tertiary'), { w, d } = f;
+      if (f.look === 'pivot') {
+        // One machine goes around in here, and what it has watered last is the greenest.
+        const a = dice(this.seed, round(f.x), round(f.z), 2) * 6.28, slice = (from: number, to: number, k: number): Loop => [[f.x, f.z], ...Array.from({ length: 13 }, (_, i) => { const t = from + ((to - from) * i) / 12; return [f.x + sin(t) * w * k, f.z + cos(t) * w * k] as const; })];
+        disc(f.x, f.z, w + 1.6, soil); disc(f.x, f.z, w, crop);
+        fill(slice(a, a + 1.5, 0.98), f.crop === 'trim' ? sand : grass); fill(slice(a + 3.4, a + 4.2, 0.98), soil);
+        if (!small) for (let i = 1; i < 7; i++) { const k = (i / 7) * w; for (let j = 0; j < 60; j++) { const t = (j / 60) * PI * 2, u = t + PI / 34; strip([f.x + sin(t) * k, f.z + cos(t) * k], [f.x + sin(u) * k, f.z + cos(u) * k], 0.5, soil); } }
+      } else if (f.look === 'paddy') {
+        fill(rect(-w, -d, w, d), grass);
+        const [a, b] = [Math.max(2, round(w / 9)), Math.max(2, round(d / 13))];
+        for (let i = 0; i < a; i++) for (let j = 0; j < b; j++) fill(rect(-w + ((i * 2) / a) * w + 0.9, -d + ((j * 2) / b) * d + 0.9, -w + (((i + 1) * 2) / a) * w - 0.9, -d + (((j + 1) * 2) / b) * d - 0.9), dice(this.seed + i, j, round(f.x), 5) < 0.7 ? slot('glass') : crop);
+      } else {
+        fill(rect(-w, -d, w, d), small ? crop : soil);
+        if (!small) for (let u = -w + 1.5; u < w; u += f.look === 'rows' ? 3 : 7) fill(rect(u, -d, min(w, u + (f.look === 'rows' ? 1.9 : 4)), d), f.look === 'rows' ? crop : grass);
+      }
+    }
     const quad = (b: (typeof this.blocks)[number], w: number, d: number): Loop => ([[1, 1], [1, -1], [-1, -1], [-1, 1]] as const).map(([i, j]) => [b.x + b.c * i * w * 0.5 + b.s * j * d * 0.5, b.z + b.c * j * d * 0.5 - b.s * i * w * 0.5]);
     for (const b of this.blocks) fill(quad(b, b.w + b.street[0] * 2, b.d + b.street[1] * 2), asphalt);
     for (const b of this.blocks) {
       const [p, , , q] = quad(b, b.w + b.street[0], b.d + b.street[1]) as [P, P, P, P], [, r] = quad(b, b.w + b.street[0], b.d + b.street[1]) as [P, P];
       dashes(p, q, 0.34, white); dashes(p, r, 0.34, white);
-      this.lanes.push({ from: p, to: q, width: b.street[1] }, { from: p, to: r, width: b.street[0] });
     }
     for (const b of this.blocks) { fill(quad(b, b.w + 2.2, b.d + 2.2), paving); fill(quad(b, b.w - 0.4, b.d - 0.4), yard); }
     for (const p of this.parks) { fill(p.area, grass); p.area.forEach((a, i) => strip(a, p.area[(i + 1) % p.area.length]!, 1.4, paving)); }
@@ -219,13 +250,10 @@ export class Plan {
       disc(x, z, l.gap - 1, paving); disc(x, z, l.gap - 2.4, yard); disc(x, z, l.gap - 4, paving);
     }
     disc(0, 0, this.pad - 2, paving); disc(0, 0, this.pad - 3.4, asphalt); disc(0, 0, this.pad - 6.5, paving);
-    // Stripes where the field ends, over everything else.
-    const around = (r: number, i: number, n: number): P => [sin((i / n) * PI * 2) * r, cos((i / n) * PI * 2) * r];
-    for (let i = 0; i < EDGE.stripes; i++) fill([around(this.radius - EDGE.wide, i, EDGE.stripes), around(this.radius - EDGE.wide, i + 1, EDGE.stripes), around(this.radius + 0.6, i + 1.6, EDGE.stripes), around(this.radius + 0.6, i + 0.6, EDGE.stripes)], slot(i % 2 ? 'hazard' : 'dark'));
     return data;
   }
 
   /** Is this open ground: no street, no water, no beach? */
-  wild(x: number, z: number, gap: number) { return hypot(x, z) > this.pad + gap && this.shore(x, z) > gap + 2 && !this.avenues.some((a) => reach(a.path, x, z) < a.width / 2 + gap); }
+  wild(x: number, z: number, gap: number) { return hypot(x, z) > this.pad + gap && !this.grown(x, z, gap) && this.shore(x, z) > gap + 2 && !this.avenues.some((a) => reach(a.path, x, z) < a.width / 2 + gap); }
   within(l: Loop, x: number, z: number) { return inside(l, x, z); }
 }

@@ -38,6 +38,7 @@ const coat = () => ({ rowOf: () => 0, color: () => new V(1, 1, 1) });
 const viewOf = () => ({
   time: 0, camera: new THREE.PerspectiveCamera(), shared: { hull: new THREE.MeshBasicMaterial(), fx: {}, warm: new Map(), renderer: { properties: { has: () => false } } },
   palette: { color: () => new V(1, 1, 1) }, enter() {}, leave() {}, strip() {}, coat, skins: { wrap: () => ({ mesh: {} }), drop() {} }, sprites: nothing, spark() {},
+  orb: { wrap: { point: (p: THREE.Vector3, to = new V()) => to.copy(p) } }, // so close to the ground it is flat
 }) as unknown as View;
 
 /** A monster of the server, as the weapons of a page want to see it. */
@@ -319,7 +320,7 @@ export function fight(level: number, players: readonly Player[], o: { limit?: nu
       for (const t of targets.values()) t.for(pilot.craft);
       g.foes.live = [...targets.values()] as unknown as Foe[];
       page.step(STEP);
-      if (pilot.alive && n % 2 === 0) battle.hear(seat, encodePlayer({ id: seat.id, flags: FLAG.on | FLAG.fire, pos: pilot.pos.toArray(), vel: pilot.vel.toArray(), yaw: pilot.heading, aim: g.aim.toArray(), hp: pilot.hp / pilot.tuning.hp, engine: 0, salvo: 0, special: 0, move: 0, dash: 0, swarm: 0 }));
+      if (pilot.alive && n % 2 === 0) battle.hear(seat, encodePlayer({ id: seat.id, site: battle.world.index, flags: FLAG.on | FLAG.fire, pos: pilot.pos.toArray(), vel: pilot.vel.toArray(), yaw: pilot.heading, aim: g.aim.toArray(), hp: pilot.hp / pilot.tuning.hp, engine: 0, salvo: 0, special: 0, move: 0, dash: 0, swarm: 0 }));
       const was = pilot.hp, before = new Map(page.pain);
       for (const t of targets.values()) aura(t as unknown as Foe, STEP, g as never);
       const lost = Math.max(0, was - pilot.hp) / pilot.tuning.hp; if (lost) { page.taken += lost; page.pain.set('beam', (before.get('beam') ?? 0) + lost); }
@@ -350,7 +351,7 @@ export function fight(level: number, players: readonly Player[], o: { limit?: nu
 /* ---------------------------------- a bench ---------------------------------- */
 
 /** Ground without anything on it. */
-export const plain = { height: () => 0, surface: () => 0, floor: () => 0, collide: () => false, cast: (_: unknown, __: unknown, far: number) => far, solidAt: () => null, damage() {}, blast() {}, cut() {}, trample() {}, layout: { radius: 210, pad: 1.7 }, props: [], near: () => [] } as unknown as World;
+export const plain = { pull: 1, height: () => 0, surface: () => 0, floor: () => 0, collide: () => false, cast: (_: unknown, __: unknown, far: number) => far, solidAt: () => null, damage() {}, blast() {}, cut() {}, trample() {}, layout: { radius: 210, pad: 1.7 }, props: [], near: () => [] } as unknown as World;
 
 export interface Bench { /** Only this part, whatever the build carries. A gun or a blade. */ part?: string; blade?: string; only?: (g: Gun) => boolean; press: 'main' | 'salvo' | 'melee' | 'heavy' | 'special' | 'all'; seconds?: number; posts: readonly Post[]; warm?: number }
 /** Damage per second of a build that is bolted to the floor and fires at some posts, for each post. */

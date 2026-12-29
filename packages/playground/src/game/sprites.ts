@@ -3,6 +3,7 @@ import { FX_QUAD } from '#engine';
 import { COMMON } from '../engine/render/shaders.ts';
 import { LAYER } from '../engine/assembly/unit.ts';
 import type { RenderShared } from '../engine/render/pipeline.ts';
+import { WRAP, wrapUniforms, type Hop } from './sphere.ts';
 
 /**
  * Everything that flies, burns or bursts. The engine gives each effect of a unit its own mesh, which is fine for the
@@ -23,24 +24,25 @@ precision highp float;
 in vec3 position; in vec3 iPos, iAxis, iSide, iCol; in vec4 iDat;
 uniform mat4 viewMatrix, projectionMatrix; uniform float uClose;
 out vec2 vUv; out float vZ; flat out vec3 vCol; flat out vec4 vDat; flat out float vDim;
+${WRAP}
 void main(){
   float size = iDat.x; int kind = int(iDat.y + .5);
   vUv = vec2(position.x, position.y * 2. - 1.); vCol = iCol; vDat = iDat;
-  vec3 p;
-  if (kind >= 10) p = (viewMatrix * vec4(iPos + (iAxis * vUv.x + iSide * vUv.y) * size, 1.)).xyz;
+  vec3 p, at = wrapped(iPos);
+  if (kind >= 10) p = (viewMatrix * vec4(at + (turned(iPos, iAxis) * vUv.x + turned(iPos, iSide) * vUv.y) * size, 1.)).xyz;
   else if (kind >= 6) {
-    vec3 a = (viewMatrix * vec4(iPos, 1.)).xyz, dir = (viewMatrix * vec4(iAxis, 0.)).xyz;
+    vec3 a = (viewMatrix * vec4(at, 1.)).xyz, dir = (viewMatrix * vec4(wrapped(iPos + iAxis) - at, 0.)).xyz;
     p = a + dir * position.y;
     vec3 side = cross(dir, normalize(p)); side /= max(length(side), 1e-4);
-    if (kind == 9 && dot(side, (viewMatrix * vec4(iSide, 0.)).xyz) < 0.) side = -side;
+    if (kind == 9 && dot(side, (viewMatrix * vec4(turned(iPos, iSide), 0.)).xyz) < 0.) side = -side;
     p += side * position.x * size;
     if (kind != 9) vUv.y = position.y;
   } else {
     float s = kind == 5 || kind == 2 ? iDat.w * 6.2832 : 0.;
-    p = (viewMatrix * vec4(iPos, 1.)).xyz + vec3(mat2(cos(s), -sin(s), sin(s), cos(s)) * vUv * size, 0.);
+    p = (viewMatrix * vec4(at, 1.)).xyz + vec3(mat2(cos(s), -sin(s), sin(s), cos(s)) * vUv * size, 0.);
   }
   // A camera that hangs close behind something small would be blinded by every blast, and walk through all of the dust.
-  float gap = max(0., -(viewMatrix * vec4(iPos, 1.)).z) / (size * uClose + 1e-4);
+  float gap = max(0., -(viewMatrix * vec4(at, 1.)).z) / (size * uClose + 1e-4);
   vDim = uClose <= 0. || kind > 5 ? 1. : kind == 5 ? smoothstep(.15, 1., gap / 3.) : mix(.2, 1., smoothstep(.2, 1., gap));
   vZ = -p.z; gl_Position = projectionMatrix * vec4(p, 1.);
 }`;
@@ -166,6 +168,8 @@ export class Sprites {
   readonly object = new THREE.Group();
   /** Blasts and dust fade when the camera is closer to them than this many times their size. 0 for never. */
   readonly close = { value: 0 };
+  /** The map that all of this happens on. */
+  readonly map = wrapUniforms();
   private covers: Batch;
   private lights: Batch;
   private live: Particle[] = [];
@@ -176,7 +180,7 @@ export class Sprites {
       name: 'sprites', glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
       // A sprite that adds light writes no alpha. One that covers writes it.
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation,
-      uniforms: { uG0: shared.fx.uG0, uTime: shared.fx.uTime, uClose: this.close },
+      uniforms: { uG0: shared.fx.uG0, uTime: shared.fx.uTime, uClose: this.close, ...this.map },
     });
     this.covers = new Batch(material, -50);
     this.lights = new Batch(material, 50);
@@ -220,6 +224,9 @@ export class Sprites {
 
   /** Sends what was drawn since the last call to the graphics card. */
   flush() { this.covers.flush(); this.lights.flush(); }
+
+  /** Takes everything along to another map. */
+  hop(h: Hop) { for (const s of this.live) { h.here(s.p); h.point(s.p); h.along(s.v); h.along(s.axis); h.along(s.side); } }
 
   clear() { this.spare.push(...this.live); this.live.length = 0; }
 }

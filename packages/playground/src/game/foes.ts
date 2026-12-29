@@ -176,9 +176,11 @@ export class Foes {
   /** Puts the next kaiju together ahead of time, so that nobody's picture stops when it arrives. */
   expect(nth: number, of: number, threat: Threat) {
     if (this.pack[nth]?.threat.seed === threat.seed) return;
-    for (const { foe } of this.pack.splice(nth)) if (foe) { this.live = this.live.filter((f) => f !== foe); this.byId.delete(foe.id); foe.dispose(); }
+    this.trim(nth);
     this.pack[nth] = { threat, kind: kaijuKind(threat.bp, threat.title, nth, of), foe: null };
   }
+  /** Forgets all but the first few of the pack. */
+  trim(n: number) { for (const { foe } of this.pack.splice(n)) if (foe) { this.live = this.live.filter((f) => f !== foe); this.byId.delete(foe.id); foe.dispose(); } }
   /** The kaiju that come next, or that are here. */
   get next(): readonly KaijuKind[] { return this.pack.map((p) => p.kind); }
   private build(nth: number) {

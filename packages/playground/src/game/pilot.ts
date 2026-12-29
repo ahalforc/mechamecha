@@ -7,6 +7,7 @@ import { FLAG, type Machine, type PlayerState } from '../net/protocol.ts';
 import { Actor } from './actor.ts';
 import { hullOf, middleOf, onFoot, type Ball } from './hull.ts';
 import { supplyOf, type Supply } from './power.ts';
+import type { Hop } from './sphere.ts';
 import type { Coat, View } from './view.ts';
 import type { World } from './world.ts';
 
@@ -111,6 +112,9 @@ export const FOLDED: Readonly<Record<string, number>> = { wingFold: 118, wingSwe
 /** What the player should not feel in the way: guns that float and blades that stick out. */
 const LOOSE = new Set(['drone', 'gun', 'melee']);
 
+/** What there is to say about a machine that is only carried along. */
+const IDLE: PlayerState = { id: 0, flags: 0, site: 0, pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, aim: [0, 0, 0], hp: 1, engine: 0.9, salvo: 0, special: 0, move: 0, dash: 0, swarm: 0 };
+
 /** A build that the player flies: its body, its state and how it moves. */
 export abstract class Pilot {
   readonly actor: Actor;
@@ -142,6 +146,8 @@ export abstract class Pilot {
   abstract readonly camera: Following;
   abstract readonly craft: Craft;
   abstract readonly scale: number;
+  /** Metres above the ground at which its thrusters give out. */
+  abstract readonly ceiling: number;
 
   /** Where it faces, whatever its body is doing meanwhile. */
   heading = 0;
@@ -206,6 +212,17 @@ export abstract class Pilot {
     this.trace(dt, s, before, aim);
   }
   private seen = false;
+  /** On to the next map. It stays where it is, only the numbers for that are others. */
+  hop(h: Hop) { h.point(this.pos); h.along(this.vel); this.actor.yaw += h.turn; this.heading += h.turn; }
+  /** Something else than its own legs moves it. The body still goes along with the speed it has. */
+  carry(dt: number, yaw: number, aim: THREE.Vector3) {
+    const before = this.actor.yaw, { x, y, z } = this.vel, fast = this.vel.length();
+    this.actor.yaw = yaw; this.grounded = false;
+    if (fast > 48) this.vel.multiplyScalar(48 / fast);
+    this.trace(dt, IDLE, before, aim);
+    this.heading = yaw;
+    this.vel.set(x, y, z);
+  }
 
   /** Ran dry. The thrusters come back when there is enough for a proper push, so they never stutter. */
   spent = false;
@@ -270,6 +287,7 @@ export type Walker = 'mecha' | 'animech' | 'exo';
 const MECH: Gait = { pace: 1, cadence: 9, stride: 1, prone: 26, climb: 0, spring: [95, 12, 80, 10] };
 
 export class MechPilot extends Pilot {
+  get ceiling() { return CEILING; }
   readonly craft: Walker;
   readonly scale: number = 5;
   readonly camera: Following;
@@ -299,6 +317,7 @@ export class MechPilot extends Pilot {
   protected was = new THREE.Vector3();
   /** Speed and heading of the last frame, and what they changed by, evened out. */
   private before = { vel: new THREE.Vector3(), yaw: 0 };
+  override hop(h: Hop) { super.hop(h); h.along(this.before.vel); this.before.yaw += h.turn; }
   private push = new THREE.Vector3();
   private turning = 0;
   /** A wall it touched, which way that faces, and how many seconds ago. */
@@ -378,7 +397,7 @@ export class MechPilot extends Pilot {
     const cruise = this.boosting && !this.grounded && !c.down;
     if (cruise && !lifting && vel.y < 0) vel.y = damp(vel.y, -0.6, 6, dt);
     if (this.hang > 0 && !this.lunge && vel.y < -1) vel.y = damp(vel.y, -1, 9, dt);
-    vel.y -= GRAVITY * dt * (this.lunge || this.diving ? 0 : cruise && vel.y <= 0 ? 0 : this.hang > 0 && vel.y < 4 ? 0.12 : 1);
+    vel.y -= GRAVITY * world.pull * dt * (this.lunge || this.diving ? 0 : cruise && vel.y <= 0 ? 0 : this.hang > 0 && vel.y < 4 ? 0.12 : 1);
     // Out of energy, what is left in the tanks still breaks the fall.
     if (c.up && this.spent && vel.y < -9) vel.y = damp(vel.y, -9, 5, dt);
 
@@ -495,6 +514,7 @@ export type Flyer = 'dreadnought' | 'swarm';
 
 /** Flies like a ship: a throttle that stays where it is put, a bow that has to come around. The core of a swarm does too, only lighter. */
 export class ShipPilot extends Pilot {
+  readonly ceiling = 78;
   readonly scale: number;
   private hand: Handling;
   readonly camera: Following;
@@ -534,14 +554,13 @@ export class ShipPilot extends Pilot {
     vel.z = damp(vel.z, fz * speed, hand.grip, dt);
     vel.y = damp(vel.y, this.climb * hand.rise, 3, dt);
     pos.addScaledVector(vel, dt);
-    const d = Math.hypot(pos.x, pos.z), most = world.layout.radius;
-    if (d > most) { pos.x *= most / d; pos.z *= most / d; }
     // A core is too small to go through a house. It slides along the wall, and rises until it is over the roof.
     if (this.craft === 'dreadnought') this.plough(dt, world, fx, fz);
     else if (world.collide(pos, 2.6)) vel.y = damp(vel.y, 14, 6, dt);
     const floor = world.height(pos.x, pos.z) - this.box.min.y + (this.craft === 'swarm' ? 2.5 : 5);
     if (pos.y < floor) { pos.y = damp(pos.y, floor, 6, dt); vel.y = Math.max(0, vel.y); }
-    if (pos.y > 78) { pos.y = 78; vel.y = Math.min(0, vel.y); }
+    const most = Math.max(0, world.height(pos.x, pos.z)) + this.ceiling;
+    if (pos.y > most) { pos.y = damp(pos.y, most, 4, dt); vel.y = Math.min(0, vel.y); }
     this.sway(dt);
   }
 

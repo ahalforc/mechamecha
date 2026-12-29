@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { cities } from '../src/content/cities.ts';
+import { HOME, planetOf } from '../src/content/planets.ts';
 import { sectors } from '../src/content/sectors.ts';
 import { WATER } from '../src/game/plan.ts';
 import type { View } from '../src/game/view.ts';
+import { Globe } from '../src/game/globe.ts';
 import { FIELD, World } from '../src/game/world.ts';
 import { Paths } from '../src/server/paths.ts';
 
-const on = (id: string, seed = 'x', view: View | null = null) => { const w = new World(view); w.build({ sector: id, seed: `${id}-${seed}-1` }); return w; };
+const terra = new Globe(planetOf(HOME));
+const on = (id: string, view: View | null = null) => new World(view, terra, id).build();
 
 describe('cities', () => {
   it('each have a place in the cycle', () => { expect(sectors.map((s) => s.id).sort()).toEqual(Object.keys(cities).sort()); });
@@ -27,15 +30,15 @@ describe('cities', () => {
   });
 
   it.each(sectors.map((s) => s.id))('%s: is the same on the server and on a page', (id) => {
-    const view = { scene: new THREE.Scene(), town: new THREE.MeshBasicMaterial(), setFog() {}, setGround() {} } as unknown as View;
-    const a = on(id), b = on(id, 'x', view), brief = (w: World) => w.props.map((p) => [p.n, p.x, p.z, p.r, p.hp, p.base, p.soft]);
+    const view = { scene: new THREE.Scene(), town: new THREE.MeshBasicMaterial(), wrapOf: () => null, townRow: () => 15 } as unknown as View;
+    const a = on(id), b = on(id, view), brief = (w: World) => w.props.map((p) => [p.n, p.x, p.z, p.r, p.hp, p.base, p.soft]);
     expect(brief(b)).toEqual(brief(a));
     // Every house comes down by itself, and leaves the rest of its street alone.
     const house = b.props.find((p) => p.part?.plot)!, mesh = house.part!.mesh, before = mesh.geometry.getAttribute('position').count;
     b.topple(house, 1, 0);
     expect(house.mesh).not.toBeNull(); expect(mesh.geometry.getAttribute('position').count).toBe(before);
     b.update(20);
-    expect(house.mesh!.visible).toBe(false);
+    expect(house.mesh!.parent).toBeNull();
   });
 
   it('are wet where the map says so', () => {

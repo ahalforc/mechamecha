@@ -1,18 +1,20 @@
 import * as THREE from 'three';
 import { cleanBlueprint } from '#engine';
 import { REEL, kaijuKind, rollKaiju, type KaijuKind } from '../content/kaiju.ts';
-import { sectors } from '../content/sectors.ts';
-import { bossFactor, crewFactor, crewOf, ferocity, kaijuIn, packBites, toughness, waveAfter, waveOf, wavesToKaiju, type Wave } from '../content/waves.ts';
+import { HOME, planetOf, wavesOf, type Planet, type Site } from '../content/planets.ts';
+import { bossFactor, crewFactor, crewOf, ferocity, kaijuIn, packBites, toughness, waveOf, wavesToKaiju, type Wave } from '../content/waves.ts';
 import { TRAITS } from '../content/matchups.ts';
 import { species, type Species } from '../content/wildlife.ts';
 import { hullOf, middleOf, onFoot, type Ball } from '../game/hull.ts';
+import { Globe } from '../game/globe.ts';
 import { World } from '../game/world.ts';
-import { EVERY, FLAG, MOST_PLAYERS, RATE, VERSION, cleanName, decodePlayer, encodeSnapshot, type Cue, type Front, type Machine, type Member, type PlayerState, type Score, type Threat, type ToPlayer, type ToServer, type Vec, type WaveInfo } from '../net/protocol.ts';
+import { EVERY, FLAG, MOST_PLAYERS, RATE, VERSION, cleanName, decodePlayer, encodeSnapshot, type Bullet, type Cue, type Front, type Machine, type Member, type PlayerState, type Score, type Threat, type ToPlayer, type ToServer, type Vec, type WaveInfo, type WorldInfo } from '../net/protocol.ts';
 import type { Craft } from '../roster.ts';
-import type { Arena } from './arena.ts';
+import type { Arena, Culprit } from './arena.ts';
 import { Beast, type Prey } from './beast.ts';
 import { Paths } from './paths.ts';
 import { brains } from './brains.ts';
+import { Sky } from './weather.ts';
 
 /** The line to one player. `eager` is false for what may be dropped when the line is slow. */
 export interface Line { send(data: string | Uint8Array, eager: boolean): void; close(reason: string): void }
@@ -22,6 +24,9 @@ const short = (v: number) => Math.round(v * 100) / 100;
 const vec = (v: THREE.Vector3): Vec => [short(v.x), short(v.y), short(v.z)];
 const tint = (v: THREE.Vector3): Vec => [Math.round(v.x * 255) / 255, Math.round(v.y * 255) / 255, Math.round(v.z * 255) / 255];
 const isVec = (v: unknown): v is Vec => Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(x));
+
+/** Nobody is further than this from the middle of a map. Past the edge of the field by `REACH`, or as high as `HIGH`, a player is out of the fight. */
+const FAR = 9000, REACH = 70, HIGH = 135;
 
 /** Somebody who is connected. On the field they are also something for monsters to go after. */
 export class Seat implements Prey {
@@ -43,6 +48,8 @@ export class Seat implements Prey {
   key = '';
   /** Has said hello, so it can make sense of the news. */
   greeted = false;
+  /** On their way around the planet, or far above it. No monster can see them, and they count for nothing down here. */
+  away = false;
   readonly pos = new THREE.Vector3();
   readonly vel = new THREE.Vector3();
   balls: Ball[] = [];
@@ -66,8 +73,10 @@ export class Seat implements Prey {
   }
   leave() { this.machine = this.state = null; this.down = false; }
 
-  hear(s: PlayerState, radius: number) {
-    this.state = { ...s, id: this.id, pos: [clamp(s.pos[0], -radius, radius), clamp(s.pos[1], -60, 200), clamp(s.pos[2], -radius, radius)] };
+  /** `front` is the map that the battle is on. */
+  hear(s: PlayerState, front: number, radius: number) {
+    this.state = { ...s, id: this.id, pos: [clamp(s.pos[0], -FAR, FAR), clamp(s.pos[1], -90, FAR), clamp(s.pos[2], -FAR, FAR)] };
+    this.away = s.site !== front || Math.hypot(s.pos[0], s.pos[2]) > radius + REACH || s.pos[1] > HIGH;
     this.silent = 0;
     this.pos.set(...this.state.pos); this.vel.set(...s.vel);
     const c = Math.cos(s.yaw), d = Math.sin(s.yaw);
@@ -96,15 +105,18 @@ const BITERS = new Set(['skitter', 'brute', 'scarab', 'jackal', 'razorback']);
 const CALM = 6, MARCH = 9;
 
 /**
- * The one battle that everybody is in. It goes on for as long as the server runs: players come and go, waves do not end.
+ * The battle for one planet. Everybody who is there is in it, and it goes on for as long as somebody is: players come and
+ * go, waves do not end. `server/host.ts` keeps one of these for each planet.
  *
  * The server moves the monsters, counts their integrity and remembers which towers have come down. Each page flies its own
  * machine and says what it hit, since a shot that landed on screen should count. So a page that lies can cheat. Clamps
  * keep that within bounds, but this is made for friends, not for prizes.
  */
 export class Battle implements Arena {
-  readonly world = new World(null);
-  readonly paths = new Paths(this.world);
+  readonly globe: Globe;
+  world!: World;
+  paths!: Paths;
+  readonly sky: Sky;
   readonly seats = new Map<number, Seat>();
   beasts: Beast[] = [];
   time = 0;
@@ -129,16 +141,31 @@ export class Battle implements Arena {
   private news: ToPlayer[] = [];
   private stale = { scores: false, wave: true };
   private lure = new Lure();
-  /** Scores of people whose line broke. They get them back if they return. */
-  private left = new Map<string, Score & { at: number }>();
+  /** How often the last wave has been beaten here. */
+  freed = 0;
+  private readonly first: number;
+  private readonly last: number;
+  /** Somebody wants to go to another planet. */
+  onJump: (seat: Seat, planet: string) => void = () => {};
+  /** What the other planets are up to. */
+  atlas: () => WorldInfo[] = () => [this.info];
 
-  constructor(private seed = Math.random().toString(36).slice(2, 8)) {
-    this.world.onCollapse = (p) => this.news.push({ k: 'fell', prop: p.n, tilt: [short(p.tilt.x), short(p.tilt.z)] });
-    this.advance(1);
+  /** `left` are the scores of people whose line broke. They get them back if they return, on whichever planet. */
+  constructor(private seed = Math.random().toString(36).slice(2, 8), readonly planet: Planet = planetOf(HOME), private left = new Map<string, Score & { at: number }>(), front = 1) {
+    this.globe = new Globe(planet);
+    this.sky = new Sky(this, planet.hazards);
+    [this.first, this.last] = wavesOf(planet);
+    this.level = this.first - 1;
+    this.advance(front);
+    // Whoever comes in now is told all of this anyway.
+    this.news.length = 0;
   }
+  private after(n: number) { return n >= this.last ? this.first : n + 1; }
+  get info(): WorldInfo { return { id: this.planet.id, wave: Math.max(this.first, this.level), kaiju: this.beasts.filter((b) => b.kaiju && b.alive).length, next: wavesToKaiju(Math.max(this.first, this.level)), pilots: [...this.seats.values()].filter((s) => s.name).length, site: this.front.site, storm: this.sky.now.stage === 'storm' ? this.sky.now.hazard : null, freed: this.freed }; }
 
   /* ---- people ---- */
 
+  get full() { return this.seats.size >= MOST_PLAYERS; }
   /** Takes somebody in. Returns null if there is no room. */
   join(line: Line): Seat | null {
     let id = 1;
@@ -149,14 +176,17 @@ export class Battle implements Arena {
     return seat;
   }
 
-  leave(seat: Seat) {
+  /** `moved` if they only go to another planet and take their score along. */
+  leave(seat: Seat, moved = false) {
     if (this.seats.get(seat.id) !== seat) return;
     this.seats.delete(seat.id);
     // After a reload the new line is often there before the old one is known to be dead. Then the score moves over right away.
     const heir = seat.key ? [...this.seats.values()].find((s) => s.key === seat.key) : undefined;
-    if (heir) this.inherit(heir, seat); else if (seat.key && seat.name) this.left.set(seat.key, { ...seat.tally, at: this.time });
+    if (moved) { /* nothing is left behind */ } else if (heir) this.inherit(heir, seat); else if (seat.key && seat.name) this.left.set(seat.key, { ...seat.tally, at: Date.now() / 1000 });
     this.news.push({ k: 'left', id: seat.id });
     for (const b of this.beasts) { b.harm.delete(seat.id); if (b.prey === seat) b.settle = 0; }
+    // Time stands still where nobody is, and old news would be the first thing that the next one hears.
+    if (!this.seats.size) { this.news = []; this.cues = []; }
   }
 
   private inherit(seat: Seat, from: Omit<Score, 'id'>) { seat.score += from.score; seat.kills += from.kills; seat.kaiju += from.kaiju; seat.downs += from.downs; this.stale.scores = true; }
@@ -165,7 +195,7 @@ export class Battle implements Arena {
   hear(seat: Seat, data: string | ArrayBuffer | Uint8Array) {
     if (typeof data !== 'string') {
       const s = decodePlayer(data);
-      if (seat.machine && !seat.down && [...s.pos, ...s.aim].every(Number.isFinite)) seat.hear(s, this.world.layout.radius * 1.05);
+      if (seat.machine && !seat.down && [...s.pos, ...s.aim].every(Number.isFinite)) seat.hear(s, this.world.index, this.world.layout.radius);
       return;
     }
     const m = JSON.parse(data) as ToServer;
@@ -176,12 +206,12 @@ export class Battle implements Arena {
         const key = typeof m.key === 'string' ? m.key.slice(0, 40) : '', old = this.left.get(key);
         seat.key = key; seat.greeted = true;
         if (old) { this.inherit(seat, old); this.left.delete(key); }
-        this.tell(seat, {
-          k: 'welcome', v: VERSION, you: seat.id, time: this.time, front: this.front, fallen: this.world.props.filter((p) => p.falling >= 0).map((p) => p.n), members: [...this.seats.values()].filter((s) => s.name).map((s) => s.member),
-          scores: this.scores(), wave: this.waveInfo(), threats: this.threats,
-        });
+        // Back to where they were, if that is not here.
+        if (typeof m.planet === 'string' && m.planet !== this.planet.id && planetOf(m.planet).id === m.planet) { this.onJump(seat, m.planet); if (this.seats.get(seat.id) !== seat) return; }
+        this.greet(seat);
         break;
       }
+      case 'jump': if (typeof m.planet === 'string' && m.planet !== this.planet.id && planetOf(m.planet).id === m.planet) this.onJump(seat, m.planet); break;
       case 'name': {
         const name = cleanName(m.name) || 'PILOT', taken = new Set([...this.seats.values()].filter((s) => s !== seat && (!s.key || s.key !== seat.key)).map((s) => s.name));
         let n = 1;
@@ -215,6 +245,23 @@ export class Battle implements Arena {
     }
   }
 
+  /** All that somebody has to know who has just come in. */
+  greet(seat: Seat) {
+    this.tell(seat, {
+      k: 'welcome', v: VERSION, you: seat.id, time: this.time, front: this.front, fallen: this.world.props.filter((p) => p.falling >= 0).map((p) => p.n), members: [...this.seats.values()].filter((s) => s.name).map((s) => s.member),
+      scores: this.scores(), wave: this.waveInfo(), threats: this.threats, weather: this.sky.now, atlas: this.atlas(),
+    });
+  }
+  /** Somebody comes over from another planet, with everything they had there. */
+  receive(seat: Seat, from: Seat) {
+    Object.assign(seat, { name: from.name, key: from.key, greeted: true, score: from.score, kills: from.kills, kaiju: from.kaiju, downs: from.downs });
+    if (from.machine) seat.board(from.machine);
+    this.greet(seat);
+    if (seat.name) this.meet(seat);
+  }
+  /** Tells everybody what the other planets are up to. */
+  gossip() { this.news.push({ k: 'atlas', atlas: this.atlas() }); }
+
   private hurtBy = new Map<number, { name: string; at: number }>();
   private blame(seat: Seat) { const h = this.hurtBy.get(seat.id); return h && this.time - h.at < 6 ? h.name : this.beasts.find((b) => b.prey === seat)?.kind.name ?? 'THE ENEMY'; }
 
@@ -225,6 +272,8 @@ export class Battle implements Arena {
 
   get targets(): Seat[] { return this.alive; }
   private alive: Seat[] = [];
+  /** Whatever the weather has to say goes to everybody at once. */
+  forecast() { this.news.push({ k: 'weather', weather: this.sky.now }); }
 
   /* ---- damage ---- */
 
@@ -298,7 +347,7 @@ export class Battle implements Arena {
     this.tell(prey, { k: 'wound', t: this.time, damage: Math.round(damage * ferocity(this.level)), from: vec(f.pos), shake, push: [short(push[0]), short(push[1]), short(push[2])] });
   }
 
-  smite: Arena['smite'] = (f, s) => {
+  smite: Arena['smite'] = (f: Culprit, s) => {
     this.cues.push(['smite', { at: vec(s.at), r: short(s.r), up: short(s.up), damage: Math.round(s.damage * ferocity(this.level)), shake: s.shake, push: s.push, from: vec(f.pos), ...(s.one ? { one: s.one } : {}) }]);
     for (const p of this.alive) if (Math.hypot(p.pos.x - s.at.x, p.pos.z - s.at.z) < s.r + 4) this.hurtBy.set(p.id, { name: f.kind.name, at: this.time });
   };
@@ -306,6 +355,11 @@ export class Battle implements Arena {
   fire: Arena['fire'] = (prey, s) => {
     this.cues.push(['shot', { ...s, id: (this.nextShot = (this.nextShot % 60_000) + 1), prey: prey.id, p: vec(s.p), v: vec(s.v), color: tint(s.color), damage: Math.round(s.damage * ferocity(this.level)) }]);
   };
+  /** Something falls that is not aimed at anybody. */
+  drop(s: Omit<Bullet, 'id' | 'prey' | 'p' | 'v' | 'color'> & { p: THREE.Vector3; v: THREE.Vector3; color: THREE.Vector3 }) { this.cues.push(['shot', { ...s, id: (this.nextShot = (this.nextShot % 60_000) + 1), prey: 0, p: vec(s.p), v: vec(s.v), color: tint(s.color) }]); }
+  bolt(from: THREE.Vector3, to: THREE.Vector3) { this.cues.push(['bolt', vec(from), vec(to)]); }
+  /** Hurts monsters, and nobody gets the credit. It never finishes one off. */
+  scathe(at: THREE.Vector3, r: number, amount: number) { for (const b of this.beasts) if (b.alive && Math.hypot(b.pos.x - at.x, b.pos.z - at.z) < r + b.kind.radius) b.hp = Math.max(1, b.hp - amount); }
   warn: Arena['warn'] = (at, r, life, color) => { this.cues.push(['warn', vec(at), short(r), short(life), tint(color)]); };
   quake: Arena['quake'] = (at, max, damage, color, speed = 34) => { this.cues.push(['quake', vec(at), short(max), speed, Math.round(damage * ferocity(this.level)), tint(color)]); };
   puff: Arena['puff'] = (at, size, n) => { this.cues.push(['puff', vec(at), short(size), n]); };
@@ -381,11 +435,13 @@ export class Battle implements Arena {
 
   /* ---- waves and fronts ---- */
 
-  /** The front moves on: another city, that nobody has shot at yet. */
+  /** The front moves on: another place on this planet, that nobody has shot at yet. */
   private advance(n: number) {
-    const s = sectors[(n - 1) % sectors.length]!;
-    this.front = { n, sector: s.id, seed: `${s.id}-${this.seed}-${n}` };
-    this.world.build(this.front);
+    const s = siteOf(this.planet, n);
+    this.front = { n, planet: this.planet.id, site: s.id, seed: `${s.id}-${this.seed}-${n}` };
+    this.world = new World(null, this.globe, s.id).build();
+    this.world.onCollapse = (p) => this.news.push({ k: 'fell', prop: p.n, tilt: [short(p.tilt.x), short(p.tilt.z)] });
+    this.paths = new Paths(this.world);
     this.beasts = [];
     this.news.push({ k: 'front', front: this.front });
   }
@@ -414,21 +470,23 @@ export class Battle implements Arena {
     if (this.rest <= 0) {
       // Nobody is left. A moment to breathe, and a longer one after a kaiju.
       this.marching = !!this.wave?.kaiju;
-      const coming = waveAfter(this.level);
+      const coming = this.after(this.level);
       this.rest = this.marching ? MARCH : CALM;
       this.stale.wave = true;
-      if (this.level) {
+      if (this.wave) {
         const bonus = this.level * 250;
         for (const s of this.alive) s.score += bonus;
         this.stale.scores = true;
-        this.news.push({ k: 'clear', level: this.level, bonus });
+        const freed = this.level >= this.last;
+        if (freed) this.freed++;
+        this.news.push({ k: 'clear', level: this.level, bonus, freed });
       }
       if (!this.threats.length || this.marching) this.foresee(coming + wavesToKaiju(coming));
     }
     const before = this.rest;
     this.rest -= dt;
     if (this.marching && before > CALM && this.rest <= CALM) { this.marching = false; this.advance(this.front.n + 1); }
-    if (this.rest <= 0) this.begin(waveAfter(this.level));
+    if (this.rest <= 0) this.begin(this.after(this.level));
   }
 
   private begin(n: number) {
@@ -464,7 +522,7 @@ export class Battle implements Arena {
       // A salvo, the special and overdrive together can go well above the main guns for a few seconds.
       if (s.machine) s.allowance = Math.min(s.machine.damage * 60, s.allowance + s.machine.damage * 13 * dt);
     }
-    this.alive = [...this.seats.values()].filter((s) => s.alive);
+    this.alive = [...this.seats.values()].filter((s) => s.alive && !s.away);
     this.lure.move(this.time, this.world);
     this.push();
     for (const f of [...this.beasts]) {
@@ -483,9 +541,10 @@ export class Battle implements Arena {
     this.beasts = this.beasts.filter((f) => !f.gone);
     if (this.beasts.length !== many) this.stale.wave = true;
     this.runWaves(dt);
+    this.sky.step(dt);
     if (this.threats.length && this.threats.length < this.pack && this.ticks % 8 === 0) this.roll();
     if (++this.ticks % EVERY === 0) this.broadcast();
-    if (this.ticks % (RATE * 30) === 0) for (const [key, l] of this.left) if (this.time - l.at > 900) this.left.delete(key);
+    if (this.ticks % (RATE * 30) === 0) for (const [key, l] of this.left) if (Date.now() / 1000 - l.at > 900) this.left.delete(key);
   }
 
   private broadcast() {
@@ -494,11 +553,15 @@ export class Battle implements Arena {
     const batch: ToPlayer[] = this.cues.length ? [...this.news, { k: 'cues', t: this.time, cues: this.cues }] : this.news;
     this.news = []; this.cues = [];
     if (!this.seats.size) return;
-    const text = batch.length ? JSON.stringify(batch) : '', players = this.alive.map((s) => ({ ...s.state!, flags: s.state!.flags | FLAG.on }));
+    const text = batch.length ? JSON.stringify(batch) : '', players = [...this.seats.values()].filter((s) => s.alive).map((s) => ({ ...s.state!, flags: s.state!.flags | FLAG.on }));
     const bytes = encodeSnapshot({ t: this.time, players, foes: this.beasts.map((b) => b.pose()) });
     for (const s of this.seats.values()) if (s.greeted) { if (text) s.line.send(text, true); s.line.send(bytes, false); }
   }
 }
+
+const coprime = (a: number, b: number): boolean => (b ? coprime(b, a % b) : a === 1);
+/** Where the nth front of a planet is. Never two in a row that are next to each other in the list, and all of them before one comes back. */
+export function siteOf({ sites }: Planet, n: number): Site { const step = [3, 4, 5, 2, 1].find((k) => coprime(k, sites.length))!; return sites[((n - 1) * step) % sites.length]!; }
 
 /** The most integrity that the best real machines have. */
 const TOUGHEST: Record<Craft, number> = { mecha: 1615, animech: 1500, exo: 710, dreadnought: 5850, swarm: 1425 };

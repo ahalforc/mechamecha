@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 import { DEFAULT_LOOK, paintAt, parentPath, type Blueprint, type Livery, type Look, type ResolvedNode, type Slot } from '#engine';
-import { LAYER } from '../engine/assembly/unit.ts';
 import { MAX_ROWS, PaletteTexture } from '../engine/render/palette.ts';
 import { PATTERNS, PixelPipeline, RenderShared, type FrameInput } from '../engine/render/pipeline.ts';
-import { COMMON, FULLSCREEN_VERT } from '../engine/render/shaders.ts';
 import { DecalAtlas, makePanelTexture } from '../engine/render/textures.ts';
-import { hazeGlsl, sectors, type Sector } from '../content/sectors.ts';
+import type { Planet } from '../content/planets.ts';
 import { wildlife } from '../content/wildlife.ts';
 import type { Actor } from './actor.ts';
-import { repaint, townMaterial } from './ground.ts';
+import { townMaterial } from './ground.ts';
+import { Orb } from './orb.ts';
 import { isSoftware } from './pace.ts';
 import { ROW } from './rows.ts';
 import { Skins } from './skin.ts';
+import { SPACE, Sky } from './sky.ts';
+import { setWrap } from './sphere.ts';
 import { Sprites } from './sprites.ts';
 
 export { ROW };
@@ -32,12 +33,12 @@ export interface Coat {
 export interface Coated { coat?: Coat }
 
 const RAD = Math.PI / 180;
-const sight = new THREE.Matrix4();
+const sight = new THREE.Matrix4(), bend = new THREE.Matrix4();
 
 const plain = (hex: string): Livery => ({ colors: Object.fromEntries(['primary', 'secondary', 'tertiary', 'trim', 'frame', 'joint', 'steel', 'dark', 'gold', 'glass', 'glow', 'energy', 'heat', 'hazard', 'white', 'light'].map((s) => [s, hex])), pattern: 'none', patternAmount: 0, circuit: 0, wear: 0, grime: 0, shadow: hex });
 const FLASH = plain('#ffffff'), HURT = plain('#ff4a3a');
 
-/** The renderer for a world: one scene, one camera, and land that fades into the sky. */
+/** The renderer for a planet: one scene, one camera, and everything on the map bent around the ball. */
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   readonly shared: RenderShared;
@@ -49,14 +50,13 @@ export class View {
   readonly palette = new PaletteTexture();
   readonly decals = new DecalAtlas();
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(52, 1, 0.1, 3000);
+  readonly camera = new THREE.PerspectiveCamera(52, 1, 0.1, 14000);
   readonly sprites: Sprites;
   /** Draws all machines and monsters. */
   readonly skins: Skins;
   private cast = new Set<Actor>();
   private frustum = new THREE.Frustum();
   look: Look = { ...DEFAULT_LOOK, pixel: 2, lightFollow: false, floor: true, vignette: 0.35, grain: 0.3, bloom: 0.85, rim: 1.15 };
-  sector: Sector = sectors[0]!;
   time = 0;
   /** Size of the canvas in CSS pixels. */
   readonly css = new THREE.Vector2(1, 1);
@@ -64,7 +64,10 @@ export class View {
   private spare = Array.from({ length: MAX_ROWS - ROW.free }, (_, i) => ROW.free + i);
   /** Rows of machines that are gone. Their debris still wears them for a while. */
   private retired: { rows: number[]; at: number }[] = [];
-  private fog: THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial>;
+  readonly sky: Sky;
+  /** The planet that the camera is at. */
+  readonly orb: Orb;
+  private towns = new Map<Livery, number>();
   private temporary: (Light & { age: number; life: number })[] = [];
   private seen = new THREE.Vector3();
 
@@ -80,11 +83,13 @@ export class View {
     this.dress();
     this.town = townMaterial(this.shared.hull, this.cut);
     this.skins = new Skins(this.scene, this.shared.hull, this.shared.shadowMat, this.cut);
-    [FLASH, HURT, this.sector.ground, ...wildlife.map((w) => w.livery)].forEach((l, i) => this.palette.setRow(i, l));
+    [FLASH, HURT, FLASH, ...wildlife.map((w) => w.livery)].forEach((l, i) => this.palette.setRow(i, l));
     this.sprites = new Sprites(this.shared);
-    this.fog = this.makeFog();
+    this.sky = new Sky(this.shared, this.pipeline.gbuffer.textures[1]!);
+    this.look.background = SPACE;
     this.scene.matrixWorldAutoUpdate = false;
-    this.scene.add(this.sprites.object, this.fog);
+    this.scene.add(this.sprites.object, this.sky.mesh);
+    this.orb = new Orb(this);
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
   }
@@ -128,32 +133,6 @@ export class View {
     }) as typeof hull.onBeforeRender;
   }
 
-  private makeFog() {
-    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-    const v = <T,>(value: T) => ({ value });
-    const mesh = new THREE.Mesh(g, new THREE.RawShaderMaterial({
-      name: 'fog', glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN_VERT, transparent: true, depthTest: false, depthWrite: false,
-      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation,
-      uniforms: { uG0: this.shared.fx.uG0, uRes: this.shared.fx.uRes, uSky: v(0), uNear: v(60), uFar: v(220), uR: v(new THREE.Vector3()), uU: v(new THREE.Vector3()), uF: v(new THREE.Vector3()), uHalf: v(new THREE.Vector2()), uEye: v(0) },
-      fragmentShader: /* glsl */ `
-        ${COMMON}
-        uniform sampler2D uG0; uniform vec2 uRes, uHalf; uniform float uNear, uFar, uEye; uniform int uSky; uniform vec3 uR, uU, uF; out vec4 o;
-        ${sectors.map(hazeGlsl).join('\n')}
-        void main(){
-          float z = texelFetch(uG0, ivec2(gl_FragCoord.xy), 0).w; if (z <= 0.) discard;
-          vec2 n = gl_FragCoord.xy / uRes * 2. - 1.; vec3 d = uF + uR * n.x * uHalf.x + uU * n.y * uHalf.y;
-          float y = uEye + d.y * z, f = smoothstep(uNear, uFar, length(d) * z); f = f * f * .35 + f * .65;
-          f = max(f, smoothstep(uNear * .3, uFar * .8, z) * smoothstep(9., -3., y) * .55); // thicker in the hollows
-          f = min(1., floor(f * 14. + bayer4(gl_FragCoord.xy)) / 14.); if (f <= 0.) discard;
-          vec3 c = ${sectors.map((s, i) => `uSky == ${i} ? haze_${s.id}(d) : `).join('')}vec3(0.);
-          o = vec4(c * f, f);
-        }`,
-    }));
-    Object.assign(mesh, { frustumCulled: false, matrixAutoUpdate: false, matrixWorldAutoUpdate: false, renderOrder: -100 });
-    mesh.layers.set(LAYER.fx);
-    return mesh;
-  }
-
   /** Mixes the paint for a build. At most `most` rows, so that one very colourful machine leaves some for the others. */
   coat(bp: Blueprint, root: ResolvedNode, most = 24): Coat {
     const { palette } = this, used: number[] = [], byPath = new Map<string, number>(), decals = new DecalAtlas();
@@ -189,17 +168,24 @@ export class View {
     coat.decals.texture.dispose();
   }
 
-  setSector(s: Sector) {
-    this.sector = s;
-    Object.assign(this.look, { background: s.id, lightYaw: s.sun[0], lightPitch: s.light });
-    this.palette.setRow(ROW.ground, s.ground);
-    this.palette.setRow(ROW.town, s.town);
-    this.town.uniforms.uLit!.value = s.lit;
+  /** Paint and sky of a planet. */
+  arrive(p: Planet) {
+    this.palette.setRow(ROW.ground, p.ground);
+    this.palette.setRow(ROW.town, (p.sites.at(-1) ?? p.sites[0]!).town);
+    if (this.towns.size) this.retired.push({ rows: [...this.towns.values()].filter((r) => r !== ROW.town), at: this.time + 6 });
+    this.towns.clear();
+    this.sky.dress(p);
+    this.livery = p.ground;
   }
-  /** Streets, parks and beaches, as `Plan.paint` made them. */
-  setGround(paint: Uint8Array) { repaint(this.town, paint); }
-
-  setFog(near: number, far: number) { this.fog.material.uniforms.uNear!.value = near; this.fog.material.uniforms.uFar!.value = far; }
+  private livery: Livery = FLASH;
+  /** A row of the palette for the houses of a place. Places with the same paint share it. */
+  townRow(l: Livery) {
+    let n = this.towns.get(l);
+    if (n === undefined) { n = this.takeRow() ?? ROW.town; if (n !== ROW.town) this.palette.setRow(n, l); this.towns.set(l, n); }
+    return n;
+  }
+  /** How something on a map comes onto the ball. */
+  wrapOf(i: number) { return this.orb.wraps[i] ?? null; }
 
   /** An actor comes on, or goes off for good. */
   enter(a: Actor) { this.cast.add(a); this.scene.add(a.glow); }
@@ -210,7 +196,7 @@ export class View {
     for (const a of cast) a.show(null);
     this.skins.flush();
     frustum.setFromProjectionMatrix(sight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    for (const a of cast) a.show(frustum);
+    for (const a of cast) { a.show(frustum); if (a.glow.visible) this.orb.wrap.rigid(a.pos, bend); if (a.glow.visible) a.glow.traverse((o) => { if (o !== a.glow) o.matrixWorld.premultiply(bend); }); }
   }
 
   /** A light that goes out by itself. */
@@ -236,11 +222,11 @@ export class View {
   render(dt: number, f: { lights: Light[]; focus: THREE.Vector3; shade: number; scale: number; power: number; selected: number; clear?: { near: number; mine: object } }) {
     this.time += dt;
     this.temporary = this.temporary.filter((l) => (l.age += dt) < l.life);
-    const { camera, look, seen } = this, e = camera.matrixWorld.elements, u = this.fog.material.uniforms;
+    const { camera, look, seen, orb } = this, e = camera.matrixWorld.elements;
     seen.set(e[12]!, e[13]!, e[14]!);
-    const t = Math.tan((camera.fov * Math.PI) / 360);
-    u.uR!.value.set(e[0], e[1], e[2]); u.uU!.value.set(e[4], e[5], e[6]); u.uF!.value.set(-e[8]!, -e[9]!, -e[10]!);
-    u.uHalf!.value.set(t * camera.aspect, t); u.uEye!.value = e[13]; u.uSky!.value = sectors.indexOf(this.sector);
+    orb.frame(dt, camera, f.focus, f.shade);
+    this.skins.map = orb.wrap; setWrap(this.sprites.map, orb.wrap);
+    this.sky.aim(camera, this.time, orb.outlook, f.selected);
     this.sprites.close.value = f.scale < 2 ? 1.7 : 0;
     this.cut.value = f.clear?.near ?? 0; this.skins.mine = f.clear?.mine;
     this.sprites.update(dt);
@@ -248,10 +234,10 @@ export class View {
     this.stage();
     // The shader takes twelve lights, so the ones that matter most from here win.
     const worth = (l: Light) => (l.radius * l.color.length()) / (12 + l.pos.distanceTo(seen));
-    const lights = [...f.lights, ...this.temporary.map((l) => ({ pos: l.pos, radius: l.radius, color: l.color.clone().multiplyScalar((1 - l.age / l.life) ** 1.5) }))].sort((a, b) => worth(b) - worth(a)).slice(0, 12);
+    const lights = [...f.lights, ...this.temporary.map((l) => ({ pos: l.pos, radius: l.radius, color: l.color.clone().multiplyScalar((1 - l.age / l.life) ** 1.5) }))].sort((a, b) => worth(b) - worth(a)).slice(0, 12).map((l) => ({ ...l, pos: orb.wrap.point(l.pos, new THREE.Vector3()) }));
     const input: FrameInput = {
-      look, time: this.time, palette: this.palette, decals: this.decals, selected: f.selected, hovered: 0, lights, bounds: this.shade(f.focus, f.shade), scale: f.scale,
-      floorY: -1e3, floorOn: 0.3, deck: { ring: 1, cell: 1 }, livery: this.sector.ground, power: f.power, panelScale: 1, viewYaw: 0,
+      look, time: this.time, palette: this.palette, decals: this.decals, selected: f.selected, hovered: 0, lights, bounds: this.shade(orb.wrap.point(f.focus, new THREE.Vector3()), f.shade), scale: f.scale,
+      floorY: -1e3, floorOn: 0.3, deck: { ring: 1, cell: 1 }, livery: this.livery, power: f.power, panelScale: 1, viewYaw: 0,
     };
     this.late = this.plain && this.turn++ % 3 > 0;
     this.pipeline.render(this.scene, camera, input, this.out);
@@ -271,11 +257,16 @@ export class View {
     this.camera.updateProjectionMatrix();
   }
 
+  /** The same for a point that is measured from the middle of the planet. */
+  spot(p: THREE.Vector3, target = new THREE.Vector3()) {
+    target.copy(p).applyMatrix4(this.orb.lens.globe).project(this.camera);
+    return target.set((target.x * 0.5 + 0.5) * this.css.x, (0.5 - target.y * 0.5) * this.css.y, target.z);
+  }
+
   /** Where a point of the world is on the canvas, in CSS pixels. `z` above 1 is behind the camera. */
   project(p: THREE.Vector3, target = new THREE.Vector3()) {
-    target.copy(p).project(this.camera);
+    this.orb.wrap.point(p, target).project(this.camera);
     return target.set((target.x * 0.5 + 0.5) * this.css.x, (0.5 - target.y * 0.5) * this.css.y, target.z);
   }
 }
 
-export const sunDirection = (s: Sector) => new THREE.Vector3(Math.sin(s.sun[0] * RAD), 0, Math.cos(s.sun[0] * RAD));

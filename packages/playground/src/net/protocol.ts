@@ -1,4 +1,5 @@
 import type { Blueprint } from '#engine';
+import type { Hazard } from '../content/hazards.ts';
 import type { Craft } from '../roster.ts';
 
 /**
@@ -11,7 +12,7 @@ import type { Craft } from '../roster.ts';
  */
 export const PATH = '/battle';
 /** Goes up when an older page could not follow any more. The page then asks to be reloaded. */
-export const VERSION = 8;
+export const VERSION = 9;
 /** Steps of the battle per second, and how many of them go into one snapshot. */
 export const RATE = 40, EVERY = 2;
 /** Seconds that players see the world behind the server, so that there is always a next snapshot to move toward. */
@@ -38,7 +39,12 @@ export interface Machine {
 }
 
 export interface Score { id: number; score: number; kills: number; kaiju: number; downs: number }
-export interface Front { n: number; sector: string; seed: string }
+/** Where on which planet the kaiju have landed. Everything that has a place is measured on the map of that site. */
+export interface Front { n: number; planet: string; site: string; seed: string }
+/** What the sky is up to. `warn` comes a few seconds before `storm`. */
+export interface Weather { hazard: Hazard; stage: 'calm' | 'warn' | 'storm'; left: number }
+/** How the war goes on one planet, for the map of all of them. */
+export interface WorldInfo { id: string; wave: number; /** Kaiju that are there right now. */ kaiju: number; /** Waves until the next ones. */ next: number; pilots: number; site: string; storm: Hazard | null; /** How often it has been freed so far. */ freed: number }
 export interface WaveInfo { level: number; left: number; /** Waves until the next kaiju. 0 while one is here. */ next: number; /** How many there are in that wave. */ kaiju: number; rest: boolean }
 /** One of the next kaiju, known a few waves early so that it can be built in time. */
 export interface Threat { seed: string; title: string; bp: Blueprint }
@@ -47,10 +53,13 @@ export interface Threat { seed: string; title: string; bp: Blueprint }
 export type Hit = readonly [foe: number, amount: number, weak: 0 | 1, x: number, y: number, z: number, shock?: number];
 
 export type ToServer =
-  | { k: 'hello'; v: number; key: string }
+  /** `planet` is where the page was before its line broke. */
+  | { k: 'hello'; v: number; key: string; planet?: string }
   | { k: 'name'; name: string }
   | { k: 'launch'; machine: Machine }
   | { k: 'hangar' }
+  /** Off to another planet. The answer is a `welcome` from over there. */
+  | { k: 'jump'; planet: string }
   | { k: 'hits'; hits: Hit[] }
   /** Damage to scenery, by number. */
   | { k: 'props'; props: (readonly [prop: number, amount: number, x: number, z: number])[] }
@@ -77,6 +86,7 @@ export type Cue =
   | readonly ['impact', at: Vec, back: Vec, size: number, color: Vec]
   | readonly ['rake', at: Vec, along: Vec, ahead: Vec, size: number, color: Vec]
   | readonly ['sound', name: string, at: Vec, size: number]
+  | readonly ['bolt', from: Vec, to: Vec]
   | readonly ['boom', at: Vec, size: number]
   | readonly ['shake', at: Vec, amount: number, range: number]
   | readonly ['warn', at: Vec, r: number, life: number, color: Vec]
@@ -85,7 +95,7 @@ export type Cue =
   | readonly ['shot', what: Bullet];
 
 export type ToPlayer =
-  | { k: 'welcome'; v: number; you: number; time: number; front: Front; fallen: number[]; members: Member[]; scores: Score[]; wave: WaveInfo; threats: Threat[] }
+  | { k: 'welcome'; v: number; you: number; time: number; front: Front; fallen: number[]; members: Member[]; scores: Score[]; wave: WaveInfo; threats: Threat[]; weather: Weather; atlas: WorldInfo[] }
   | { k: 'full' }
   | { k: 'member'; member: Member }
   | { k: 'left'; id: number }
@@ -94,9 +104,11 @@ export type ToPlayer =
   /** The `nth` of the next kaiju. Number 0 means that those of the last wave can go. */
   | { k: 'threat'; nth: number; of: number; threat: Threat }
   | { k: 'front'; front: Front }
+  | { k: 'weather'; weather: Weather }
+  | { k: 'atlas'; atlas: WorldInfo[] }
   /** A new wave comes, or one is over. */
   | { k: 'begin'; level: number; count: number; heavy: string | null }
-  | { k: 'clear'; level: number; bonus: number }
+  | { k: 'clear'; level: number; bonus: number; /** That was the last one, and it all starts over. */ freed: boolean }
   | { k: 'fell'; prop: number; tilt: readonly [x: number, z: number] }
   | { k: 'kill'; foe: number; by: number; points: number; cells: number }
   /** A big one has stopped fighting and will blow up in a moment, or does so now. */
@@ -119,6 +131,8 @@ export const FLAG = { on: 1, fire: 2, boost: 4, ground: 8, overdrive: 16, guard:
 export interface PlayerState {
   id: number;
   flags: number;
+  /** Number of the map that all places are measured on. Whoever flies around the planet goes from one to the next. */
+  site: number;
   pos: Vec;
   vel: Vec;
   yaw: number;
@@ -210,10 +224,10 @@ class Reader {
 }
 
 function putPlayer(w: Writer, p: PlayerState) {
-  w.u8(p.id); w.u8(p.flags); w.vec(p.pos); for (const v of p.vel) w.i16(v * 100); w.turn(p.yaw); w.vec(p.aim); w.part(p.hp); w.i16(p.engine * 1000); w.u8(p.salvo & 255); w.u8(p.special & 255); w.u8(p.move); w.u8(p.dash & 255); w.part(p.swarm);
+  w.u8(p.id); w.u8(p.flags); w.u8(p.site); w.vec(p.pos); for (const v of p.vel) w.i16(v * 100); w.turn(p.yaw); w.vec(p.aim); w.part(p.hp); w.i16(p.engine * 1000); w.u8(p.salvo & 255); w.u8(p.special & 255); w.u8(p.move); w.u8(p.dash & 255); w.part(p.swarm);
 }
 function getPlayer(r: Reader): PlayerState {
-  return { id: r.u8(), flags: r.u8(), pos: r.vec(), vel: [r.i16() / 100, r.i16() / 100, r.i16() / 100], yaw: r.turn(), aim: r.vec(), hp: r.part(), engine: r.i16() / 1000, salvo: r.u8(), special: r.u8(), move: r.u8(), dash: r.u8(), swarm: r.part() };
+  return { id: r.u8(), flags: r.u8(), site: r.u8(), pos: r.vec(), vel: [r.i16() / 100, r.i16() / 100, r.i16() / 100], yaw: r.turn(), aim: r.vec(), hp: r.part(), engine: r.i16() / 1000, salvo: r.u8(), special: r.u8(), move: r.u8(), dash: r.u8(), swarm: r.part() };
 }
 
 export function encodePlayer(p: PlayerState): Uint8Array<ArrayBuffer> { const w = new Writer(); putPlayer(w, p); return w.bytes as Uint8Array<ArrayBuffer>; }

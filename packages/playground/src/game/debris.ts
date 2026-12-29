@@ -15,7 +15,8 @@ const turn = new THREE.Quaternion(), m = new THREE.Matrix4(), size = new THREE.V
 /** What is left when something breaks: its own parts, each flying its own way. */
 export class Debris {
   private live: Piece[] = [];
-  constructor(private view: View, private world: World, private effects: Effects) {}
+  /** `where` tells which place it all falls down in. */
+  constructor(private view: View, private where: () => World, private effects: Effects) {}
 
   /** `glow` leaves burning trails behind some of the pieces. */
   shatter(actor: Actor, vel: THREE.Vector3, force: number, glow: THREE.Vector3) {
@@ -45,7 +46,7 @@ export class Debris {
       if (o.age > o.life) { this.drop(o); return false; }
       o.v.y -= 30 * dt;
       o.p.addScaledVector(o.v, dt);
-      const floor = this.world.height(o.p.x, o.p.z) + o.r;
+      const floor = this.where().height(o.p.x, o.p.z) + o.r;
       if (o.p.y < floor) {
         if (o.v.y < -9) this.view.sprites.emit('smoke', o.p, { size: 0.5 + o.r, grow: 2, color: this.effects.dust, life: 0.6, vel: { x: 0, y: 1.5, z: 0 } });
         o.p.y = floor; o.v.y *= -0.32; o.v.x *= 0.6; o.v.z *= 0.6; o.spin *= 0.5;

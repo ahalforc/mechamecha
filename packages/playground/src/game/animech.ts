@@ -5,6 +5,7 @@ import { bipedGait, quadGait, wingBeat, type Joints } from '../models/animech/co
 import { clips } from '../models/animech/content/swings.ts';
 import type { PlayerState } from '../net/protocol.ts';
 import { DEG, FOLDED, MechPilot, Spring, clamp, damp, weigh, type Controls } from './pilot.ts';
+import type { Hop } from './sphere.ts';
 import type { View } from './view.ts';
 import type { World } from './world.ts';
 
@@ -88,7 +89,9 @@ export class AnimechPilot extends MechPilot {
   private wing = 0;
   private maw = 0;
   private fall = 0;
+  override get ceiling() { return this.winged ? CEILING.wings : CEILING.leap; }
   private prior = { vel: new THREE.Vector3(), yaw: 0 };
+  override hop(h: Hop) { super.hop(h); h.along(this.prior.vel); this.prior.yaw += h.turn; }
   private jolt = new THREE.Vector3();
   private veer = 0;
 
@@ -185,7 +188,7 @@ export class AnimechPilot extends MechPilot {
         if (vel.y > sink) vel.y = Math.max(sink, vel.y - GRAVITY * 0.7 * dt); else vel.y = damp(vel.y, sink, 5, dt);
       } else {
         const weight = this.hang > 0 && vel.y < 4 ? 0.12 : this.lifting ? 1 : vel.y < 0 ? 1.2 : 1;
-        vel.y -= GRAVITY * weight * dt + (c.down ? 60 * dt : 0);
+        vel.y -= GRAVITY * world.pull * weight * dt + (c.down ? 60 * dt : 0);
         if (this.hang > 0 && vel.y < -1) vel.y = damp(vel.y, -1, 9, dt);
         // Dry, the boosters still break its fall.
         if (c.up && this.spent && vel.y < -10) vel.y = damp(vel.y, -10, 5, dt);

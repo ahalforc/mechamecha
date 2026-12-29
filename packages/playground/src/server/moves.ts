@@ -15,6 +15,9 @@ export const touches = (p: Prey, at: THREE.Vector3, r: number) => p.alive && p.b
 
 const { sin, cos, random } = Math;
 
+/** They keep to the field where they have landed. Whoever leaves it is left alone. */
+export function fence(f: Beast, g: Arena) { const m = Math.hypot(f.pos.x, f.pos.z), most = g.world.layout.radius; if (m > most) { f.pos.x *= most / m; f.pos.z *= most / m; } }
+
 /** Walks over the land. Small ones go around what is in the way, big ones through it. Returns the speed it really has. */
 export function walk(f: Beast, dt: number, g: Arena, dx: number, dz: number, speed: number, grip = 5) {
   // Whoever is after somebody and has a house in front of them takes the street around it.
@@ -29,9 +32,11 @@ export function walk(f: Beast, dt: number, g: Arena, dx: number, dz: number, spe
   f.pos.z += f.vel.z * dt;
   if (f.kind.boss) {
     g.world.trample(f.pos, f.kind.radius * 0.55, true);
-    const m = Math.hypot(f.pos.x, f.pos.z), most = g.world.layout.radius;
-    if (m > most) { f.pos.x *= most / m; f.pos.z *= most / m; }
-  } else if (g.world.collide(f.pos, f.kind.radius) && f.skirting <= 0) { f.skirt = random() < 0.5 ? 1 : -1; f.skirting = 0.7; }
+    fence(f, g);
+  } else {
+    if (g.world.collide(f.pos, f.kind.radius) && f.skirting <= 0) { f.skirt = random() < 0.5 ? 1 : -1; f.skirting = 0.7; }
+    fence(f, g);
+  }
   if (f.kind.mass >= 10 && !f.kind.boss) g.world.trample(f.pos, f.kind.radius * 0.7);
   f.pos.y = g.world.height(f.pos.x, f.pos.z);
   return Math.hypot(f.vel.x, f.vel.z);

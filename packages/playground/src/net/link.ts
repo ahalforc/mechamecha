@@ -36,7 +36,7 @@ export class Link {
     const ws = new WebSocket(this.url);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
-    ws.onopen = () => { this.open = true; this.quiet = 0; this.snaps = []; this.say({ k: 'hello', v: VERSION, key: this.key }); this.onOpen(); };
+    ws.onopen = () => { this.open = true; this.quiet = 0; this.snaps = []; this.say({ k: 'hello', v: VERSION, key: this.key, ...(this.planet ? { planet: this.planet } : {}) }); this.onOpen(); };
     ws.onmessage = (e: MessageEvent<string | ArrayBuffer>) => {
       this.quiet = 0;
       if (typeof e.data !== 'string') { this.take(decodeSnapshot(e.data)); return; }
@@ -53,6 +53,14 @@ export class Link {
       this.wait = Math.min(8, this.wait * 1.7);
     };
   }
+
+  /** Another battle has another clock. */
+  fresh() { this.snaps = []; this.time = 0; this.hits = []; this.props.clear(); }
+  /** The planet to ask for when the line comes back. */
+  planet: string | null = null;
+
+  /** Asks for a place in the battle of another planet. If the line is dead, or dies now, the next hello asks for it. */
+  jump(planet: string) { this.planet = planet; this.say({ k: 'jump', planet }); }
 
   /** Tries again after the server said no. */
   retry() { this.refused = null; this.wait = 0.5; if (!this.ws) this.connect(); }

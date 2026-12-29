@@ -1,5 +1,5 @@
 /**
- * Where the battle goes: eight real cities, each squeezed into a circle of 210 units. Coasts, rivers, hills, the way the
+ * The eight real cities of Earth, each squeezed into a circle of 210 units. Coasts, rivers, hills, the way the
  * streets run and where the landmarks stand follow the map. Distances are shortened and what everybody knows is too big.
  *
  * Places are written as on a map: [east, north], in units, with the landing pad at [0, 0]. Bearings are in degrees, 0 is
@@ -43,6 +43,9 @@ export interface Landmark {
   hp?: number;
 }
 
+/** Something that is grown: `rows` of crops, a circle that a sprinkler `pivot` goes around in, an `orchard`, or a `paddy` under water. */
+export interface Field { at: Spot; size: readonly [across: number, along: number]; turn: number; look: 'rows' | 'pivot' | 'orchard' | 'paddy'; crop: 'trim' | 'gold' | 'tertiary' }
+
 export interface City {
   /** Everything outside of these is sea. Without any, everything is land. */
   land?: readonly Area[];
@@ -63,6 +66,15 @@ export interface City {
   districts: readonly District[];
   landmarks: readonly Landmark[];
   boats?: number;
+  fields?: readonly Field[];
+  /** What lies around in the open. Left out, it is what a city has: a few rocks, bones and crystals. */
+  scatter?: Partial<Record<'rock' | 'ribs' | 'crystal' | 'shroom' | 'vent', number>>;
+  /** Wild plants, wherever nothing else is. */
+  woods?: number;
+  /** Share of the houses that are rubble already. */
+  ruined?: number;
+  /** The ground may go below the level of the sea without filling up. */
+  pit?: boolean;
 }
 
 /** A box on the map: west, south, east, north. */

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HULL_FRAG } from '../engine/render/shaders.ts';
 import { swap } from './ground.ts';
+import { WRAP, setWrap, wrapUniforms, type Wrap } from './sphere.ts';
 
 /**
  * The engine gives every bone a mesh of its own, which is fine for the one unit of an editor. A battle has a thousand bones,
@@ -35,13 +36,14 @@ in vec3 position; in vec3 normal; in vec2 uv; in vec4 aDat;
 uniform mat4 viewMatrix, projectionMatrix;
 out vec3 vN; out vec3 vP; out vec3 vO; out vec2 vUv; flat out vec4 vDat; out float vZ; flat out vec3 vWho;
 ${BONE}
+${WRAP}
 void main(){
   vec4 a, b, c, who; bone(a, b, c, who);
-  vec4 p = vec4(position, 1.), w = vec4(dot(a, p), dot(b, p), dot(c, p), 1.), v = viewMatrix * w;
+  vec4 p = vec4(position, 1.); vec3 m = vec3(dot(a, p), dot(b, p), dot(c, p)); vec4 w = vec4(wrapped(m), 1.), v = viewMatrix * w;
   // Normals go by the cofactors, which stay right when a bone is stretched. A mirrored one turns them inside out.
   vec3 x = cross(b.xyz, c.xyz), y = cross(c.xyz, a.xyz), z = cross(a.xyz, b.xyz);
   vP = w.xyz; vO = position; vUv = uv; vDat = aDat; vZ = -v.z; vWho = who.xyz;
-  vN = vec3(dot(x, normal), dot(y, normal), dot(z, normal)) * (dot(a.xyz, x) < 0. ? -1. : 1.);
+  vN = turned(m, vec3(dot(x, normal), dot(y, normal), dot(z, normal)) * (dot(a.xyz, x) < 0. ? -1. : 1.));
   gl_Position = projectionMatrix * v;
 }`;
 
@@ -51,11 +53,12 @@ precision highp float;
 in vec3 position;
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
 ${BONE}
+${WRAP}
 void main(){
   vec4 p = vec4(position, 1.), w;
   if (uFirst < 0) w = modelMatrix * p;
   else { vec4 a, b, c, who; bone(a, b, c, who); w = vec4(dot(a, p), dot(b, p), dot(c, p), 1.); }
-  gl_Position = projectionMatrix * viewMatrix * w;
+  gl_Position = projectionMatrix * viewMatrix * vec4(wrapped(w.xyz), 1.);
 }`;
 
 /** All bones of a build in one geometry. Units that look the same share it. */
@@ -86,7 +89,7 @@ function pour(bones: readonly Bony[], flips: readonly boolean[]) {
 /** One unit, or what is left of one, as it is drawn. */
 export class Skin {
   readonly mesh: THREE.Mesh;
-  /** Holds all of it, in the world. Good for one frame. */
+  /** Holds all of it, in the picture. Good for one frame. */
   readonly bounds = new THREE.Sphere();
 
   /** `coat` is the paint of the machine it belongs to, see `View`. */
@@ -107,6 +110,9 @@ export class Skins {
   private live = new Set<Skin>();
   private first = { value: -1 };
   private cut = { value: 0 };
+  /** The map that everything moves on, and how it goes onto the ball. */
+  map: Wrap | null = null;
+  private wraps = wrapUniforms();
   /** The paint of the machine that the camera follows. Everything else closer than `near` is left out, but keeps its shadow. */
   mine: object | undefined;
 
@@ -115,11 +121,11 @@ export class Skins {
     const bones = { value: this.texture };
     const frag = swap(HULL_FRAG, 'uniform float uPart, uRow, uTime, uFlipDecal;', 'uniform float uTime, uCut; flat in vec3 vWho;\n#define uPart vWho.x\n#define uRow vWho.y\n#define uFlipDecal vWho.z')
       .replace('void main(){', 'void main(){\n  if (vZ < uCut) discard;');
-    this.material = new THREE.RawShaderMaterial({ name: 'skin', glslVersion: THREE.GLSL3, vertexShader: SKIN_VERT, fragmentShader: frag, uniforms: { ...hull.uniforms, uBones: bones, uFirst: this.first, uCut: this.cut } });
-    const point = (object: THREE.Object3D) => { this.first.value = (object.userData.first as number | undefined) ?? -1; };
+    this.material = new THREE.RawShaderMaterial({ name: 'skin', glslVersion: THREE.GLSL3, vertexShader: SKIN_VERT, fragmentShader: frag, uniforms: { ...hull.uniforms, uBones: bones, uFirst: this.first, uCut: this.cut, ...this.wraps } });
+    const point = (object: THREE.Object3D) => { const n = object.userData.first as number | undefined; this.first.value = n ?? -1; setWrap(this.wraps, n === undefined ? object.userData.wrap as Wrap | undefined : this.map); };
     this.material.onBeforeRender = ((...a: Parameters<typeof hull.onBeforeRender>) => { hull.onBeforeRender(...a); point(a[4]); this.cut.value = a[4].userData.inst.coat === this.mine ? 0 : this.near.value; this.material.uniformsNeedUpdate = true; }) as typeof hull.onBeforeRender;
     shadow.vertexShader = SHADE_VERT;
-    Object.assign(shadow.uniforms, { uBones: bones, uFirst: this.first });
+    Object.assign(shadow.uniforms, { uBones: bones, uFirst: this.first, ...this.wraps });
     shadow.onBeforeRender = ((...a: Parameters<typeof hull.onBeforeRender>) => { point(a[4]); shadow.uniformsNeedUpdate = true; }) as typeof hull.onBeforeRender;
   }
 
@@ -169,6 +175,7 @@ export class Skins {
         low.set(Math.min(low.x, x - k), Math.min(low.y, y - k), Math.min(low.z, z - k)); high.set(Math.max(high.x, x + k), Math.max(high.y, y + k), Math.max(high.z, z + k));
       }
       bounds.copy(box.set(low, high).getBoundingSphere(ball));
+      if (this.map && bounds.radius > 0) { this.map.point(bounds.center, bounds.center); bounds.radius *= 1.12; }
     }
     if (!n) return;
     texture.clearUpdateRanges();

@@ -188,7 +188,10 @@ button, input { touch-action: manipulation; }
 .status { left: 22px; top: 18px; }
 .status b { font: 16px/1 Silkscreen, monospace; color: var(--accent); }
 .status p { margin: 6px 0 0; color: var(--ink); }
-.status .next { color: var(--dim); }
+.status .next, .status .front { color: var(--dim); }
+.status .front { margin-top: 5px; }
+.status .storm { color: #ffc94a; }
+.status .storm.bad { width: fit-content; padding: 1px 7px; margin-left: -7px; background: rgb(3 6 8 / .72); color: var(--warn); animation: beat .5s steps(2) infinite; }
 .status .next.soon { color: var(--warn); }
 .crew { list-style: none; margin: 14px 0 0; padding: 0; width: 170px; }
 .crew li { position: relative; padding-bottom: 5px; }
@@ -224,6 +227,14 @@ button, input { touch-action: manipulation; }
 .flair.heavy { font-size: 26px; color: var(--accent); }
 .flair.show { animation: flair 0.9s steps(18) both; }
 @keyframes flair { 0% { opacity: 0; transform: translateX(-26px) skewX(-24deg); } 12% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateX(12px); } }
+.helm { left: 50%; bottom: 74px; transform: translateX(-50%); width: 300px; text-align: center; }
+.helm b { display: block; margin-bottom: 4px; font: 16px/1 Silkscreen, monospace; }
+.helm .gauge { --c: #8fd8ff; margin-bottom: 3px; }
+.helm span { color: var(--ink); white-space: nowrap; }
+.helm p { margin: 6px 0 0; }
+.helm p kbd { padding: 0 7px; margin-right: 8px; }
+.helm.ready p kbd { background: var(--accent); color: #000; }
+.helm.ready p span { color: var(--accent); }
 .banner { position: absolute; left: 0; right: 0; top: 24%; text-align: center; opacity: 0; }
 .banner b { display: block; font: 48px/1 Silkscreen, monospace; }
 .banner span { display: inline-block; margin-top: 10px; padding: 2px 12px; background: var(--ink); color: #000; text-shadow: none; }
@@ -236,7 +247,7 @@ button, input { touch-action: manipulation; }
 .tips { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 4px 16px; flex-wrap: wrap; justify-content: center; width: max-content; max-width: calc(100% - 620px); transition: opacity .6s steps(6); }
 .tips span { white-space: nowrap; }
 .tips kbd { padding: 0 5px; margin-right: 6px; }
-.tips.gone { opacity: 0; }
+.tips.gone, .tips.off { opacity: 0; }
 
 /* A kaiju changes its ways at every notch. The thin bar under it is its balance. */
 .boss .kaiju .gauge:not(.strain) { position: relative; }
@@ -288,6 +299,61 @@ button, input { touch-action: manipulation; }
 .line-lost { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; padding: 6px 12px; background: var(--warn); color: #000; }
 .line-lost .btn { color: #000; border-color: #000; }
 
+/* ---- the star map ---- */
+.starmap { position: absolute; inset: 0; z-index: 4; background: #020308; overflow: hidden; }
+.starmap > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; touch-action: none; cursor: grab; }
+.starmap > canvas:active { cursor: grabbing; }
+.starmap .head { position: absolute; left: 16px; top: 14px; right: 16px; display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: center; pointer-events: none; }
+.starmap .head > * { pointer-events: auto; }
+.starmap h2 { margin: 0; font: 32px/1 Silkscreen, monospace; color: var(--accent); }
+.starmap h2 span, .card h3 span { margin-left: 10px; font: 16px/1 DotGothic16, monospace; color: var(--ink); }
+.starmap .tabs { display: flex; flex-wrap: wrap; gap: 4px; border: 0; }
+.starmap .tabs button { flex: none; padding: 4px 10px; border: 1px solid var(--line); background: rgb(3 6 8 / .7); color: var(--dim); }
+.starmap .tabs .on { background: var(--accent); color: #000; }
+.marks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.mark { position: absolute; left: 0; top: 0; pointer-events: auto; text-align: center; white-space: nowrap; text-shadow: 0 1px #000, 0 0 5px #000, 0 0 9px #000; }
+.mark b { font: 16px/18px Silkscreen, monospace; }
+.mark > span { display: grid; justify-items: center; line-height: 17px; color: var(--dim); }
+.mark em, .card em { font-style: normal; }
+.mark .hot, .live.hot { color: var(--warn); }
+.mark .good { color: var(--accent); }
+.mark.galaxy { padding: 6px 12px 8px; }
+.mark:hover b, .mark:focus-visible b { background: var(--accent); color: #000; text-shadow: none; }
+.game .mark:focus { outline: none; }
+.mark.galaxy:is(:hover, :focus-visible) > span { color: var(--ink); }
+/* The button reaches over the whole world, so that the ball itself can be clicked. */
+.mark.world { padding: calc(var(--r) * 2 + 8px) 8px 4px; min-width: calc(var(--r) * 2 + 16px); }
+.mark.world > i { position: absolute; left: 50%; top: calc(var(--r) * -1 * .22); width: calc(var(--r) * 2.44); height: calc(var(--r) * 2.44); transform: translateX(-50%); border: 1px solid transparent; }
+.mark.world:is(:hover, :focus-visible) > i { border-color: var(--heat); background: linear-gradient(var(--heat) 0 0) 0 0 / 9px 3px no-repeat, linear-gradient(var(--heat) 0 0) 100% 100% / 9px 3px no-repeat; }
+.dot { position: absolute; left: 0; top: 0; width: 8px; height: 8px; margin-top: -4px; background: var(--heat); border: 2px solid #000; }
+.dot.here { outline: 2px solid #fff; }
+.dot.hot { animation: beat .5s steps(2) infinite; }
+.pips { display: inline-flex; gap: 2px; }
+.pips u { width: 6px; height: 8px; background: rgb(255 255 255 / .16); }
+.pips .on { background: var(--heat); }
+.card { position: absolute; right: 16px; top: 62px; bottom: 16px; width: clamp(290px, 32vw, 370px); display: flex; flex-direction: column; background: rgb(3 6 8 / .88); }
+.card > * { padding: 10px 14px; }
+.card h3 { margin: 2px 0 6px; font: 24px/1 Silkscreen, monospace; color: var(--accent); }
+.card header p { margin: 0; color: var(--dim); }
+.card .threat { display: grid; grid-template-columns: auto 1fr auto; gap: 5px 10px; align-items: center; border-top: 1px solid var(--line); }
+.card .threat b, .live b { font: 16px/1 Silkscreen, monospace; }
+.card .threat :is(b, em) { color: var(--heat); }
+.card .threat .pips { display: grid; grid-template-columns: repeat(10, 1fr); }
+.card .threat .pips u { width: auto; height: 12px; }
+.card .threat > span:last-child { grid-column: 1 / -1; color: var(--dim); }
+.live { display: grid; gap: 2px; border-block: 1px solid var(--line); }
+.live span { color: var(--ink); }
+.card .facts { flex: 1; min-height: 0; margin: 0; overflow: auto; display: grid; grid-template-columns: auto 1fr; align-content: start; gap: 3px 14px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.facts dt { color: var(--accent); }
+.facts dd { margin: 0; }
+.facts dd span { display: block; }
+.facts dd .on { color: var(--warn); }
+.card .launch { margin: 10px; padding: 14px 0; }
+.card .launch:disabled { background: none; border: 1px solid var(--line); color: var(--dim); cursor: default; filter: none; }
+.starmap .foot { position: absolute; left: 16px; bottom: 16px; display: flex; gap: 14px; align-items: center; pointer-events: none; text-shadow: 0 1px #000; }
+.starmap .foot .btn { pointer-events: auto; padding: 8px 18px; background: rgb(3 6 8 / .8); }
+.starmap .foot small { display: block; font-size: 16px; color: var(--dim); }
+
 /* ---- fingers ---- */
 .touch { position: absolute; inset: 0; touch-action: none; -webkit-touch-callout: none; --r: env(safe-area-inset-right, 0px); --b: env(safe-area-inset-bottom, 0px); --l: env(safe-area-inset-left, 0px); --t: env(safe-area-inset-top, 0px); }
 .pad { position: absolute; width: var(--s); height: var(--s); right: calc(var(--x) + var(--r)); bottom: calc(var(--y) + var(--b)); border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 65%, transparent); background: rgb(3 6 8 / .45); display: grid; place-items: center; overflow: hidden; font: 8px/1 Silkscreen, monospace; color: var(--ink); text-shadow: 0 1px #000; }
@@ -305,6 +371,9 @@ button, input { touch-action: manipulation; }
 .pad.heavy { --s: 50px; --x: 138px; --y: 6px; }
 .pad.salvo { --s: 56px; --x: 158px; --y: 130px; }
 .pad.drive { --s: 60px; --x: 84px; --y: 172px; background: var(--accent); color: #000; text-shadow: none; }
+.pad.jump { --s: 60px; --x: 152px; --y: 196px; background: #8fd8ff; color: #000; text-shadow: none; }
+.touch-on .helm { bottom: auto; top: calc(56px + env(safe-area-inset-top, 0px)); }
+.touch-on .helm p { display: none; }
 .stick { position: absolute; left: calc(84px + var(--l)); bottom: calc(26px + var(--b)); width: 104px; height: 104px; border-radius: 50%; border: 2px solid rgb(255 255 255 / .2); display: grid; place-items: center; pointer-events: none; }
 .stick:not(.held) { transform: translateX(-50%); }
 .stick.held { transform: translate(-50%, -50%); border-color: var(--accent); }
@@ -347,6 +416,10 @@ button, input { touch-action: manipulation; }
   .title { padding: 7px 10px 5px; }
   .go { padding: 6px; }
   .launch { padding: 10px 0; }
+  .card { top: 8px; bottom: 8px; }
+  .card > * { padding: 5px 10px; }
+  .card .launch { margin: 6px; padding: 10px 0; }
+  .starmap.close .head { right: calc(40vw + 16px); }
   /* The way back comes first, or a long list of players would push it off the screen. */
   .sheet.wide { display: flex; flex-direction: column; }
   .sheet.wide > * { flex: none; }
@@ -387,5 +460,13 @@ button, input { touch-action: manipulation; }
   /* Three ways to press a button are one too many here. */
   .binds.all :is(td, th):nth-child(2) { display: none; }
   .scores td { padding-right: 8px; }
+  .starmap h2 { font-size: 16px; }
+  .starmap .tabs { max-width: 100%; }
+  .starmap .tabs button { padding: 2px 6px; }
+  .touch-on .helm { top: calc(218px + env(safe-area-inset-top, 0px)); }
+  .card { left: 8px; right: 8px; width: auto; top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); height: 56%; }
+  .card > * { padding: 6px 10px; }
+  .starmap.close .foot { top: 100px; bottom: auto; }
+  .starmap .foot small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .gauge.full, .vitals.low .hp b, .wipe.go { animation: none; } }

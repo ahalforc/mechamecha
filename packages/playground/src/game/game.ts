@@ -1,22 +1,22 @@
 import * as THREE from 'three';
 import type { Blueprint } from '#engine';
 import type { Craft } from '../roster.ts';
-import { sectors } from '../content/sectors.ts';
+import { HOME, planetOf, type Site } from '../content/planets.ts';
 import { DRIVE } from '../content/weapons.ts';
-import { LAST_WAVE, MOST_KAIJU, kaijuIn } from '../content/waves.ts';
+import { kaijuIn } from '../content/waves.ts';
 import { Link } from '../net/link.ts';
-import { FLAG, type Cue, type Front, type Member, type PlayerState, type Score, type ToPlayer, type WaveInfo } from '../net/protocol.ts';
+import { FLAG, type Cue, type Front, type Member, type PlayerState, type Score, type ToPlayer, type WaveInfo, type WorldInfo } from '../net/protocol.ts';
 import { AnimechPilot } from './animech.ts';
 import { outfit, type Shooter, type Weapons } from './arsenal.ts';
 import { board, walks } from './board.ts';
 import { Cues } from './cues.ts';
 import { Debris } from './debris.ts';
-import { Edge } from './edge.ts';
 import { Effects, FIRE, WHITE, scatter } from './effects.ts';
 import { ExoPilot } from './exo.ts';
+import { Flight } from './flight.ts';
 import { Foes, type Foe } from './foes.ts';
 import { Ghost } from './ghost.ts';
-import { sweepAll } from './hit.ts';
+import { sweep, sweepAll } from './hit.ts';
 import { onFoot } from './hull.ts';
 import { Input } from './input.ts';
 import { clamp, type Controls, type MechPilot, type ShipPilot } from './pilot.ts';
@@ -27,10 +27,11 @@ import { Shots, type Extra } from './shots.ts';
 import { Sound } from './sound.ts';
 import { arm } from './swarm.ts';
 import { ROW, View } from './view.ts';
-import { World } from './world.ts';
+import { Climate } from './weather.ts';
+import type { World } from './world.ts';
 
-/** The battle never stops. These only say what this player is doing meanwhile. In `menu` the machine stands still, but it stands on the field. */
-export type Mode = 'join' | 'hangar' | 'fight' | 'menu' | 'down';
+/** The battle never stops. These only say what this player is doing meanwhile. In `menu` and over the star `map` the machine is left alone, but it is out there. */
+export type Mode = 'join' | 'hangar' | 'fight' | 'menu' | 'map' | 'down';
 
 export interface Tag { p: THREE.Vector3; text: string; age: number; kind: 'hit' | 'weak' | 'heal' | 'poor' | 'strong'; drift: number }
 interface Cell { p: THREE.Vector3; v: THREE.Vector3; age: number }
@@ -50,13 +51,13 @@ const CALL: Record<Craft, string> = { mecha: '出撃 // SORTIE', animech: '野�
 
 const STILL: Controls = { x: 0, z: 0, up: false, down: false, boost: false, dash: false, jump: false, yaw: 0, pitch: 0, busy: false };
 const SPARK = new THREE.Vector3(1, 0.7, 0.3), LEAF = new THREE.Vector3(0.3, 0.55, 0.2), HEAL = new THREE.Vector3(0.3, 1, 0.6), LAMP = new THREE.Vector3(0.62, 0.64, 0.7), BRIGHT = LAMP.clone().multiplyScalar(2.3);
+const ALARM = new THREE.Vector3(1, 0.34, 0.14);
 const v = new THREE.Vector3();
 
 /** What this page adds to the battle: the own machine, and a picture of everything else. */
 export class Game implements Shooter {
   readonly mine = true;
   readonly view: View;
-  readonly world: World;
   readonly rig: Rig;
   readonly input: Input;
   readonly sound = new Sound();
@@ -65,7 +66,8 @@ export class Game implements Shooter {
   readonly foes: Foes;
   readonly cues: Cues;
   readonly debris: Debris;
-  readonly edge: Edge;
+  readonly flight: Flight;
+  readonly climate: Climate;
   readonly link: Link;
   pilot!: MechPilot | ShipPilot;
   arsenal!: Weapons;
@@ -79,7 +81,15 @@ export class Game implements Shooter {
   readonly ghosts = new Map<number, Ghost>();
   readonly scores = new Map<number, Score>();
   wave: WaveInfo = { level: 0, left: 0, next: 5, kaiju: 1, rest: true };
-  front: Front = { n: 1, sector: sectors[0]!.id, seed: sectors[0]!.id };
+  front: Front = { n: 0, planet: HOME, site: planetOf(HOME).sites[0]!.id, seed: '' };
+  /** Number of the map that the front is on. All that the server says is measured on that one. */
+  base = 0;
+  /** Metres over the ground from the own machine to the middle of the front. */
+  distance = 0;
+  /** The battle of another planet has let us in. */
+  arrived = true;
+  /** How the war goes everywhere else. */
+  atlas: WorldInfo[] = [];
 
   combo = 0;
   private comboLeft = 0;
@@ -122,22 +132,28 @@ export class Game implements Shooter {
   onNews: (text: string, kind?: 'warn' | 'good') => void = () => {};
   /** The battle has moved to another place. */
   onFront: () => void = () => {};
+  /** Out of the jump, over another planet. */
+  onArrive: () => void = () => {};
   /** The line came up or broke. `why` is set if the server does not want us. */
   onLine: (open: boolean, why: 'full' | 'version' | null) => void = () => {};
 
   constructor(canvas: HTMLCanvasElement, key: string) {
     this.view = new View(canvas);
-    this.world = new World(this.view);
     this.rig = new Rig(this.view);
     this.input = new Input(canvas);
     this.effects = new Effects(this.view);
     this.shots = new Shots(this);
     this.foes = new Foes(this);
     this.cues = new Cues(this);
-    this.debris = new Debris(this.view, this.world, this.effects);
-    this.edge = new Edge(this);
+    this.debris = new Debris(this.view, () => this.world, this.effects);
+    this.flight = new Flight(this);
+    this.climate = new Climate(this);
     this.link = new Link(undefined, key);
-    this.world.onCollapse = (p) => {
+    this.view.orb.onWorld = (w) => {
+    // Only at the front everybody has to agree on what still stands. A ship is up against the same towers with a third of the guns per ton. It should still feel like a ship.
+    if (w.index === this.base) w.report = (p, amount, from) => this.link.break(p.n, amount * WRECKER[this.pilot.craft], from.x, from.z);
+    w.onCollapse = (p) => {
+      if (w !== this.world) return;
       const at = new THREE.Vector3(p.x, p.base, p.z), wide = Math.min(16, Math.hypot(...p.half) + p.round), near = at.distanceTo(this.view.camera.position);
       if (p.soft && wide < 5) {
         // A tree snaps, a car goes up in a ball of fire. Far away that is a puff of dust.
@@ -152,8 +168,7 @@ export class Game implements Shooter {
       this.sound.boom(at, 6);
       if (at.distanceTo(this.pilot.pos) < 70) this.rig.shake(0.16);
     };
-    // A ship is up against the same towers with a third of the guns per ton. It should still feel like a ship.
-    this.world.report = (p, amount, from) => this.link.break(p.n, amount * WRECKER[this.pilot.craft], from.x, from.z);
+    };
     this.input.onRelease = () => this.toMenu();
     this.link.onMessage = (m) => this.hear(m);
     this.link.onLost = (why) => { this.onLine(false, why); };
@@ -165,7 +180,17 @@ export class Game implements Shooter {
   get score() { return this.scores.get(this.me)?.score ?? 0; }
   get level() { return Math.max(1, this.wave.level); }
   /** Is the own machine out there? */
-  get out() { return this.mode === 'fight' || this.mode === 'menu'; }
+  get out() { return this.mode === 'fight' || this.mode === 'menu' || this.mode === 'map'; }
+
+  /** The place on the map that everything is measured on right now: the one of the front, or whatever the machine is flying over. */
+  get world(): World { return this.view.orb.world(); }
+  /** The place that the kaiju are at. */
+  get field(): World { return this.view.orb.world(this.base); }
+  get site(): Site { const { sites } = this.view.orb.globe; return sites[this.base] ?? sites[0]!; }
+  /** On the map of the front. */
+  get near() { return this.view.orb.here === this.base; }
+  /** At the front, or as good as. */
+  get close() { return this.near && this.distance < 420; }
 
   /** All machines on the field, the own one first. */
   *machines() { yield this.pilot; for (const g of this.ghosts.values()) if (g.here) yield g.pilot; }
@@ -185,8 +210,14 @@ export class Game implements Shooter {
         for (const id of [...this.ghosts.keys()]) this.dismiss(id);
         this.members.clear();
         this.late = [];
-        this.foes.clear(); this.cues.clear();
-        if (m.front.seed !== this.front.seed || this.world.props.some((p) => p.falling >= 0) || m.fallen.length) this.settle(m.front, m.fallen);
+        this.link.fresh(); this.link.planet = m.front.planet;
+        this.foes.clear(); this.foes.trim(m.threats.length); this.cues.clear();
+        const moved = m.front.planet !== this.view.orb.planet.id, same = m.front.seed === this.front.seed && !m.fallen.length && !this.field.props.some((p) => p.falling >= 0);
+        if (!same) this.settle(m.front, m.fallen);
+        this.arrived = true;
+        // Nobody jumped, but this is somewhere else than before.
+        if (!same && this.flight.mode !== 'warp' && (moved || !this.out)) { this.land(); if (this.out) { this.toPad(); this.rig.snap(this.pilot); } }
+        this.climate.hear(m.weather, moved); this.atlas = m.atlas;
         this.wave = m.wave;
         for (const x of m.members) this.meet(x);
         this.tally(m.scores);
@@ -208,13 +239,15 @@ export class Game implements Shooter {
       case 'wave': this.wave = m.wave; break;
       case 'threat': this.foes.expect(m.nth, m.of, m.threat); break;
       case 'front': this.march(m.front); break;
+      case 'weather': this.climate.hear(m.weather); break;
+      case 'atlas': this.atlas = m.atlas; break;
       case 'begin': this.begin(m.count, m.level, m.heavy); break;
       case 'clear':
-        if (m.level >= LAST_WAVE) { this.onBanner(`ALL ${MOST_KAIJU} DOWN`, `全滅 // +${m.bonus.toLocaleString('en')} // BACK TO WAVE 1`, 'good'); this.onNews(`Wave ${m.level} cleared. Back to wave 1.`, 'good'); }
+        if (m.freed) { const { name, jp } = this.view.orb.planet; this.onBanner(`${name} IS FREE`, `${jp} 解放 // +${m.bonus.toLocaleString('en')}`, 'good'); this.onNews(`The last wave on ${name} is beaten. They will be back.`, 'good'); }
         else this.onBanner(`WAVE ${m.level} CLEAR`, `+${m.bonus}`, 'good');
         if (this.pilot.alive) this.pilot.hp = Math.min(this.pilot.tuning.hp, this.pilot.hp + this.pilot.tuning.hp * 0.12);
         break;
-      case 'fell': { const p = this.world.props[m.prop]; if (p) this.world.topple(p, m.tilt[0], m.tilt[1]); break; }
+      case 'fell': { const { field } = this, p = field.props[m.prop]; if (p && field.ready && this.near) field.topple(p, m.tilt[0], m.tilt[1]); else field.flatten([m.prop]); break; }
       case 'kill': {
         const foe = this.foes.get(m.foe);
         if (m.by === this.me) { this.combo++; this.comboLeft = 5; }
@@ -267,25 +300,71 @@ export class Game implements Shooter {
   }
   private dismiss(id: number) { this.ghosts.get(id)?.dispose(); this.ghosts.delete(id); }
 
-  /** Builds the place that the battle is in. */
+  /** Gets the place ready that the battle is in, and the planet around it. */
   private settle(front: Front, fallen: readonly number[]) {
-    const sector = sectors.find((s) => s.id === front.sector) ?? sectors[0]!;
+    const { orb } = this.view, moved = front.planet !== orb.planet.id;
+    this.sweep();
+    if (moved) orb.settle(planetOf(front.planet));
+    const { sites } = orb.globe, i = Math.max(0, sites.findIndex((s) => s.id === front.site));
     this.front = front;
-    this.view.setSector(sector);
-    this.effects.setGround(sector.ground.colors.primary!);
-    this.foes.clear(); this.shots.clear(); this.cues.clear(); this.debris.clear(); this.view.sprites.clear();
+    this.base = orb.keep = i;
+    // It may have been there before, and in ruins. By now somebody has built it up again.
+    orb.raze(i);
+    this.field.flatten(fallen);
+    if (moved || !this.pilot) this.paint();
+  }
+  /** Everything that lies or flies around belongs to one map. */
+  private sweep() {
+    this.foes.clear(); this.shots.clear(); this.cues.clear(); this.debris.clear();
     this.cells = []; this.tags = []; this.hurts = []; this.lock = null; this.fires.clear();
-    this.world.build(front);
-    this.world.flatten(fallen);
-    if (this.pilot) this.toPad();
+  }
+  private paint() { const { planet, globe, here } = this.view.orb; this.effects.setGround(planet.ground.colors[globe.sites[here]?.soil[0] ?? 'primary'] ?? planet.ground.colors.primary!); }
+  /** To the front, at once. Only for when nobody can see it. */
+  private land() { const { orb } = this.view; if (orb.here !== this.base) { this.sweep(); this.view.sprites.clear(); orb.go(this.base); } this.distance = 0; this.paint(); if (this.pilot && !this.out) this.toPad(); }
+
+  /** Changes to another map, and takes everything along that is still of use there. */
+  take(i: number) {
+    const { view, pilot, rig } = this, { orb } = view, away = this.near;
+    if (i === orb.here) return;
+    if (away) this.sweep(); else { this.shots.clear(); this.debris.clear(); }
+    const h = orb.go(i).here(pilot.pos);
+    rig.hop(h); pilot.hop(h); pilot.actor.settle(); h.point(this.aim); this.arsenal.hop?.(h);
+    for (const g of this.ghosts.values()) { h.here(g.pilot.pos); g.pilot.hop(h); g.arsenal.hop?.(h); }
+    view.sprites.hop(h);
+    this.lock = null;
+    this.paint();
+  }
+  /** Keeps up with a machine that is over this spot, measured from the middle of the planet. Around the front its own map is the only one that counts. */
+  follow(at: THREE.Vector3) {
+    const { orb } = this.view, { globe: { charts }, globe, here } = orb, n = at.clone().normalize(), to = (i: number) => charts[i]!.arc(charts[i]!.up, n);
+    this.distance = to(this.base);
+    if (this.distance < (this.near ? 780 : 660)) { this.take(this.base); return; }
+    const best = globe.nearest(n);
+    if (best !== here && (this.near || to(best) < to(here) - 80)) this.take(best);
   }
 
   private march(front: Front) {
+    const { pilot, out } = this, there = this.close && !this.flight.on;
     this.settle(front, []);
-    this.onFront();
-    if (this.out) { this.pilot.hp = this.pilot.tuning.hp; this.safe = 3; this.rig.snap(this.pilot); }
-    this.onBanner(`FRONT ${front.n}`, `${this.view.sector.jp} // ${this.view.sector.name}`, 'good');
+    if (out && pilot.alive) {
+      pilot.hp = pilot.tuning.hp; this.safe = 3;
+      this.follow(this.view.orb.chart.toPlanet(pilot.pos, new THREE.Vector3()));
+      // Whoever was in the fight goes along to the next one. Whoever was somewhere else stays there.
+      if (there) { this.safe = 12; this.flight.hop(); }
+    } else { this.land(); this.onFront(); }
+    this.onBanner(`FRONT ${front.n}`, this.site.name, 'good');
+    this.onNews(`The kaiju have moved on to ${this.site.name}`);
   }
+
+  /** Off to another planet. */
+  jump(planet: string) {
+    if (this.mode === 'map') this.resume();
+    if (!this.out || planet === this.view.orb.planet.id || !this.flight.ready) return;
+    this.arrived = false; this.safe = 99;
+    this.flight.jump(planet);
+    this.onBanner('FTL JUMP', `跳躍 // ${planetOf(planet).name}`, 'good');
+  }
+  toMap() { if (this.mode === 'fight' && this.flight.ready) this.setMode('map'); }
 
   private begin(count: number, level: number, heavy: string | null) {
     const n = kaijuIn(level), [k] = this.foes.next;
@@ -330,10 +409,12 @@ export class Game implements Shooter {
     this.arsenal = arm(this, pilot, this);
     this.shield.reset();
     Object.assign(this, { combo: 0, sync: 0, safe: 3, downFor: 0 });
+    this.flight.clear();
+    this.land();
     this.setMode('fight');
     this.toPad();
     // Side-on to the sun, so that the machine is lit and the sky still glows.
-    rig.yaw = pilot.heading = pilot.actor.yaw = ((this.view.sector.sun[0] - 78) * Math.PI) / 180;
+    rig.yaw = pilot.heading = pilot.actor.yaw = ((this.view.look.lightYaw - 78) * Math.PI) / 180;
     rig.pitch = onFoot(pilot.craft) ? 0.06 : 0.16;
     rig.snap(pilot);
     this.link.say({ k: 'launch', machine: pilot.machine });
@@ -344,14 +425,15 @@ export class Game implements Shooter {
 
   enter(name: string) { this.name = name; this.link.say({ k: 'name', name }); this.sound.start(); if (this.mode === 'join') this.setMode('hangar'); }
   toMenu() { if (this.mode === 'fight') this.setMode('menu'); }
-  resume() { if (this.mode === 'menu') { this.setMode('fight'); this.input.capture(); } }
+  resume() { if (this.mode === 'menu' || this.mode === 'map') { this.setMode('fight'); this.input.capture(); } }
   toHangar() {
     if (this.mode === 'hangar') return;
     this.link.say({ k: 'hangar' });
     this.pilot.alive = false; this.pilot.overdrive = 0;
     this.lock = null; this.tags = []; this.hurts = [];
+    this.flight.clear();
     this.setMode('hangar');
-    this.toPad();
+    this.land(); this.toPad();
   }
 
   /** What the others get to know about the own machine. */
@@ -360,7 +442,7 @@ export class Game implements Shooter {
     if (!this.out || !pilot.alive) return null;
     const flags = FLAG.on | (this.firing ? FLAG.fire : 0) | (pilot.boosting ? FLAG.boost : 0) | (pilot.grounded ? FLAG.ground : 0) | (pilot.overdrive > 0 ? FLAG.overdrive : 0) | (this.shield.up ? FLAG.guard : 0);
     return {
-      id: this.me, flags, pos: pilot.pos.toArray(), vel: pilot.vel.toArray(), yaw: pilot.heading, aim: this.aim.toArray(), hp: pilot.hp / pilot.tuning.hp, engine: 'engine' in pilot ? pilot.engine : 0,
+      id: this.me, flags, site: this.view.orb.here, pos: pilot.pos.toArray(), vel: pilot.vel.toArray(), yaw: pilot.heading, aim: this.aim.toArray(), hp: pilot.hp / pilot.tuning.hp, engine: 'engine' in pilot ? pilot.engine : 0,
       salvo: arsenal.used.salvo, special: arsenal.used.special, move: arsenal.move ?? 0, dash: pilot.dashes, swarm: arsenal.share ?? 0,
     };
   }
@@ -584,28 +666,37 @@ export class Game implements Shooter {
 
   /** Monsters in front of the camera, best first, for a salvo to spread over. */
   marks(n: number): Foe[] {
-    const { eye, dir } = this.rig;
-    return this.foes.live.filter((f) => f.solid).map((f) => ({ f, a: dir.angleTo(v.subVectors(f.center, eye)) - (f === this.lock ? 1 : 0) })).filter((x) => x.a < 0.75).sort((a, b) => a.a - b.a).slice(0, n).map((x) => x.f);
+    const { rig: { eye, dir }, view: { orb } } = this;
+    return this.foes.live.filter((f) => f.solid).map((f) => ({ f, a: dir.angleTo(orb.wrap.point(f.center, v).sub(eye)) - (f === this.lock ? 1 : 0) })).filter((x) => x.a < 0.75).sort((a, b) => a.a - b.a).slice(0, n).map((x) => x.f);
   }
 
   private takeAim() {
-    const { rig: { eye, dir }, pilot, foes, world } = this, far = world.layout.radius * 1.9, near = eye.distanceTo(pilot.center(v)) + NEAR[pilot.craft];
+    const { rig: { eye, dir }, pilot, foes, world, view: { orb } } = this, far = world.layout.radius * 1.9, near = eye.distanceTo(pilot.center(v)) + NEAR[pilot.craft];
+    orb.aim(eye.x, eye.z);
     let best: Foe | null = null, least = (onFoot(pilot.craft) ? 0.085 : 0.07) * (this.input.touch || this.input.pad ? 1.8 : 1); // a thumb is not a mouse
     for (const f of foes.live) {
       if (!f.solid) continue;
-      const to = v.subVectors(f.center, eye), d = to.length();
+      const to = orb.wrap.point(f.center, v).sub(eye), d = to.length();
       if (d > far || d < near * 0.6) continue;
       // What is hard to hit is also hard to follow.
       const a = (dir.angleTo(to) - Math.atan(f.kind.radius / d) * 0.8 - (f === this.lock ? 0.03 : 0)) / Math.min(1, f.grip);
       if (a < least) { least = a; best = f; }
     }
     this.lock = best;
-    const end = eye.clone().addScaledVector(dir, far), from = eye.clone().addScaledVector(dir, near), speed = 140;
-    let t = world.cast(from, dir, far) + near, on: Foe | null = null;
-    for (const f of foes.live) { if (!f.solid) continue; const h = sweepAll(from, end, f.balls); if (h && h.t * (far - near) + near < t) { t = h.t * (far - near) + near; on = f; } }
-    if (on) { this.lock = on; this.aim.copy(eye).addScaledVector(dir, t); }
+    // What looks straight is a curve on the map, since the ground bends away under it. So it goes piece by piece.
+    const speed = 140, on = (t: number, to: THREE.Vector3) => orb.lens.toMap(to.copy(eye).addScaledVector(dir, t), orb.chart, to), a = on(near, new THREE.Vector3()), b = new THREE.Vector3(), way = new THREE.Vector3(), piece = 44, high = eye.y > 420 && dir.y > -0.2;
+    let t = far, hit: Foe | null = null;
+    for (let s = near; s < far && !high; s += piece) {
+      on(s + piece, b);
+      const long = way.subVectors(b, a).length(), stop = world.cast(a, way.divideScalar(long), long);
+      let k = stop < long ? stop / long : Infinity;
+      for (const f of foes.live) { if (!f.solid || sweep(a, b, f.center, f.reach) === null) continue; const h = sweepAll(a, b, f.balls); if (h && h.t < k) { k = h.t; hit = f; } }
+      if (k <= 1) { t = s + k * piece; break; }
+      a.copy(b);
+    }
+    if (hit) { this.lock = hit; on(t, this.aim); }
     else if (best) this.aim.copy(best.center);
-    else { this.aim.copy(eye).addScaledVector(dir, Math.max(t, near + 4)); return; }
+    else { on(Math.max(t, near + 4), this.aim); return; }
     this.aim.addScaledVector(this.lock!.vel, (this.aim.distanceTo(pilot.pos) / speed) * 0.9);
   }
 
@@ -621,7 +712,10 @@ export class Game implements Shooter {
     this.hurts = this.hurts.filter((h) => (h.age += dt) < 1);
     if ((this.comboLeft -= dt) <= 0) this.combo = 0;
 
-    if (this.mode === 'fight' || this.mode === 'menu') this.fight(dt);
+    // While somebody is on their way through the tunnel all of the time goes into building what comes next.
+    const { orb } = view, { mode: way } = this.flight;
+    orb.toil(!this.out ? 14 : way === 'warp' ? 22 : way === 'hop' ? 6 : 3);
+    if (this.out) this.fight(dt);
     else if (this.mode === 'down') { this.downFor += dt; this.rig.orbit(pilot.center(new THREE.Vector3()), pilot.camera.distance * 2.2, this.rig.yaw + Math.PI + this.downFor * 0.12, pilot.camera.distance * 0.7, this.world); }
     else this.showroom(dt);
 
@@ -630,18 +724,19 @@ export class Game implements Shooter {
       const due = this.late.filter((x) => x.t <= now.t);
       this.late = this.late.filter((x) => x.t > now.t);
       for (const x of due) {
-        if (now.t - x.t > 1.5) continue; // the tab was asleep
+        if (now.t - x.t > 1.5 || !this.near) continue; // the tab was asleep, or all of this is somewhere else
         if ('cues' in x) for (const c of x.cues) this.cues.play(c);
         else { const { damage, from, shake, push } = x.wound; this.wound(damage, new THREE.Vector3(...from), shake); if (this.pilot.alive) { const k = onFoot(pilot.craft) ? 1 : 0.35; pilot.shove(push[0] * k, push[1] * k, push[2] * k); } }
       }
     }
-    this.foes.update(dt, now);
+    this.foes.update(dt, this.near ? now : { ...now, foes: [] });
     const seen = new Set<number>();
-    for (const [a, b] of now.players) { const g = this.ghosts.get(a.id); if (g && !g.fallen) { seen.add(a.id); g.update(dt, a, b, now.k); } }
+    for (const [a, b] of now.players) { const g = this.ghosts.get(a.id); if (g && !g.fallen) { seen.add(a.id); g.update(dt, this.local(a), this.local(b), now.k); } }
     for (const [id, g] of this.ghosts) if (g.here && !seen.has(id)) g.hide();
     this.cues.update(dt);
     this.world.update(dt);
-    this.edge.update(dt);
+    this.climate.update(dt);
+    this.beacon();
     this.shots.update(dt);
     this.debris.update(dt);
     this.smoulder(dt); this.brood(dt);
@@ -650,6 +745,26 @@ export class Game implements Shooter {
     link.report(dt, this.state);
     this.draw(dt);
     this.input.settle();
+  }
+
+  /** What somebody says who is on another map, in the numbers of this one. */
+  private local(s: PlayerState): PlayerState {
+    const { orb } = this.view, { charts } = orb.globe;
+    if (s.site === orb.here || !charts[s.site]) return s;
+    const p = new THREE.Vector3(...s.pos), h = orb.hop(s.site, orb.here).here(p), vel = h.along(new THREE.Vector3(...s.vel)).toArray();
+    return { ...s, site: orb.here, pos: h.point(p).toArray(), vel, aim: h.point(new THREE.Vector3(...s.aim)).toArray(), yaw: s.yaw + h.turn };
+  }
+
+  /** A pillar of light over the front, for those who are not there. */
+  private beacon() {
+    const { view: { orb, sprites, time, camera } } = this, high = this.out ? this.pilot.pos.y : 0, k = clamp(Math.max((this.distance - 230) / 160, (high - 150) / 150), 0, 1);
+    if (!k || !this.out || this.flight.mode === 'warp') return;
+    const at = new THREE.Vector3(0, orb.globe.heightAt(this.base, 0, 0), 0), h = orb.hop(this.base, orb.here), top = new THREE.Vector3(0, at.y + 520, 0);
+    if (!this.near) { h.point(at); h.point(top); }
+    const wide = 0.7 + camera.position.distanceTo(at) * 0.0028, beat = 0.75 + 0.25 * Math.sin(time * 4);
+    top.sub(at);
+    sprites.draw('beam', at, wide * 2.6, v.copy(ALARM).multiplyScalar(0.22 * k), 0.5, top);
+    sprites.draw('beam', at, wide * 0.5, v.copy(ALARM).multiplyScalar(0.75 * k * beat), 0.35, top);
   }
 
   /** How far away the camera stands in the hangar, and how far it would like to. */
@@ -691,17 +806,23 @@ export class Game implements Shooter {
     pilot.overdrive = Math.max(0, pilot.overdrive - dt);
     const dash = input.hit('ShiftLeft', 'ShiftRight'), before = pilot.actor.yaw, { dashes } = pilot;
     this.slip -= dt;
-    pilot.move(dt, { x: input.axis('KeyA', 'KeyD') || input.stick.x, z: input.axis('KeyS', 'KeyW') || input.stick.z, up: input.held('Space'), down: input.held('KeyC'), boost: input.held('ShiftLeft', 'ShiftRight'), dash, jump: input.hit('Space'), yaw: rig.yaw, pitch: rig.pitch, busy: this.busy > 0 }, world, this.aim);
+    const c: Controls = { x: input.axis('KeyA', 'KeyD') || input.stick.x, z: input.axis('KeyS', 'KeyW') || input.stick.z, up: input.held('Space'), down: input.held('KeyC'), boost: input.held('ShiftLeft', 'ShiftRight'), dash, jump: input.hit('Space'), yaw: rig.yaw, pitch: rig.pitch, busy: this.busy > 0 }, { flight, climate } = this;
+    climate.press(dt, !flight.on || flight.mode === 'free');
+    const had = pilot.energy;
+    if (!flight.update(dt, c)) pilot.move(dt, c, world, this.aim);
+    if (pilot.energy > had) pilot.energy = had + Math.min(100 - had, (pilot.energy - had) * climate.charge);
+    if (flight.mode !== 'warp') this.follow(this.view.orb.chart.toPlanet(pilot.pos, new THREE.Vector3()));
+    if (on && input.hit('KeyG')) { if (flight.ready) { this.toMap(); return; } if (this.climbing) this.onNews(`Jump drive at ${Math.floor(flight.spool * 100)}%. Keep climbing.`); else if (this.stray) { this.safe = Math.max(this.safe, 6); flight.hop(); } }
     // Only a dash that really happened gets it past a blow.
     if (mech && pilot.dashes !== dashes) { this.safe = Math.max(this.safe, 0.24); this.slip = 0.24; }
     // Two hundred tons do not walk around a parked car.
     if ((pilot.craft === 'mecha' || pilot.craft === 'animech') && pilot.pos.y < world.height(pilot.pos.x, pilot.pos.z) + 3 && Math.hypot(pilot.vel.x, pilot.vel.z) > 2) world.trample(pilot.pos, pilot.craft === 'mecha' ? 1.5 : 2.4);
     else if (pilot.craft === 'dreadnought') world.trample(v.copy(pilot.pos).setY(pilot.pos.y + pilot.box.min.y), pilot.size.x * 0.3);
     // The view comes along when a ship turns.
-    if (!mech) rig.turn(pilot.actor.yaw - before, 0);
+    if (!mech && !flight.on) rig.turn(pilot.actor.yaw - before, 0);
     if (pilot instanceof AnimechPilot) this.stampede(pilot);
     this.react(pilot, true);
-    rig.follow(pilot, dt, world);
+    rig.follow(pilot, dt, this.world);
     this.takeAim();
     const change = this.shield.update(dt, on && input.held('KeyV'));
     if (change) { sound.play(change === 'up' ? 'guard' : change === 'whole' ? 'ready' : 'lower'); if (change === 'up') this.view.spark(pilot.center(v), pilot.scale * 3, pilot.coat.color('glow').clone().multiplyScalar(0.25), 0.2); }
@@ -710,7 +831,7 @@ export class Game implements Shooter {
     pilot.actor.update(dt * still, view.time, { deploy: 1, aim: this.aim, throttle: pilot.throttle, power: pilot.overdrive > 0 ? 1.6 : 1, idle: true });
     pilot.placeBalls();
     this.shield.draw(this, this.aim, true);
-    this.firing = input.held('Mouse0', 'KeyJ');
+    this.firing = input.held('Mouse0', 'KeyJ') && this.flight.mode !== 'warp' && this.flight.mode !== 'hop';
     this.busy = this.firing || input.held('Mouse2', 'KeyR') ? 0.45 : Math.max(0, this.busy - dt);
     // Held down, a blade keeps cutting. The heavy blows of a mech and the big gun of a ship want to be asked every time.
     // Whoever holds a shield up has no hand free for a blade.
@@ -719,6 +840,12 @@ export class Game implements Shooter {
     this.wash(pilot, dt);
     sound.engine(pilot.throttle, !mech);
   }
+
+  /** On the way up. A key for the jump that comes a moment too early must not send anybody back down. */
+  get climbing() { return this.flight.mode === 'free' && !this.flight.ready && this.input.held('Space'); }
+
+  /** Far enough from the front to need a way back. */
+  get stray() { const { mode } = this.flight; return this.out && this.pilot.alive && mode !== 'hop' && mode !== 'warp' && (this.distance > 270 || (mode === 'free' && this.pilot.pos.y > 150)); }
 
   /** What a heavy mech lands on. Nobody is careful with two hundred tons. */
   private crush(at: THREE.Vector3, force: number) {
@@ -817,7 +944,8 @@ export class Game implements Shooter {
     lights.push({ pos: lamp.addScaledVector(to, pilot.scale * 2.2).setY(lamp.y + pilot.scale * 1.3), radius: pilot.scale * (pilot.craft === 'exo' ? 7 : 5.5), color: pilot.craft === 'exo' ? BRIGHT : LAMP });
     const focus = show ? pilot.center(new THREE.Vector3()) : pilot.center(new THREE.Vector3()).addScaledVector(this.rig.dir, clamp(pilot.scale * 6, 16, 90));
     const shade = mode === 'join' ? 110 : show ? pilot.bulk * 1.5 : clamp(pilot.scale * 14, 42, 210);
-    view.render(dt, {
+    // The star map covers all of it.
+    if (this.mode !== 'map') view.render(dt, {
       lights, focus, shade, scale: pilot.scale, power: pilot.overdrive > 0 ? 1.6 : 1,
       // The camera hangs so low behind an exo that every monster in between would fill the picture.
       ...(pilot.craft === 'exo' && (mode === 'fight' || mode === 'menu') ? { clear: { near: pilot.center(v).sub(this.rig.eye).dot(this.rig.dir) * 0.8, mine: pilot.coat } } : {}),

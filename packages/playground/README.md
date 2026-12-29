@@ -2,12 +2,15 @@
 
 An online co-op game for up to 24 players. Join with a name, pick a mech from `models-mecha`, an animal from
 `models-animech`, an exo from `models-exo`, a ship from `models-dreadnought` or a drone swarm from `models-swarm`, and fight
-waves of monsters in a city.
+waves of monsters on sixteen planets in four galaxies.
 
 Every fifth wave brings kaiju, generated from the parts of `models-kaiju`: one up to wave 10, two up to wave 20, and one more
-for every ten waves after that, up to ten in wave 100. After wave 100 the count goes back to wave 1. After each kaiju wave
-the game moves to the next city: Tokyo, New York, Paris, San Francisco, Hong Kong, London, Rio de Janeiro, Cairo, then Tokyo
-again.
+for every ten waves after that, up to ten in wave 100. After each kaiju wave the front moves to another place on the same
+planet, and everybody who was in the fight is flown there.
+
+Each planet has its own battle, and all of them run at the same time. To get to another one, fly up: hold `Space` where the
+thrusters give out, break through into open sky, and keep climbing until the jump drive has loaded. Then press `G` and pick a
+planet from the star map.
 
 ```sh
 npm install
@@ -19,8 +22,8 @@ npm run build && npm start   # production build, http://localhost:6001. Set PORT
 ```
 
 More players mean more monsters and tougher kaiju. The points for a kaiju are split by damage done. Press `B` at any time to
-change machines and keep your score. If the connection drops, the page reconnects and restores the score. The game pauses
-while nobody is connected.
+change machines and keep your score. If the connection drops, the page reconnects to the same planet and restores the score. The game
+pauses while nobody is connected.
 
 ## Builds
 
@@ -226,11 +229,41 @@ The word after its name is its temper, which sets how it fights and which class 
 A swarm has a core with about the HP of a mech, and only the core can be hit. Drones close to the core absorb part of the damage
 and are lost doing so. Drones that are out attacking protect nothing.
 
-### The map
+## Planets
 
-Everything in a city can be destroyed: houses, landmarks, bridges, trees, cars, crates and boats. The playable area is a circle with
-a radius of 210 m. Light posts and a striped band mark its edge, a wall of light appears close to it, and the radar shows the area
-beyond it in red.
+A planet is a ball with a radius of 1 to 1.7 km. You can walk, drive or fly all the way around it. It has 5 to 14 places on it
+(cities, towns, farm belts, ports, mines, ruins, nests), and the kaiju attack one of them at a time. A pillar of light and a label
+show where. Monsters stay within 210 m of the middle of that place, and the radar shows the area beyond it in red. `G` flies you
+back from anywhere.
+
+| galaxy | planet | threat | |
+| --- | --- | --- | --- |
+| Milky Way | TERRA | 1 to 10 | Tokyo, New York, Paris, San Francisco, Hong Kong, London, Rio, Cairo, and farmland. Starts at wave 1 and goes to 100 |
+| | SELENE | 1 | a moon without air, and with half the gravity |
+| | VERDANCE | 2 | farmed from pole to pole |
+| | ARES | 3 | mesas, canyons, sandstorms |
+| | CALYPSO | 4 | one ocean with islands, hurricanes |
+| Andromeda | DEMETER | 3 | farms under a ring |
+| | GLACIA | 4 | frozen seas, blizzards |
+| | CINDER | 5 | seas of lava, eruptions |
+| | KOWLOON PRIME | 6 | one city, acid rain |
+| Magellan Cloud | MYCEL | 5 | fungus, spores |
+| | SHARD | 6 | crystal, low gravity |
+| | BRIMSTONE | 7 | seas of acid |
+| | OSSUARY | 8 | dunes and bones |
+| Hoag's Ring | NYX | 8 | never turns: one half is always dark |
+| | TEMPEST | 9 | storms all the time |
+| | THE NEST | 10 | where they come from |
+
+Threat is how many kaiju the worst wave brings. A planet with threat 4 fights waves 31 to 40 and then starts over. Planets
+without players move on by the clock, so the star map always shows a battle that is really going on.
+
+Gravity changes how far everything jumps and falls. Storms are announced eight seconds ahead. Acid rain, spores, solar flares and
+some others damage the hull unless there is a roof or a wall close by, wind pushes, and lightning, meteors and lava bombs strike
+where a ring appears on the ground, and hurt monsters too. Weather alone never destroys a machine. Neither do seas of lava and
+acid, but they come close.
+
+Everything in a place can be destroyed: houses, landmarks, bridges, trees, cars, crates and boats.
 
 ## How it fits together
 
@@ -238,7 +271,11 @@ beyond it in red.
 src/
   main.ts       the page: loop, join screen, menu
   roster.ts     the catalogues, reading builds, random builds
-  content/      monsters, kaiju, waves, cities, sectors: mostly numbers, the place to start tuning
+  content/      monsters, kaiju, waves, planets: mostly numbers, the place to start tuning
+    planets.ts  every galaxy and planet: land, air, moons, weather, and the places on it
+    sites.ts    farms, ports, mines, ruins and nests, made from a few numbers each
+    hazards.ts  what each kind of storm does
+    cities.ts  sectors.ts    the eight cities of Terra: their maps, and the colours of their houses
     weapons.ts  every gun, launcher, prow and drone: rhythm, range, spread, what it does besides hitting
     blades.ts   every blade: its moves, pace, reach and wave
     matchups.ts the five enemy classes and what each machine does to them
@@ -254,7 +291,9 @@ src/
   server/
     main.ts     the production server: page, battle and /health on one port
     host.ts     sockets and clock. `npm run dev` runs the same thing inside Vite
+    war.ts      one battle for each planet, and what goes on where nobody is
     battle.ts   the battle itself: players, waves, fronts, damage, scores
+    weather.ts  when a storm comes, and where it strikes
     brains.ts   kaiju.ts  moves.ts  beast.ts    what monsters do
     paths.ts    the way through the streets
   game/
@@ -262,7 +301,13 @@ src/
     ghost.ts    the machines of the other players
     input.ts    keyboard, mouse, touch and controller
     shield.ts   the shield: charge, blocking, parry
-    edge.ts     the edge of the map
+    sphere.ts   flat maps of a round planet: from one to the next, and back onto the ball for the picture
+    globe.ts    the land of a planet: its height and what covers it, the same on the server and on every page
+    smith.ts  forge.ts  terrain.ts    make that land in workers, piece by piece, finer where the camera is
+    orb.ts      the planet that the camera is at: which maps are built, sun, moons
+    sky.ts      air, clouds, stars, moons, rings and the tunnel of a jump
+    flight.ts   everything above the roofs: climbing, the way back to the front, the FTL jump
+    weather.ts  what a storm looks like and does to the own machine
     pilot.ts  arsenal.ts    how machines move, and their weapons
     animech.ts  how an animal moves
     exo.ts      how an exo moves
@@ -275,7 +320,7 @@ src/
     shots.ts  effects.ts  sprites.ts  debris.ts  sound.ts  actor.ts  view.ts
     skin.ts     draws all bones of a machine in one go
     pace.ts     frame rate limit, and lower detail for slow computers
-  ui/           hangar, workshop, controls page, touch controls, controllers and head-up display
+  ui/           hangar, workshop, star map, controls page, touch controls, controllers and head-up display
   engine/       copy of the shared engine       } made by `npm run engine:sync` in the root,
   models/       copies of the six catalogues   } so edit the originals instead
 tools/
@@ -288,6 +333,12 @@ tools/
 second. Each page owns its own machine: where it is, and how much it has left. That way steering and dodging feel the same
 on any line. The page reports its hits, and the server caps them at what the machine could do. This does not stop
 somebody who edits their page.
+
+**How a round planet works.** Nobody computes on a ball. Each place has a flat map with itself in the middle, and there are a few
+more for the wild land in between. Machines, monsters, shots and houses all live on one of these maps, where up is always +Y.
+Only the vertex shader bends the picture around the ball, so close to the camera nothing is different. When you travel far enough,
+`Hop` in `sphere.ts` moves your machine to the next map without a visible change. The height of the land is computed from noise and
+the plans of the places, so nothing about it is sent over the network.
 
 **What it costs to draw.** A draw call takes time on the processor, on Windows more than elsewhere, so there should be few of
 them. All bones of a machine go out in one, and so do all sparks. The meshes that the engine makes for each bone are never in
@@ -314,8 +365,11 @@ need many of them.
 **To add a monster**, build its model in `src/monsters`, give it an entry with a class in `content/wildlife.ts` and a brain in
 `server/brains.ts`, and put it into `content/waves.ts`. The tests check that the joints its brain moves exist.
 
-**To add a city**, draw its water, hills, streets, districts and landmarks in `content/cities.ts` and give it a sky, light
-and colours in `content/sectors.ts`. The tests check that every house stands on dry land and that a small monster
+**To add a planet**, give it an entry in `content/planets.ts`: its land, colours, air, moons, weather, threat, and at least five
+places. The star map, the server and the tests pick it up from there.
+
+**To add a place**, use one of the makers in `content/sites.ts`, or draw water, hills, streets, districts and landmarks as in
+`content/cities.ts`, and put it on a planet with a latitude and longitude. The tests check that every house stands on dry land and that a small monster
 finds its way to the landing pad from anywhere.
 
 **To add a kaiju part**, add it in `models-kaiju` and run `npm run engine:sync` in the root. The moves a kaiju knows follow

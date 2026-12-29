@@ -15,6 +15,7 @@ import { across, lightning, shine } from './ray.ts';
 import type { Extra } from './shots.ts';
 import type { Craft } from '../roster.ts';
 import type { SoundName } from './sound.ts';
+import type { Hop } from './sphere.ts';
 
 export type Battery = 'main' | 'salvo' | 'blade' | 'flak' | 'prow';
 
@@ -151,6 +152,8 @@ export interface Weapons {
   /** 0..1, how much of a swarm is left, and the same as told by the page of somebody else. */
   readonly share?: number;
   match?(share: number, dt: number): void;
+  /** On to another map, with everything that is out there. */
+  hop?(h: Hop): void;
 }
 
 /** From where a gun is good, in words. */

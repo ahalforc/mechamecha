@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Hop } from './sphere.ts';
 import type { Slot } from '#engine';
 import type { Instance } from '../engine/assembly/unit.ts';
 import type { ShotKind } from '../engine/model/builder.ts';
@@ -122,6 +123,8 @@ export class Swarm implements Weapons {
   private rate: number;
   private guard: number;
   private missing = 0;
+
+  hop(h: Hop) { for (const d of this.drones) { h.point(d.p); h.along(d.v); } }
 
   constructor(private g: Game, private pilot: ShipPilot, private by: Shooter) {
     const { actor: { unit }, stats, tuning } = pilot;

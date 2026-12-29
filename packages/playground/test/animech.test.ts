@@ -22,11 +22,11 @@ const view = {
   time: 0, camera: new THREE.PerspectiveCamera(), shared: { hull: new THREE.MeshBasicMaterial(), fx: {}, warm: new Map(), renderer: { properties: { has: () => false } } },
   palette: { color: () => new V(1, 1, 1) }, enter() {}, leave() {}, strip() {}, coat: () => ({ rowOf: () => 0, color: () => new V(1, 1, 1) }), skins: { wrap: () => ({ mesh: {} }), drop() {} },
 } as unknown as View;
-const plain = { height: () => 0, floor: () => 0, collide: () => false } as unknown as World;
+const plain = { pull: 1, height: () => 0, floor: () => 0, collide: () => false } as unknown as World;
 /** Nothing but ground, and a wall that is 14 high and starts at z = 30. */
-const walled = { height: () => 0, floor: (_x: number, z: number, y: number) => (z > 30 && y > 13.4 ? 14 : 0), collide: (p: THREE.Vector3, r: number) => { if (p.y > 13.4 || p.z < 30 - r) return false; p.z = 30 - r; return true; } } as unknown as World;
+const walled = { pull: 1, height: () => 0, floor: (_x: number, z: number, y: number) => (z > 30 && y > 13.4 ? 14 : 0), collide: (p: THREE.Vector3, r: number) => { if (p.y > 13.4 || p.z < 30 - r) return false; p.z = 30 - r; return true; } } as unknown as World;
 /** A slope that goes up by one metre in three. */
-const hill = { height: (_x: number, z: number) => z / 3, floor: (_x: number, z: number) => z / 3, collide: () => false } as unknown as World;
+const hill = { pull: 1, height: (_x: number, z: number) => z / 3, floor: (_x: number, z: number) => z / 3, collide: () => false } as unknown as World;
 
 const STILL: Controls = { x: 0, z: 0, up: false, down: false, boost: false, dash: false, jump: false, yaw: 0, pitch: 0, busy: false }, AIM = new V(0, 5, 200);
 /** Holds the same keys for a while. `press` are those that go down in the first frame. */
@@ -119,7 +119,7 @@ describe('an animal runs', () => {
   });
 
   it('not through houses, even flat out in a real city', () => {
-    const w = new World(null); w.build({ sector: 'tokyo', seed: 'tokyo-x-1' });
+    const w = new World(null).build();
     for (let a = 0; a < 8; a++) {
       const p = animal('PACK LEADER'), yaw = (a / 8) * Math.PI * 2; p.pos.y = w.height(0, 0);
       for (let i = 0; i < 5; i++) hold(p, 0.5, { z: 1, boost: true, yaw }, { dash: true }, w, () => { const q = p.pos.clone(); expect(w.collide(q, 1.9) ? q.distanceTo(p.pos) : 0, `${a}`).toBeLessThan(0.3); });

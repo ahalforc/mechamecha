@@ -41,7 +41,7 @@ open it (it belongs to X11).
 | [models-swarm](packages/models-swarm) | Build and paint a flying core and the swarm of drones around it |
 | [models-exo](packages/models-exo) | Build, paint and pose a suit of powered armour, and hang guns in the air around it |
 | [models-animech](packages/models-animech) | Build, paint and pose a war machine in the shape of an animal or a dinosaur |
-| [playground](packages/playground) | Multiplayer: pilot the mechs, animechs, exos, ships and swarms in one shared battle against monsters and kaiju, from city to city |
+| [playground](packages/playground) | Multiplayer: pilot the mechs, animechs, exos, ships and swarms together against monsters and kaiju, on sixteen planets that you fly and jump between |
 
 `npm test` type-checks every package, builds every part of all six catalogues at every slider extreme, and checks the
 playground's rules. `npm run build` type-checks and bundles all of them.

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SLOTS, type Slot } from '#engine';
 import { STYLES, type Style } from '../content/cities.ts';
+import type { Flora } from '../content/sites.ts';
 import { dice, type Plot } from '../game/plan.ts';
 
 /**
@@ -184,6 +185,46 @@ export function tree(m: Mason, x: number, y: number, z: number, k: number, palm 
   m.drum(h * 0.3, h * 0.26, h * 0.62, 'trim', { sides: 5, top: 1.12, bias: k - 0.9 });
   m.drum(h * 0.336, h * 0.62, h * 1.04, 'trim', { sides: 5, top: 0.3, bias: k - 0.3 });
   m.tag = 0;
+}
+
+/** How tall each kind of plant grows, for `k` between 0 and 1, and how far it reaches to the side as a share of that. */
+export const PLANTS: Record<Exclude<Flora, 'none'>, readonly [low: number, more: number, wide: number]> = { tree: [2.4, 1.9, 0.3], palm: [3.6, 1.8, 0.3], pine: [3, 3, 0.24], dead: [2, 2, 0.16], cactus: [1.6, 2.2, 0.2], shroom: [1.6, 3.4, 0.4], crystal: [1.2, 2.6, 0.22], coral: [1.4, 2.4, 0.34] };
+
+/** Whatever grows on a world. */
+export function plant(m: Mason, kind: Exclude<Flora, 'none'>, x: number, y: number, z: number, k: number) {
+  if (kind === 'tree' || kind === 'palm') { tree(m, x, y, z, k, kind === 'palm'); return; }
+  const [low, more] = PLANTS[kind], h = low + more * k, r = (n: number) => dice(Math.floor(k * 1e6), n, 7, 3);
+  m.stand(x, y, z, k * 40);
+  m.tag = 1;
+  if (kind === 'pine') {
+    m.drum(0.13, -0.5, h * 0.3, 'hazard', { sides: 3, bias: -2.2 });
+    for (let i = 0; i < 3; i++) m.drum(h * (0.24 - i * 0.055), h * (0.16 + i * 0.25), h * (0.56 + i * 0.22), 'trim', { sides: 5, top: 0, bias: k - 0.9 + i * 0.35 });
+  } else if (kind === 'dead') {
+    m.drum(0.13, -0.5, h, 'hazard', { sides: 3, top: 0.2, bias: -2 });
+    for (let i = 0; i < 3; i++) { const a = r(i) * 6.28, y0 = h * (0.35 + i * 0.17), l = h * (0.34 - i * 0.06), c = Math.sin(a), e = Math.cos(a), leaf = [[0, y0, 0], [c * l, y0 + l * 0.8, e * l], [0, y0 + 0.24, 0]] as const; m.face(leaf, S.hazard, -1.6); m.face([leaf[0], leaf[2], leaf[1]], S.hazard, -2.2); }
+  } else if (kind === 'cactus') {
+    m.drum(h * 0.11, -0.4, h, 'trim', { sides: 6, top: 0.75, bias: k - 0.8 });
+    for (const s of [-1, 1]) if (r(s + 3) > 0.3) { const y0 = h * (0.34 + r(s + 5) * 0.2); m.box(h * 0.2, h * 0.09, y0, y0 + h * 0.09, ['trim', -0.6], null, 0, { x: s * h * 0.16, roof: 'trim' }); m.drum(h * 0.055, y0, y0 + h * 0.34, 'trim', { sides: 5, x: s * h * 0.25, top: 0.7, bias: -0.3 }); }
+  } else if (kind === 'shroom') {
+    m.drum(h * 0.07, -0.4, h * 0.76, 'white', { sides: 5, top: 0.7, bias: -0.8 });
+    m.drum(h * 0.22, h * 0.66, h * 0.78, 'trim', { sides: 7, top: 1.8, bias: -1.2 });
+    m.drum(h * 0.4, h * 0.78, h, 'trim', { sides: 7, top: 0.25, bias: k - 0.2 });
+    if (k > 0.7) m.drum(h * 0.07, h * 0.94, h * 1.04, 'glow', { sides: 5, top: 0.4, bias: -1 });
+  } else if (kind === 'crystal') {
+    for (let i = 0; i < 3; i++) { const a = i * 2.1 + r(i) * 2, out = i ? h * 0.13 : 0, tall = i ? h * (0.4 + r(i + 4) * 0.3) : h, x1 = Math.sin(a) * out, z1 = Math.cos(a) * out, w = tall * 0.12; m.drum(w, -0.4, tall * 0.74, k > 0.82 ? 'glow' : 'trim', { sides: 5, x: x1, z: z1, top: 1.15, bias: k > 0.82 ? -1.5 : i * 0.5 }); m.drum(w * 1.15, tall * 0.74, tall, k > 0.82 ? 'glow' : 'trim', { sides: 5, x: x1, z: z1, top: 0, bias: k > 0.82 ? -0.6 : i * 0.5 + 0.9 }); }
+  } else {
+    // Coral: fans that stand up from one foot.
+    m.drum(h * 0.12, -0.4, h * 0.2, 'secondary', { sides: 5, top: 0.6 });
+    for (let i = 0; i < 4; i++) { const a = i * 1.57 + r(i), c = Math.sin(a), e = Math.cos(a), l = h * (0.7 + r(i + 5) * 0.4), w = h * 0.17, fan = [[0, h * 0.1, 0], [c * l * 0.45 - e * w, l, e * l * 0.45 + c * w], [c * l * 0.45 + e * w, l * 0.92, e * l * 0.45 - c * w]] as const; m.face(fan, S.trim, i * 0.3 - 0.6); m.face([fan[0], fan[2], fan[1]], S.trim, i * 0.3 - 1.1); }
+    if (k > 0.75) m.drum(h * 0.09, h * 0.2, h * 0.34, 'glow', { sides: 5, top: 0.3, bias: -1 });
+  }
+  m.tag = 0;
+}
+
+/** A stretch of a row of crops. `tall` in metres. */
+export function crops(m: Mason, x: number, y: number, z: number, turn: number, long: number, wide: number, tall: number, slot: Slot, k: number) {
+  m.stand(x, y, z, turn);
+  m.box(wide, long, -0.6, tall, [slot, k * 0.9 - 0.7], null, 0, { taper: 0.8, roof: slot });
 }
 
 export function car(m: Mason, x: number, y: number, z: number, turn: number, k: number) {

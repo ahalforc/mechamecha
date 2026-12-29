@@ -1,6 +1,7 @@
 import '@fontsource/dotgothic16/400.css';
 import '@fontsource/silkscreen/400.css';
 import './ui/style.css';
+import { DREAD, threatAt } from './content/planets.ts';
 import { h } from './engine/ui/dom.ts';
 import { Game, type Mode } from './game/game.ts';
 import { Pace, Strain } from './game/pace.ts';
@@ -9,6 +10,7 @@ import { Gamepads } from './ui/gamepad.ts';
 import { Guide } from './ui/guide.ts';
 import { Hangar } from './ui/hangar.ts';
 import { Hud } from './ui/hud.ts';
+import { StarMap } from './ui/starmap.ts';
 import { keep, recall, sessionKey } from './ui/store.ts';
 import { Touch } from './ui/touch.ts';
 
@@ -22,7 +24,7 @@ try { game = new Game(canvas, sessionKey()); } catch (e) {
   throw e;
 }
 const launch = () => { paintAccent(); hud.begin(accent()); touch.begin(); game.launch(); };
-const hud = new Hud(game), guide = new Guide(game), hangar = new Hangar(game, launch, () => guide.open('KEYS')), veil = h('div', { class: 'veil', hidden: true }), line = h('div', { class: 'line-lost', role: 'status', hidden: true }), wipe = h('div', { class: 'wipe' });
+const hud = new Hud(game), guide = new Guide(game), stars = new StarMap(game), hangar = new Hangar(game, launch, () => guide.open('KEYS')), veil = h('div', { class: 'veil', hidden: true }), line = h('div', { class: 'line-lost', role: 'status', hidden: true }), wipe = h('div', { class: 'wipe' });
 /** Fingers or a mouse. Left alone, that depends on what the device has, and on what is used first. */
 const TOUCHES = ['auto', 'on', 'off'] as const;
 let fingers = recall<(typeof TOUCHES)[number]>('touch', 'auto');
@@ -33,16 +35,18 @@ coarse.addEventListener('change', () => { if (fingers === 'auto') touch.use(coar
 addEventListener('pointerdown', (e) => { if (fingers === 'auto' && (e.pointerType === 'touch') !== touch.on && e.pointerType !== 'pen') touch.use(e.pointerType === 'touch'); }, { capture: true });
 /** A controller goes through the same sheets and panels as a mouse. */
 const pad = new Gamepads(game, root, {
-  layer: () => (guide.shown ? guide.el : game.mode === 'down' ? null : !veil.hidden ? veil : !hangar.el.hidden ? hangar.el : null),
+  layer: () => (guide.shown ? guide.el : stars.shown ? stars.el : game.mode === 'down' ? null : !veil.hidden ? veil : !hangar.el.hidden ? hangar.el : null),
   start: () => {
     if (guide.shown) guide.close();
     else if (game.mode === 'join') veil.querySelector('form')?.requestSubmit();
+    else if (game.mode === 'map') stars.jump();
     else if (game.mode === 'menu') game.resume();
     else if (game.mode === 'hangar') hangar.launch();
     else if (game.mode === 'down' && game.downFor > WAIT) launch();
   },
   back: () => {
     if (guide.shown) guide.close();
+    else if (game.mode === 'map') { if (!stars.back()) game.resume(); }
     else if (game.mode === 'menu') game.resume();
     // B is also a button of the fight that was just lost, so it only counts a moment later.
     else if (game.mode === 'down' && game.downFor > 1) game.toHangar();
@@ -50,13 +54,14 @@ const pad = new Gamepads(game, root, {
   hint: () => {
     if (guide.shown) return [['LB RB', 'page'], ['right stick', 'scroll'], ['A', 'select'], ['B', 'close']];
     if (game.mode === 'join') return [['A', 'select'], ['MENU', 'join']];
+    if (game.mode === 'map') return [['LB RB', 'galaxy'], ['A', 'select'], ['B', 'back'], ['MENU', 'jump']];
     if (game.mode === 'menu') return [['A', 'select'], ['B', 'back to the battle']];
     if (game.mode === 'down') return [['A', 'launch again'], ['B', 'change machine']];
     return [['A', 'select'], ['LB RB', 'tabs'], ['MENU', 'launch']];
   },
   changed: () => { hud.label(); guide.refresh(); pad.help(); },
 });
-root.append(hud.glass, hud.el, touch.el, hangar.el, veil, guide.el, pad.el, wipe, line);
+root.append(hud.glass, hud.el, touch.el, hangar.el, stars.el, veil, guide.el, pad.el, wipe, line);
 game.sound.muted = recall('muted', false);
 game.input.sensitivity = recall('sensitivity', 0.0024);
 
@@ -83,7 +88,7 @@ function joinSheet() {
   const go = h('button', { type: 'submit', class: 'launch' }, 'JOIN THE BATTLE');
   const help = h('button', { type: 'button', class: 'btn' }, 'CONTROLS');
   help.onclick = () => guide.open('KEYS');
-  const form = h('form', { class: 'sheet join panel' }, h('h2', {}, 'PLAYGROUND'), h('p', {}, 'Online co-op for up to 24 players. Pick a mech, animech, exo, ship or drone swarm and fight waves of monsters. A kaiju attacks every fifth wave.'), field, go, help, software && h('p', { class: 'hint slow' }, NO_CARD));
+  const form = h('form', { class: 'sheet join panel' }, h('h2', {}, 'PLAYGROUND'), h('p', {}, 'Online co-op for up to 24 players. Pick a mech, animech, exo, ship or drone swarm and fight waves of monsters on sixteen planets. A kaiju attacks every fifth wave. Fly up into space to jump to another world.'), field, go, help, software && h('p', { class: 'hint slow' }, NO_CARD));
   form.onsubmit = (e) => { e.preventDefault(); if (pad.on && !cleanName(field.value)) field.value = `PILOT ${10 + Math.floor(Math.random() * 90)}`; /* nothing to type with */ const name = cleanName(field.value); if (!name) { field.focus(); return; } keep('name', name); game.enter(name); };
   return form;
 }
@@ -120,11 +125,15 @@ function lostSheet() {
 
 game.onBanner = (title, sub, kind) => { if (game.mode !== 'join' && game.mode !== 'hangar') hud.say(title, sub, kind); };
 game.onNews = (text, kind) => hud.tell(text, kind);
-game.onFront = () => { if (game.mode === 'join') return; wipe.classList.remove('go'); void wipe.offsetWidth; wipe.classList.add('go'); };
+/** The picture closes and opens somewhere else. */
+const blink = () => { if (game.mode === 'join') return; wipe.classList.remove('go'); void wipe.offsetWidth; wipe.classList.add('go'); };
+game.onFront = blink;
+game.onArrive = () => { paintAccent(); const { planet } = game.view.orb; hud.say(planet.name, `${planet.jp} // THREAT ${threatAt(planet, game.wave.level)} // ${DREAD[threatAt(planet, game.wave.level)]}`, 'good'); };
 const SHEETS: Partial<Record<Mode, () => HTMLElement>> = { join: joinSheet, menu: menuSheet, down: lostSheet };
 game.onMode = (m) => {
   hangar.el.hidden = m !== 'hangar';
-  hud.el.hidden = m === 'hangar' || m === 'join';
+  hud.el.hidden = m === 'hangar' || m === 'join' || m === 'map';
+  if (m === 'map') stars.open(); else stars.close();
   hud.el.classList.toggle('behind', m === 'menu' || m === 'down');
   const sheet = SHEETS[m]?.();
   veil.hidden = !sheet;
@@ -146,6 +155,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && guide.shown) { guide.close(); return; }
   if (guide.shown) return;
   if (e.code === 'Escape' && game.mode === 'menu') { game.resume(); return; }
+  if (game.mode === 'map' && (e.code === 'Escape' || e.code === 'KeyG')) { if (e.code === 'KeyG' || !stars.back()) game.resume(); return; }
   if (game.mode !== 'down') return;
   if (e.code === 'KeyB') game.toHangar(); else if (e.code === 'Space' && game.downFor > WAIT) { e.preventDefault(); launch(); }
 });
@@ -176,10 +186,11 @@ function frame(now: number) {
 function tick(dt: number) {
   pad.poll(dt);
   game.step(dt);
+  stars.update(dt);
   if (game.mode === 'fight' || game.mode === 'menu' || game.mode === 'down') hud.update(dt);
   touch.update();
   if (game.mode === 'hangar') hangar.watch();
   if (again && game.mode === 'down') { const left = WAIT - game.downFor; again.disabled = left > 0; again.textContent = left > 0 ? `LAUNCH AGAIN IN ${Math.ceil(left)}` : 'LAUNCH AGAIN'; }
 }
 requestAnimationFrame(frame);
-Object.assign(window, { game, hud, hangar, guide, touch, pad, tick });
+Object.assign(window, { game, stars, hud, hangar, guide, touch, pad, tick });

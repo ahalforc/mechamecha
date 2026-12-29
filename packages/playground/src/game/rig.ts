@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { onFoot } from './hull.ts';
 import type { Pilot } from './pilot.ts';
+import type { Hop } from './sphere.ts';
 import type { View } from './view.ts';
 import type { World } from './world.ts';
 
 const damp = (a: number, b: number, rate: number, dt: number) => b + (a - b) * Math.exp(-rate * dt);
 const UP = new THREE.Vector3(0, 1, 0);
+/** From high up the land is so far away that the depth of the picture has to be spent on it, and not on what is right in front of the lens. */
+const clear = (y: number, distance: number) => 0.1 + Math.min(1.4, distance * 0.22) * Math.min(1, Math.max(0, (y - 90) / 300));
 
 /** The camera that hangs behind the player. Pitch is positive when it looks down. */
 export class Rig {
@@ -51,6 +54,15 @@ export class Rig {
   /** Holds its breath for a blow. */
   brace(amount: number) { this.focus = Math.max(this.focus, amount); }
 
+  /** Opens the picture further, 0..1, for speeds that no engine gives. */
+  stretch = 0;
+  private strain = 0;
+  /** Goes along to another map. */
+  hop(h: Hop) {
+    h.point(this.pivot); for (const v of [this.lead, this.knock, this.drift]) h.along(v);
+    this.yaw += h.turn; this.was += h.turn;
+  }
+
   /** Jump to the player instead of gliding there. */
   snap(p: Pilot) { this.size = Math.min(1, p.scale / 5); this.pivot.copy(p.pos); this.lead.set(0, 0, 0); this.reach = p.camera.distance; this.trauma = this.widen = this.kick = this.tilt = this.bank = this.focus = 0; this.knock.set(0, 0, 0); this.drift.set(0, 0, 0); this.was = this.yaw; }
 
@@ -59,7 +71,7 @@ export class Rig {
     this.clock += dt;
     this.dir.set(Math.sin(this.yaw) * c, -Math.sin(this.pitch), Math.cos(this.yaw) * c);
     // The camera falls behind a little when the player speeds up.
-    this.lead.lerp(p.vel, 1 - Math.exp(-5 * dt));
+    this.lead.lerp(this.look.copy(p.vel).clampLength(0, 70), 1 - Math.exp(-5 * dt));
     this.pivot.copy(p.pos).addScaledVector(this.lead, -lag);
     const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), from = this.pivot.clone().setY(this.pivot.y + height).addScaledVector(right, side * Math.min(1, camera.aspect / 1.2));
 
@@ -84,7 +96,9 @@ export class Rig {
     camera.lookAt(this.look.copy(camera.position).add(this.dir));
     this.widen = damp(this.widen, p.boosting ? 1 : 0, 5, dt);
     this.kick = damp(this.kick, 0, 7, dt); this.tilt = damp(this.tilt, 0, 8, dt);
-    camera.fov = 56 + this.widen * widen + this.kick * 5 - this.focus * 3;
+    this.strain = damp(this.strain, this.stretch, 2.5, dt);
+    camera.fov = 56 + this.widen * widen + this.kick * 5 - this.focus * 3 + this.strain * 34;
+    camera.near = clear(camera.position.y, distance);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
@@ -96,7 +110,7 @@ export class Rig {
     camera.position.set(center.x + Math.sin(angle) * distance, center.y + height, center.z + Math.cos(angle) * distance);
     camera.position.y = Math.max(camera.position.y, world.height(camera.position.x, camera.position.z) + Math.min(1.5, distance * 0.12));
     camera.up.copy(UP);
-    camera.fov = 40;
+    camera.fov = 40; camera.near = clear(camera.position.y, distance);
     camera.lookAt(center);
     // Slides the picture up, to leave room for the panels on a phone that is held upright.
     camera.updateProjectionMatrix();

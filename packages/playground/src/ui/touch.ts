@@ -7,7 +7,7 @@ const THROW = 52, DEAD = 0.16;
 /** The view turns this much more for a finger than for a mouse, which has a whole table to move on. */
 const QUICK = 2.3;
 /** Buttons by their place: the key that each one stands for, and what fills it up. */
-const BUTTONS = [['fire', 'KeyJ'], ['salvo', 'KeyR'], ['blade', 'KeyE'], ['heavy', 'KeyF'], ['shield', 'KeyV'], ['dash', 'ShiftLeft'], ['up', 'Space'], ['down', 'KeyC'], ['drive', 'KeyQ']] as const;
+const BUTTONS = [['fire', 'KeyJ'], ['salvo', 'KeyR'], ['blade', 'KeyE'], ['heavy', 'KeyF'], ['shield', 'KeyV'], ['dash', 'ShiftLeft'], ['up', 'Space'], ['down', 'KeyC'], ['drive', 'KeyQ'], ['jump', 'KeyG']] as const;
 type Name = (typeof BUTTONS)[number][0];
 
 /**
@@ -81,12 +81,13 @@ export class Touch {
   }
 
   update() {
-    const { game: { arsenal, shield, sync, pilot, mode, input } } = this, show = this.on && mode === 'fight' && !input.pad;
+    const { game: { arsenal, shield, sync, pilot, mode, input, flight, stray } } = this, show = this.on && mode === 'fight' && !input.pad;
     if (this.el.hidden === show) { this.el.hidden = !show; if (!show) this.clear(); }
     if (!show) return;
     const fill = (name: Name, v: number, off = v < 1) => { const b = this.buttons.get(name)!; b.style.setProperty('--v', v.toFixed(2)); b.classList.toggle('wait', off); };
     fill('salvo', arsenal.salvo); fill('shield', shield.charge, shield.broken); if (!onFoot(pilot.craft)) fill('blade', arsenal.special);
     this.buttons.get('salvo')!.hidden = !arsenal.hasSalvo;
     this.buttons.get('drive')!.hidden = sync < 100;
+    this.buttons.get('jump')!.hidden = !flight.ready && !stray; this.buttons.get('jump')!.firstChild!.textContent = flight.ready ? 'FTL' : 'FRONT';
   }
 }

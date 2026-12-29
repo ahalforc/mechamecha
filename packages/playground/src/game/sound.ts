@@ -57,6 +57,12 @@ const RECIPES = {
   lower: { tone: ['triangle', 520, 190, 0.18, 0.08], gap: 0.15 },
   block: { tone: ['triangle', 940, 420, 0.12, 0.16], noise: ['bandpass', 3000, 1200, 0.1, 0.22], gap: 0.06 },
   parry: { tone: ['triangle', 1560, 3100, 0.26, 0.2], second: ['sine', 2340, 4700, 0.32, 0.08], noise: ['highpass', 5200, 8000, 0.12, 0.3], gap: 0.1 },
+  launch: { noise: ['bandpass', 180, 1500, 1.9, 0.6], tone: ['sine', 60, 150, 1.6, 0.5], second: ['sawtooth', 48, 96, 1.7, 0.14], gap: 0.5 },
+  spooled: { tone: ['triangle', 440, 880, 0.5, 0.16], second: ['sine', 660, 1760, 0.7, 0.12], gap: 0.5 },
+  jump_in: { tone: ['sawtooth', 40, 1700, 1.35, 0.2], second: ['sine', 80, 3400, 1.35, 0.14], noise: ['bandpass', 200, 5200, 1.4, 0.4], gap: 1 },
+  jump_out: { noise: ['lowpass', 7000, 90, 1.7, 0.7], tone: ['sine', 420, 30, 1.4, 0.6], second: ['triangle', 1900, 120, 0.7, 0.12], gap: 1 },
+  alarm: { tone: ['square', 520, 500, 0.32, 0.09], second: ['square', 780, 750, 0.5, 0.06], gap: 1 },
+  thunder: { noise: ['lowpass', 2600, 60, 1.9, 0.8], tone: ['sine', 74, 26, 1.5, 0.55], gap: 0.25 },
   click: { tone: ['square', 760, 940, 0.04, 0.05], gap: 0.03 },
 } satisfies Record<string, Recipe>;
 export type SoundName = keyof typeof RECIPES;

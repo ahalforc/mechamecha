@@ -20,7 +20,7 @@ const bind = (keys: string, pad: string, touch: string, does: string, tip?: stri
  */
 export const PAD = [
   ['A', 'Space'], ['B', 'KeyC'], ['X', 'KeyE'], ['Y', 'KeyF'], ['LB', 'ShiftLeft'], ['RB', 'Space'], ['LT', 'KeyV'], ['RT', 'KeyJ'],
-  ['VIEW', 'Tab'], ['MENU', 'Escape'], ['L3', 'KeyC'], ['R3', 'KeyR'], ['D-PAD UP', 'KeyQ'], ['D-PAD DOWN', ''], ['D-PAD LEFT', ''], ['D-PAD RIGHT', ''],
+  ['VIEW', 'Tab'], ['MENU', 'Escape'], ['L3', 'KeyC'], ['R3', 'KeyR'], ['D-PAD UP', 'KeyQ'], ['D-PAD DOWN', 'KeyG'], ['D-PAD LEFT', ''], ['D-PAD RIGHT', ''],
 ] as const;
 export type PadButton = (typeof PAD)[number][0];
 export const padIndex = (name: PadButton) => PAD.findIndex(([n]) => n === name);
@@ -47,6 +47,15 @@ const GENERAL: Section = {
     bind('B', 'MENU', 'MENU', 'Back to the hangar'), bind('TAB', 'VIEW', 'MENU', 'Scores'), bind('M', 'MENU', 'MENU', 'Sound on or off'), bind('ESC', 'MENU', 'MENU', 'Menu. The battle keeps running', 'menu'),
   ],
 };
+/** The same for every machine: nothing that flies up long enough stays down here. */
+const TRAVEL: Section = {
+  name: 'TRAVEL', binds: [
+    bind('SPACE at the ceiling', 'A / RB at the ceiling', 'UP', 'Keep holding it where the thrusters give out, and you break through into open sky. There you fly to where you look'),
+    bind('G', 'D-PAD DOWN', 'JUMP', 'Far from the kaiju: fly back to the front in one arc'),
+    bind('G in space', 'D-PAD DOWN in space', 'JUMP', 'FTL jump, once the drive has loaded. Climb for a few seconds to load it, then pick a planet from the star map'),
+    bind('C', 'B / L3', 'DOWN', 'Back down to the ground'),
+  ],
+};
 const SHIELD: Section = {
   name: 'DEFENSE', binds: [
     bind('V', 'LT', 'SHIELD', 'Hold to raise the shield. It drains while it is up and recharges while it is down', 'shield'),
@@ -65,7 +74,7 @@ export const CONTROLS: Record<Craft, readonly Section[]> = {
       bind('SPACE', 'A / RB', 'UP', 'Tap to jump, hold to fly. Press it against a wall to kick off', 'jump, fly'), bind('C', 'B / L3', 'DOWN', 'Drop faster'),
     ] },
     { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'RT', 'FIRE', 'Main guns. J works too', 'guns'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Missiles, or a special cut if the build has no launchers. R works too', 'missiles'), ...MELEE] },
-    SHIELD, GENERAL,
+    SHIELD, TRAVEL, GENERAL,
   ],
   animech: [
     { name: 'MOVEMENT', binds: [
@@ -76,7 +85,7 @@ export const CONTROLS: Record<Craft, readonly Section[]> = {
       bind('C', 'B / L3', 'DOWN', 'Drop faster'),
     ] },
     { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'RT', 'FIRE', 'Main guns. The body turns to the target as far as its way allows. J works too', 'guns'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Missiles, or a special attack if the build has no launchers. R works too', 'missiles'), ...MELEE] },
-    SHIELD, GENERAL,
+    SHIELD, TRAVEL, GENERAL,
   ],
   exo: [
     { name: 'MOVEMENT', binds: [
@@ -85,17 +94,17 @@ export const CONTROLS: Record<Craft, readonly Section[]> = {
       bind('C', 'B / L3', 'DOWN', 'Slide on the ground, drop in the air. A jump out of a slide goes furthest', 'slide'),
     ] },
     { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'RT', 'FIRE', 'Floating guns. J works too', 'guns'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Missiles, or a special cut if the build has no launchers. R works too', 'missiles'), ...MELEE] },
-    SHIELD, GENERAL,
+    SHIELD, TRAVEL, GENERAL,
   ],
   dreadnought: [
     { name: 'MOVEMENT', binds: [bind('W S', 'left stick', 'left stick', 'Throttle. It stays where you leave it', 'throttle'), bind('A D', 'left stick', 'left stick', 'Turn', 'turn'), LOOK, bind('SPACE', 'A / RB', 'UP', 'Climb', 'climb'), bind('C', 'B / L3', 'DOWN', 'Dive', 'dive'), bind('SHIFT', 'LB', 'DASH', 'Afterburner', 'afterburner')] },
     { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'RT', 'FIRE', 'All batteries that can turn to the target. J works too', 'batteries'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Missiles, or fighters. R works too', 'missiles'), bind('E', 'X', 'PROW', 'The gun in the bow. Without one, a broadside. F works too', 'prow gun'), bind('no key', 'automatic', 'automatic', 'Flak fires at whatever comes close')] },
-    SHIELD, GENERAL,
+    SHIELD, TRAVEL, GENERAL,
   ],
   swarm: [
     { name: 'MOVEMENT', binds: [bind('W S', 'left stick', 'left stick', 'Throttle. It stays where you leave it', 'throttle'), bind('A D', 'left stick', 'left stick', 'Turn', 'turn'), LOOK, bind('SPACE', 'A / RB', 'UP', 'Climb', 'climb'), bind('C', 'B / L3', 'DOWN', 'Dive', 'dive'), bind('SHIFT', 'LB', 'DASH', 'Afterburner', 'afterburner')] },
     { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'RT', 'FIRE', 'Hold to send the drones at the target, let go to call them back. At home they protect the core. J works too', 'send drones'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Some drones dive in and explode. They are rebuilt over time. R works too', 'dive bombers'), bind('E', 'X', 'FORM', 'Formation attack. Which one depends on the emitter. F works too', 'formation')] },
-    SHIELD, GENERAL,
+    SHIELD, TRAVEL, GENERAL,
   ],
 };
 
@@ -115,6 +124,6 @@ export const COMBO = {
 };
 
 /** The keys of a fight on a controller. Down is L3 here, because in a combo B and X are too far apart for one thumb. */
-const ON_PAD: Record<string, string> = { E: 'X', F: 'Y', SHIFT: 'LB', C: 'L3', V: 'LT', 'L CLICK': 'RT', 'R CLICK': 'R3', 'RIGHT CLICK': 'R3' };
+const ON_PAD: Record<string, string> = { SPACE: 'A', G: 'D-PAD DOWN', E: 'X', F: 'Y', SHIFT: 'LB', C: 'L3', V: 'LT', 'L CLICK': 'RT', 'R CLICK': 'R3', 'RIGHT CLICK': 'R3' };
 /** A key, or several with a plus in between, by its name on what the player holds. */
 export const keyName = (keys: string, brand: Brand | null) => (brand ? padName(keys.split(' + ').map((k) => ON_PAD[k] ?? k).join(' + '), brand) : keys);

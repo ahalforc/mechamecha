@@ -147,8 +147,8 @@ export class Hangar {
 
   /** Who is fighting, and against what. */
   watch() {
-    const { wave, foes, members, me, view } = this.game, out = [...members.values()].filter((m) => m.machine && m.id !== me), boss = foes.boss;
-    const text = [view.sector.name, wave.level ? `WAVE ${wave.level}` : 'STAND BY', boss ? (foes.bosses.length > 1 ? `${foes.bosses.length} KAIJU ATTACKING` : `${boss.kind.name} ATTACKING`) : wave.next ? `${wave.kaiju > 1 ? `${wave.kaiju} ` : ''}KAIJU IN ${wave.next} WAVE${wave.next > 1 ? 'S' : ''}` : 'KAIJU', out.length ? `${out.length} FIGHTING: ${out.slice(0, 5).map((m) => m.name).join(', ')}${out.length > 5 ? ' ...' : ''}` : 'NO OTHER PLAYERS'].join('  /  ');
+    const { wave, foes, members, me, view, site } = this.game, out = [...members.values()].filter((m) => m.machine && m.id !== me), boss = foes.boss;
+    const text = [`${view.orb.planet.name}, ${site.name}`, wave.level ? `WAVE ${wave.level}` : 'STAND BY', boss ? (foes.bosses.length > 1 ? `${foes.bosses.length} KAIJU ATTACKING` : `${boss.kind.name} ATTACKING`) : wave.next ? `${wave.kaiju > 1 ? `${wave.kaiju} ` : ''}KAIJU IN ${wave.next} WAVE${wave.next > 1 ? 'S' : ''}` : 'KAIJU', out.length ? `${out.length} FIGHTING: ${out.slice(0, 5).map((m) => m.name).join(', ')}${out.length > 5 ? ' ...' : ''}` : 'NO OTHER PLAYERS'].join('  /  ');
     if (this.sky.textContent !== text) this.sky.textContent = text;
   }
 }
