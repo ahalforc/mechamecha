@@ -1,18 +1,20 @@
 import { BLADES, bladeOf, movesOf } from '../content/blades.ts';
 import { COMBO, CONTROLS, keyName, padName, type Combo } from '../content/controls.ts';
 import { TRAITS, gripOn, powerOn, type TraitId } from '../content/matchups.ts';
-import type { Move, Moveset } from '../content/melee.ts';
+import type { Move, Moveset, Style, Wild } from '../content/melee.ts';
 import { SHIELDS, makes, type ShieldId } from '../content/shields.ts';
 import { wildlife } from '../content/wildlife.ts';
 import { h } from '../engine/ui/dom.ts';
 import { Arsenal } from '../game/arsenal.ts';
 import type { Game } from '../game/game.ts';
-import type { Style } from '../models/mecha/content/swings.ts';
+import { onFoot } from '../game/hull.ts';
 import { CRAFTS, catalogues, type Craft } from '../roster.ts';
 
 const PAGES = ['KEYS', 'COMBOS', 'ENEMIES', 'SHIELDS'] as const;
 export type Page = (typeof PAGES)[number];
-const NAME: Record<Craft, string> = { mecha: 'MECH', exo: 'EXO', dreadnought: 'DREADNOUGHT', swarm: 'SWARM' };
+const NAME: Record<Craft, string> = { mecha: 'MECH', animech: 'ANIMECH', exo: 'EXO', dreadnought: 'DREADNOUGHT', swarm: 'SWARM' };
+/** Those that fight up close, and have combos. */
+const FIGHTERS = CRAFTS.filter(onFoot);
 /** A key in its box. What stands behind it in small letters says when. */
 const key = (text: string) => { const [, name, when] = /^([^a-z]*)(.*)$/.exec(text)!; return [name!.trim() && h('kbd', {}, name!.trim()), when && h('span', {}, when)]; };
 /** What a move does besides its damage. */
@@ -48,7 +50,7 @@ export class Guide {
       h('header', {}, h('h2', {}, 'CONTROLS'), h('button', { class: 'btn shut', onclick: () => this.close() }, 'CLOSE')),
       tab(PAGES, page, (v) => { this.page = v; }),
       (page === 'KEYS' || page === 'SHIELDS') && tab(CRAFTS, this.craft, (v) => { this.craft = v; this.blade = null; }, (v) => NAME[v]),
-      page === 'COMBOS' && tab(['mecha', 'exo'] as const, this.craft === 'exo' ? 'exo' : 'mecha', (v) => { this.craft = v; this.blade = null; }, (v) => NAME[v]),
+      page === 'COMBOS' && tab(FIGHTERS, onFoot(this.craft) ? this.craft : 'mecha', (v) => { this.craft = v; this.blade = null; }, (v) => NAME[v]),
       h('div', { class: 'leaf' }, { KEYS: () => this.keys(), COMBOS: () => this.combos(), ENEMIES: () => this.enemies(), SHIELDS: () => this.shields() }[page]())));
   }
 
@@ -59,8 +61,8 @@ export class Guide {
   }
 
   private combos() {
-    const craft = this.craft === 'exo' ? 'exo' : 'mecha', { registry } = catalogues[craft], { game } = this, own = game.pilot.craft === craft && game.arsenal instanceof Arsenal ? game.arsenal.moves : null;
-    const list = Object.keys(BLADES).filter((id) => registry.get(id)), styleOf = (id: string) => registry.template(id).fx.find((f) => f.def.kind === 'muzzle' && f.def.shot === 'slash')?.def.style as Style | undefined;
+    const craft = onFoot(this.craft) ? this.craft : 'mecha', { registry } = catalogues[craft], { game } = this, own = game.pilot.craft === craft && game.arsenal instanceof Arsenal ? game.arsenal.moves : null;
+    const list = Object.keys(BLADES).filter((id) => registry.get(id)), styleOf = (id: string) => registry.template(id).fx.find((f) => f.def.kind === 'muzzle' && f.def.shot === 'slash')?.def.style as Style | Wild | undefined;
     if (!this.blade && !own) this.blade = list[0]!;
     const style = this.blade ? styleOf(this.blade) ?? 'sword' : 'sword', set: Moveset = this.blade ? movesOf(this.blade, style, style) : own!.set, kind = this.blade ? bladeOf(this.blade, style) : own!.kind;
     const row = (m: Move, { keys, when }: Combo) => h('tr', {}, h('td', {}, keys.map((k) => h('kbd', {}, this.name(k)))), h('td', {}, m.name), h('td', {}, [when, ...notes(m)].filter(Boolean).join(', ')));
@@ -81,7 +83,7 @@ export class Guide {
       h('p', {}, 'Every enemy belongs to a class, and each class is weak to one kind of machine. The numbers are damage multipliers. Against bosses they count for half.'),
       h('table', { class: 'binds matchups' }, h('thead', {}, h('tr', {}, h('th', {}, 'CLASS'), CRAFTS.map((c) => h('th', {}, NAME[c])))),
         h('tbody', {}, (Object.keys(TRAITS) as TraitId[]).map((id) => h('tr', {}, h('td', { style: `color:${TRAITS[id].color}` }, TRAITS[id].name), CRAFTS.map((c) => say(id, c)))))),
-      ...(Object.keys(TRAITS) as TraitId[]).flatMap((id) => [h('h3', { style: `color:${TRAITS[id].color}` }, `${TRAITS[id].name}: BRING ${id === 'nimble' || id === 'armored' ? (id === 'nimble' ? 'AN' : 'A') : 'A'} ${NAME[TRAITS[id].hunter]}`), h('p', {}, TRAITS[id].say),
+      ...(Object.keys(TRAITS) as TraitId[]).flatMap((id) => [h('h3', { style: `color:${TRAITS[id].color}` }, `${TRAITS[id].name}: BRING ${/^[AEIOU]/.test(NAME[TRAITS[id].hunter]) ? 'AN' : 'A'} ${NAME[TRAITS[id].hunter]}`), h('p', {}, TRAITS[id].say),
         h('table', { class: 'binds foes' }, h('tbody', {}, wildlife.filter((k) => k.trait === id).map((k) => h('tr', {}, h('td', {}, k.name), h('td', {}, `${k.hp} HP`), h('td', {}, k.say)))))]),
       h('h3', {}, 'KAIJU'), h('p', {}, 'Every fifth wave brings one or more. Each has a temper, and the temper decides its class. The name over its health bar shows both.'),
     ];

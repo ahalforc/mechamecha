@@ -10,6 +10,7 @@ COPY packages/models-dreadnought/package.json packages/models-dreadnought/
 COPY packages/models-kaiju/package.json packages/models-kaiju/
 COPY packages/models-swarm/package.json packages/models-swarm/
 COPY packages/models-exo/package.json packages/models-exo/
+COPY packages/models-animech/package.json packages/models-animech/
 COPY packages/playground/package.json packages/playground/
 RUN npm ci --no-audit --no-fund
 

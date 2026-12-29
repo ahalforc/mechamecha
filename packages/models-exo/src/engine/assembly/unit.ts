@@ -389,8 +389,8 @@ export class Unit {
     }
     const led = this.cuts.size ? this.cutOf(j) : undefined;
     if (led) {
-      const { cut: { swing: { time, at }, age, flows }, keys, flip } = led, [i, t] = between(at, keys.length, age / time);
-      const want = (keys[i]! + (keys[i + 1]! - keys[i]!) * t) * flip;
+      const { cut: { swing: { time, at, relative }, age, flows }, keys, flip } = led, [i, t] = between(at, keys.length, age / time);
+      const want = (keys[i]! + (keys[i + 1]! - keys[i]!) * t) * flip + (relative ? target : 0);
       // A cut that follows another one starts from wherever that one left the arm.
       target += (want - target) * Math.min(1, flows ? 1 : age / JOIN, (time - age) / Math.min(LEAVE, time * 0.3));
       rate = Math.max(ease, 70);
@@ -443,16 +443,16 @@ export class Unit {
   /** Is the limb that holds this blade still in the middle of a cut, its own or one that the other hand leads? */
   busy({ inst: { limb } }: FxMount) {
     for (const { swing, age, limb: by } of this.cuts.values()) {
-      if (by === limb ? age < swing.time * 0.8 : by && by.def.kind === limb?.def.kind && Object.keys(swing.rest ?? {}).some((k) => k.replace(/^[LR]\./, '') in swing.limb)) return true;
+      if (by === limb || whole(swing) ? age < swing.time * 0.8 : by && by.def.kind === limb?.def.kind && Object.keys(swing.rest ?? {}).some((k) => k.replace(/^[LR]\./, '') in swing.limb)) return true;
     }
     return false;
   }
 
   /** Swings the limb that holds a blade: `swing`, or the next one that suits it. Returns the seconds until the blade comes through, for each time it does. */
   strike(blade: FxMount, swing?: Swing): number[] {
-    const { def: { style }, inst: { limb } } = blade, suits = swing ? [swing] : this.swings.filter((s) => !s.style || s.style === style), next = suits[this.strokes++ % suits.length];
-    if (!limb || !next) return [0];
-    this.act(next, limb);
+    const { def: { style }, inst: { limb, side } } = blade, suits = swing ? [swing] : this.swings.filter((s) => !s.style || s.style === style), next = suits[this.strokes++ % suits.length];
+    if (!next || (!limb && !whole(next))) return [0];
+    this.act(next, (!whole(next) && limb) || null, side);
     return (typeof next.hit === 'number' ? [next.hit] : next.hit).map((k) => k * next.time);
   }
 
@@ -505,6 +505,9 @@ export class Unit {
     return undefined;
   }
 }
+
+/** A bite or a sweep of the tail moves all of a unit, and leaves nothing to the limb that carries the blade. */
+const whole = (s: Swing) => !Object.keys(s.limb).length;
 
 function fixed<T extends THREE.Object3D>(o: T): T {
   o.matrixAutoUpdate = false;

@@ -83,7 +83,7 @@ describe('kaiju', () => {
 });
 
 describe('waves', () => {
-  const crews = [[], ...CRAFTS.map((c) => [c]), ['mecha', 'dreadnought'], CRAFTS, Array.from({ length: 24 }, (_, i) => CRAFTS[i % 4]!)].map((x) => crewOf(x as Craft[]));
+  const crews = [[], ...CRAFTS.map((c) => [c]), ['mecha', 'dreadnought'], CRAFTS, Array.from({ length: 24 }, (_, i) => CRAFTS[i % CRAFTS.length]!)].map((x) => crewOf(x as Craft[]));
 
   it('bring a kaiju every fifth time and never run out', () => {
     for (const crew of crews) for (let n = 1; n <= LAST_WAVE; n++) {

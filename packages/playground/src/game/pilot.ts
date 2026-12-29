@@ -55,6 +55,14 @@ export function tune(craft: Craft, s: Record<string, number>): Tuning {
     heft: clamp((stat('mass', 80) - 45) / 115, 0, 1),
     recharge: clamp(26 + stat('thrust', 80) * 0.09, 26, 52),
   };
+  // Teeth instead of a rifle. It runs faster than a mech boosts, and pays for that with a body that is hard to miss.
+  if (craft === 'animech') return {
+    hp: Math.round(560 + clamp(stat('armor', 150), 0, 400) * 2.35),
+    damage: 138 + clamp(stat('firepower', 150), 0, 320) * 0.42,
+    speed: clamp(14.2 + stat('mobility', 60) * 0.05 - Math.max(0, stat('mass', 90) - 90) * 0.02, 12.5, 20),
+    heft: clamp((stat('mass', 90) - 35) / 125, 0, 1),
+    recharge: clamp(25 + stat('thrust', 70) * 0.13, 28, 48),
+  };
   // Half the plate of a mech and a little less punch. In return nothing on the field keeps up with it. What the core has left after its guns goes into the thrusters.
   if (craft === 'exo') return {
     hp: Math.round(290 + clamp(stat('armor', 80), 0, 200) * 2.1),
@@ -82,9 +90,13 @@ export function tune(craft: Craft, s: Record<string, number>): Tuning {
 }
 
 /** Joints that walking and aiming need for themselves. Angles that were set by hand in the editor would lock them. */
-const DRIVEN = new Set(['hipPitch', 'hipRoll', 'hipTwist', 'knee', 'ankle', 'waistYaw', 'waistPitch', 'neckYaw', 'neckPitch']);
+const DRIVEN = new Set([
+  'hipPitch', 'hipRoll', 'hipTwist', 'knee', 'ankle', 'waistYaw', 'waistPitch', 'neckYaw', 'neckPitch',
+]);
+/** An animal runs with all of it. The head of a scythe also has a `headRoll`, and that one stays as it was set. */
+const WILD = new Set(['forePitch', 'foreRoll', 'foreKnee', 'foreAnkle', 'foreToe', 'toe', 'chest', 'chestYaw', 'rump', 'headPitch', 'headRoll', 'tailLift', 'flap', 'wingSweep', 'wingFold', 'wingTip']), HELD = /^(weapon|melee)\./;
 export function loosen(n: BlueprintNode): BlueprintNode {
-  const joints = Object.fromEntries(Object.entries(n.joints ?? {}).filter(([k]) => !DRIVEN.has(k)));
+  const joints = Object.fromEntries(Object.entries(n.joints ?? {}).filter(([k]) => !DRIVEN.has(k) && (HELD.test(n.part) || !WILD.has(k))));
   const children = n.children && Object.fromEntries(Object.entries(n.children).map(([k, c]) => [k, c && loosen(c)]));
   const { joints: _, ...rest } = n;
   return { ...rest, ...(Object.keys(joints).length ? { joints } : {}), ...(children ? { children } : {}) };
@@ -92,6 +104,9 @@ export function loosen(n: BlueprintNode): BlueprintNode {
 
 /** `widen` is how many degrees the picture opens up at full thrust, `lag` how many seconds the camera hangs behind. */
 export interface Following { height: number; distance: number; side: number; widen?: number; lag?: number }
+
+/** Where the wings of an animal are while it is on its feet. */
+export const FOLDED: Readonly<Record<string, number>> = { wingFold: 118, wingSweep: 58, flap: 34, wingTip: 0 };
 
 /** What the player should not feel in the way: guns that float and blades that stick out. */
 const LOOSE = new Set(['drone', 'gun', 'melee']);
@@ -143,11 +158,13 @@ export abstract class Pilot {
     this.hp = this.tuning.hp;
     this.actor = new Actor(view, registry);
     this.actor.scale = SIZE[craft];
-    this.actor.groundKinds = craft === 'mecha' ? ['leg', 'knee', 'pelvis'] : craft === 'exo' ? ['leg'] : [];
+    this.actor.groundKinds = craft === 'mecha' ? ['leg', 'knee', 'pelvis'] : craft === 'exo' ? ['leg'] : craft === 'animech' ? ['foreleg', 'hindleg'] : [];
     this.actor.pose.grounded = onFoot(craft);
     this.coat = view.coat(bp, root, rows);
     this.actor.build(root, this.coat.rowOf, { coat: this.coat, prepare });
-    this.actor.update(0.05, 0, { deploy: 0, aim: null, throttle: 0, power: 1, idle: false });
+    // Wings are measured the way they are carried, not spread out.
+    if (craft === 'animech') Object.assign(this.actor.pose.joints, FOLDED);
+    for (let i = craft === 'animech' ? 12 : 1; i; i--) this.actor.update(0.05, 0, { deploy: 0, aim: null, throttle: 0, power: 1, idle: false });
     // Drones come and go. The body is what is left when they are away.
     const { unit } = this.actor;
     this.box.setFromPoints(unit.instances.filter((i) => !LOOSE.has(i.def.kind)).flatMap((i) => unit.corners(i.path, false)));
@@ -164,7 +181,8 @@ export abstract class Pilot {
 
   /** Refreshes the balls that shots can hit. A ship takes them along when it banks. */
   placeBalls() {
-    if (onFoot(this.craft)) this.hull.forEach(({ at }, i) => this.balls[i]!.p.copy(this.pos).add(at));
+    if (this.craft === 'animech') { const s = Math.sin(this.heading), c = Math.cos(this.heading); this.hull.forEach(({ at }, i) => this.balls[i]!.p.set(this.pos.x + at.x * c + at.z * s, this.pos.y + at.y, this.pos.z - at.x * s + at.z * c)); }
+    else if (onFoot(this.craft)) this.hull.forEach(({ at }, i) => this.balls[i]!.p.copy(this.pos).add(at));
     else this.hull.forEach(({ at }, i) => this.balls[i]!.p.copy(at).applyMatrix4(this.actor.matrix));
   }
 
@@ -248,10 +266,11 @@ export interface Gait {
   /** Stiffness and loss of the springs that lean it, forward and to the side. */
   spring: readonly [number, number, number, number];
 }
+export type Walker = 'mecha' | 'animech' | 'exo';
 const MECH: Gait = { pace: 1, cadence: 9, stride: 1, prone: 26, climb: 0, spring: [95, 12, 80, 10] };
 
 export class MechPilot extends Pilot {
-  readonly craft: 'mecha' | 'exo';
+  readonly craft: Walker;
   readonly scale: number = 5;
   readonly camera: Following;
   /** Position in the walk cycle, in radians. One step is half a turn. */
@@ -294,7 +313,7 @@ export class MechPilot extends Pilot {
   /** On its way down with the blade first. Nothing but the ground, or somebody's back, ends it. */
   diving = false;
 
-  constructor(view: View, bp: Blueprint, prepare: (unit: Unit) => void, rows: number, craft: 'mecha' | 'exo' = 'mecha', protected carriage: Gait = MECH) {
+  constructor(view: View, bp: Blueprint, prepare: (unit: Unit) => void, rows: number, craft: Walker = 'mecha', protected carriage: Gait = MECH) {
     super(view, bp, craft, prepare, rows);
     this.craft = craft;
     const h = clamp(this.size.y, 8, 13), [stiff, loss, stiffY, lossY] = carriage.spring;

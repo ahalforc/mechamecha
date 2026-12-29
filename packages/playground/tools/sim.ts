@@ -3,7 +3,7 @@ import { resolve, type Blueprint } from '#engine';
 import { marksOf } from '../src/content/kaiju.ts';
 import { gripOn, powerOn, verdictOn } from '../src/content/matchups.ts';
 import type { Species } from '../src/content/wildlife.ts';
-import { Arsenal, addVulcans, type Gun, type Trigger, type Weapons } from '../src/game/arsenal.ts';
+import { Arsenal, outfit, type Gun, type Trigger, type Weapons } from '../src/game/arsenal.ts';
 import { aura } from '../src/game/auras.ts';
 import { board, walks } from '../src/game/board.ts';
 import { Cues } from '../src/game/cues.ts';
@@ -132,7 +132,7 @@ export class Page {
       fall: () => { g.pilot.hp = 0; g.pilot.alive = false; page.downs++; page.away = 6; },
     });
     put({ shots: new Shots(g as never), cues: new Cues(g as never) });
-    const pilot = board(view, craft, bp, craft === 'mecha' ? addVulcans : () => {}, 8);
+    const pilot = board(view, craft, bp, outfit(craft), 8);
     put({ pilot });
     put({ arsenal: arm(g as never, pilot, g as never) });
     this.g = g;

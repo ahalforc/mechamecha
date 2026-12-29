@@ -1,4 +1,5 @@
-import { arc, big, crack, m, schools, set, slam, spin, thrust, type Draft, type Moveset, type Style, type Temper } from './melee.ts';
+import { NATURE, wilds } from './beasts.ts';
+import { arc, big, crack, m, schools, set, slam, spin, thrust, type Draft, type Moveset, type Style, type Temper, type Wild } from './melee.ts';
 
 /**
  * What a blade does with SALVO when its build has no launchers.
@@ -269,16 +270,21 @@ export const BLADES: Record<string, Blade> = {
     moves: { light: [m('TIGER BITE', 'needles', { pace: 1.1 }), m('TEAR', 'backhand', { pace: 1.1 }), m('MAUL', 'scissor', { pace: 1.1 }), m('PIT FIGHT', 'cross2')], heavy: [m('POUNCE', 'fleche', { through: true, step: 58 }), m('DISEMBOWEL', 'cross2', { wave: true, pace: 0.85 }), m('MEAT GRINDER', 'drill', { step: 44, through: true })] },
   }),
   'melee.cestus': blade('CESTUS', 'heavy punches, strong stagger', { pace: 1.1, reach: 1.1, shock: 2, crit: 1.6, wave: { name: 'SHOCK PALM', way: 'shell', load: 4, big: 0.8 }, moves: { light: [m('JAB', 'lead', { step: 26 }), m('CROSS', 'cross', { step: 26 }), m('HOOK', 'hook', { step: 26 }), m('DOUBLE PALM', 'ram', { step: 34 })], heavy: [m('GATE BREAKER', 'ram', { step: 50, pace: 0.9 }), m('HUNDRED HANDS', 'barrage', { pace: 1.1 }), m('AXE KICK', 'stomp', { step: 34 }), m('SPINNING HEEL', 'heel', { step: 38 })] } }),
+
+  /* ---- what an animal has grown ---- */
+  ...Object.fromEntries(Object.entries(NATURE).map(([id, { title, say, ...o }]) => [id, blade(title, say, o)])),
 };
 
 const HANDS = blade('BRAWLER', 'punches and kicks, for builds without a blade', { shock: 1.3 }), known = new Map<string, Moveset>();
 
-export const bladeOf = (id: string | undefined, style: Style): Blade => (id ? BLADES[id] : undefined) ?? (style === 'fist' ? HANDS : { ...HANDS, title: schools[style].title, say: 'standard moves', shock: 1 });
+/** How somebody fights, with whatever they have. */
+const draftOf = (style: Style | Wild): Draft => (style in wilds ? wilds[style as Wild] : schools[style as Style]);
+export const bladeOf = (id: string | undefined, style: Style | Wild): Blade => (id ? BLADES[id] : undefined) ?? (style === 'fist' ? HANDS : { ...HANDS, title: draftOf(style).title, say: 'standard moves', shock: 1 });
 
 /** Everything that somebody with this blade can do. `style` is `twin` for somebody with one in each hand, and then both hands fight like that. */
-export function movesOf(id: string | undefined, style: Style, own: Style): Moveset {
+export function movesOf(id: string | undefined, style: Style | Wild, own: Style | Wild): Moveset {
   const key = `${id}/${style}`, b = bladeOf(id, style), pair = style !== own;
   let made = known.get(key);
-  if (!made) known.set(key, (made = set({ ...schools[style], ...(pair ? {} : b.moves), title: pair ? `TWIN ${b.title}S` : b.title }, b)));
+  if (!made) known.set(key, (made = set({ ...draftOf(style), ...(pair ? {} : b.moves), title: pair ? `TWIN ${b.title}S` : b.title }, b)));
   return made;
 }

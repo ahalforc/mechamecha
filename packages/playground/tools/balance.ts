@@ -1,5 +1,6 @@
 import { BLADES } from '../src/content/blades.ts';
 import { armed, bowOf, rackOf } from '../src/content/weapons.ts';
+import { onFoot } from '../src/game/hull.ts';
 import { catalogues, type Craft } from '../src/roster.ts';
 import { THREE, bench, dice, fight, preset, type Habits, type Post } from './sim.ts';
 
@@ -13,10 +14,10 @@ import { THREE, bench, dice, fight, preset, type Habits, type Post } from './sim
  *
  * `guns` also takes a share of the list, such as `guns mecha 2/4`, to run several side by side.
  */
-const CRAFTS = ['mecha', 'exo', 'dreadnought', 'swarm'] as const satisfies readonly Craft[];
+const CRAFTS = ['mecha', 'animech', 'exo', 'dreadnought', 'swarm'] as const satisfies readonly Craft[];
 const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), pad = (v: unknown, n: number) => String(v).padStart(n), crafts = (c?: string) => (c ? [c as Craft] : CRAFTS);
 /** Close, in the middle and far away, for each class. */
-const RANGES: Record<Craft, readonly [number, number, number]> = { mecha: [14, 40, 100], exo: [8, 24, 60], dreadnought: [45, 100, 180], swarm: [25, 45, 80] }, HEIGHT: Record<Craft, number> = { mecha: 6, exo: 1.2, dreadnought: 30, swarm: 9 };
+const RANGES: Record<Craft, readonly [number, number, number]> = { mecha: [14, 40, 100], animech: [14, 35, 90], exo: [8, 24, 60], dreadnought: [45, 100, 180], swarm: [25, 45, 80] }, HEIGHT: Record<Craft, number> = { mecha: 6, animech: 5, exo: 1.2, dreadnought: 30, swarm: 9 };
 
 /** A big one that stands there at three distances, a small one that runs across, and five in a heap. */
 function targets(craft: Craft): [string, Post[]][] {
@@ -54,14 +55,14 @@ function builds(craft: Craft) {
   for (const bp of catalogues[craft].presets) {
     dice(3);
     const of = (press: 'main' | 'salvo' | 'melee' | 'special', posts = mid) => { const b = bench(craft, bp, { press, posts, seconds: 28 }), v = b.total / b.page.pilot.tuning.damage; b.page.dispose(); return pad(v.toFixed(2), 5); };
-    const { page } = bench(craft, bp, { press: 'main', posts: mid, seconds: 0.1 }), t = page.pilot.tuning, foot = craft === 'mecha' || craft === 'exo';
+    const { page } = bench(craft, bp, { press: 'main', posts: mid, seconds: 0.1 }), t = page.pilot.tuning, foot = onFoot(craft);
     console.log(`  ${bp.name.padEnd(20)} hp ${pad(t.hp, 5)}  damage ${pad(t.damage.toFixed(0), 4)}  speed ${pad(t.speed.toFixed(1), 5)}  | main ${of('main')}  salvo ${of('salvo')} every ${page.arsenal.pause.salvo.toFixed(1)}s  ${foot ? `blade ${of('melee', close)}` : `special ${of('special')} every ${page.arsenal.pause.special.toFixed(0)}s`}`);
     page.dispose();
   }
 }
 
 const WAYS: Record<Craft, [string, Partial<Habits>][]> = {
-  mecha: [['guns', { keep: 45, blades: false }], ['mixed', { keep: 28 }], ['blades', { keep: 4, guns: false, salvos: false }]], exo: [['guns', { keep: 26, blades: false }], ['mixed', { keep: 22 }], ['blades', { keep: 4, guns: false, salvos: false }]], dreadnought: [['ship', {}]], swarm: [['swarm', {}]],
+  mecha: [['guns', { keep: 45, blades: false }], ['mixed', { keep: 28 }], ['blades', { keep: 4, guns: false, salvos: false }]], animech: [['guns', { keep: 40, blades: false }], ['mixed', { keep: 20 }], ['blades', { keep: 4, guns: false, salvos: false }]], exo: [['guns', { keep: 26, blades: false }], ['mixed', { keep: 22 }], ['blades', { keep: 4, guns: false, salvos: false }]], dreadnought: [['ship', {}]], swarm: [['swarm', {}]],
 };
 function fights(craft: Craft, level: number, n: number, way?: string) {
   for (const [name, habits] of WAYS[craft].filter(([w]) => !way || w === way)) {
@@ -75,7 +76,7 @@ function fights(craft: Craft, level: number, n: number, way?: string) {
 
 export function main([what = 'guns', ...rest]: string[]) {
   if (what === 'guns') crafts(rest[0]).filter((c) => c !== 'swarm').forEach((c) => guns(c, rest[1]));
-  else if (what === 'blades') (rest[0] ? [rest[0] as Craft] : (['mecha', 'exo'] as const)).forEach(blades);
+  else if (what === 'blades') (rest[0] ? [rest[0] as Craft] : (['mecha', 'animech', 'exo'] as const)).forEach(blades);
   else if (what === 'builds') crafts(rest[0]).forEach(builds);
   else if (what === 'fights') crafts(rest[2]).forEach((c) => fights(c, Number(rest[0] ?? 5), Number(rest[1] ?? 6), rest[3]));
   else console.log('guns, blades, builds or fights?');

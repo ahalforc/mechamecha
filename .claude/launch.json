@@ -6,6 +6,7 @@
     { "name": "playground", "runtimeExecutable": "npm", "runtimeArgs": ["run", "playground"], "port": 5183 },
     { "name": "models-kaiju", "runtimeExecutable": "npm", "runtimeArgs": ["run", "kaiju"], "port": 5184 },
     { "name": "models-swarm", "runtimeExecutable": "npm", "runtimeArgs": ["run", "swarm"], "port": 5185 },
-    { "name": "models-exo", "runtimeExecutable": "npm", "runtimeArgs": ["run", "exo"], "port": 5186 }
+    { "name": "models-exo", "runtimeExecutable": "npm", "runtimeArgs": ["run", "exo"], "port": 5186 },
+    { "name": "models-animech", "runtimeExecutable": "npm", "runtimeArgs": ["run", "animech"], "port": 5187 }
   ]
 }

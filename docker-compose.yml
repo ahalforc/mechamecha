@@ -34,3 +34,8 @@ services:
     build: { context: ., target: viewer, args: { PACKAGE: models-exo } }
     ports: ["6006:80"]
     restart: unless-stopped
+
+  animech:
+    build: { context: ., target: viewer, args: { PACKAGE: models-animech } }
+    ports: ["6007:80"]
+    restart: unless-stopped

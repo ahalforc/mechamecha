@@ -67,6 +67,17 @@ export const CONTROLS: Record<Craft, readonly Section[]> = {
     { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'RT', 'FIRE', 'Main guns. J works too', 'guns'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Missiles, or a special cut if the build has no launchers. R works too', 'missiles'), ...MELEE] },
     SHIELD, GENERAL,
   ],
+  animech: [
+    { name: 'MOVEMENT', binds: [
+      bind('W A S D', 'left stick', 'left stick', 'Run. It goes nose first, and the camera is free to look elsewhere', 'run'), LOOK,
+      bind('SHIFT', 'LB', 'DASH', 'Tap to pounce, hold to gallop. A gallop costs no energy and runs small enemies over', 'pounce, gallop'),
+      bind('SPACE', 'A / RB', 'UP', 'Leap. Out of a gallop it goes far. Hold it to stay up on boosters, press it against a wall to kick off', 'leap'),
+      bind('SPACE with wings', 'A / RB with wings', 'UP', 'Hold to climb, let go to glide. Gliding is free'), bind('SHIFT with wings', 'LB with wings', 'DASH', 'Hold in the air to fly to where you look'),
+      bind('C', 'B / L3', 'DOWN', 'Drop faster'),
+    ] },
+    { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'RT', 'FIRE', 'Main guns. The body turns to the target as far as its way allows. J works too', 'guns'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Missiles, or a special attack if the build has no launchers. R works too', 'missiles'), ...MELEE] },
+    SHIELD, GENERAL,
+  ],
   exo: [
     { name: 'MOVEMENT', binds: [
       bind('W A S D', 'left stick', 'left stick', 'Move', 'move'), LOOK, bind('SHIFT', 'LB', 'DASH', 'Tap to dash, hold to sprint. A sprint carries you along walls and up them', 'dash'),

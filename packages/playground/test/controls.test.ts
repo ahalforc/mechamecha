@@ -19,7 +19,7 @@ describe('the controls page', () => {
   });
 
   it('has a combo for every move of every weapon', () => {
-    for (const craft of ['mecha', 'exo'] as const) for (const id of Object.keys(BLADES)) {
+    for (const craft of ['mecha', 'animech', 'exo'] as const) for (const id of Object.keys(BLADES)) {
       const { registry } = catalogues[craft];
       if (!registry.get(id)) continue;
       const style = registry.template(id).fx.find((f) => f.def.kind === 'muzzle' && f.def.shot === 'slash')?.def.style as Style | undefined;

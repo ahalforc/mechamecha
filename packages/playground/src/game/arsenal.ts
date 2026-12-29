@@ -7,11 +7,13 @@ import type { Foe } from './foes.ts';
 import type { Game } from './game.ts';
 import { Melee } from './melee.ts';
 import { ExoPilot } from './exo.ts';
+import { onFoot } from './hull.ts';
 import { Halo } from './halo.ts';
 import type { MechPilot, ShipPilot } from './pilot.ts';
 import { lob } from './hit.ts';
 import { across, lightning, shine } from './ray.ts';
 import type { Extra } from './shots.ts';
+import type { Craft } from '../roster.ts';
 import type { SoundName } from './sound.ts';
 
 export type Battery = 'main' | 'salvo' | 'blade' | 'flak' | 'prow';
@@ -80,14 +82,15 @@ const shotsPerSecond = (unit: Unit) => {
   return n;
 };
 
-/** A mech that only has a sword, or one slow cannon, gets a pair of small guns in its head. */
-export function addVulcans(unit: Unit) {
+/** A mech that only has a sword, or one slow cannon, gets a pair of small guns in its head. So does an animal that only has teeth, next to its cheeks. */
+function addVulcans(unit: Unit) {
   if (shotsPerSecond(unit) >= 2.5) return;
   const head = unit.instances.find((i) => i.def.kind === 'head') ?? unit.instances[0], bone = head?.bones[0];
   if (!head || !bone) return;
-  for (const [i, x] of [0.36, -0.36].entries()) {
+  const [wide, high, ahead] = unit.instances.some((i) => i.def.kind === 'beast') ? [0.95, 0.25, 0.7] : [0.36, 0.35, 0.6];
+  for (const [i, x] of [wide, -wide].entries()) {
     const object = new THREE.Object3D();
-    object.matrix.makeTranslation(x, 0.35, 0.6);
+    object.matrix.makeTranslation(x, high, ahead);
     object.matrixAutoUpdate = object.matrixWorldAutoUpdate = false;
     bone.object.add(object);
     const def: FxMount['def'] = { kind: 'muzzle', shot: 'shell', rate: 5, delay: i * 0.1, size: 0.32, len: 1, color: 'energy' };
@@ -95,6 +98,9 @@ export function addVulcans(unit: Unit) {
     head.fx.push({ def, object, inst: head, bone });
   }
 }
+
+/** What a machine gets before its guns are counted. */
+export const outfit = (craft: Craft): ((unit: Unit) => void) => (craft === 'mecha' || craft === 'animech' ? addVulcans : () => {});
 
 export interface Trigger {
   main: boolean;
@@ -202,7 +208,7 @@ export class Arsenal implements Weapons {
     if (this.ship && !this.guns.salvo.length) this.guns.salvo.push(...this.guns.flak.filter((x) => x.mount.inst.def.kind === 'escort').map((x): Gun => ({ ...x, kind: 'homing', battery: 'salvo', size: 0.9, rack: rackOf('fighters', 'homing') })));
     this.arrange();
     const { main, salvo, blade } = this.guns;
-    if (pilot.craft === 'mecha' || pilot.craft === 'exo') this.melee = new Melee(g, pilot, by, blade, new Set([...main, ...salvo].flatMap((x) => (x.arm ? [x.arm] : []))));
+    if (onFoot(pilot.craft)) this.melee = new Melee(g, pilot as MechPilot, by, blade, new Set([...main, ...salvo].flatMap((x) => (x.arm ? [x.arm] : []))));
     if (this.melee && !salvo.length) this.pause.salvo = this.melee.kind.wave.load;
   }
 
@@ -212,7 +218,7 @@ export class Arsenal implements Weapons {
     return {
       mount, kind, battery: batteryOf(kind, partKind, this.ship), fire, rack: rackOf(id, kind), bow: bowOf(id), extra: { crit: fire.crit, shock: fire.shock, burn: fire.burn, chain: fire.chain, pull: fire.pull, color },
       each: fire.rate ?? num(def.rate, 1), rate: paceOf(fire, fire.rate ?? num(def.rate, 1)), delay: num(def.delay, 0), size: kind === 'slash' ? num(def.len, 5) : num(def.size, 1), damage: 0, next: 0, full: fire.clip, burst: 0, spin: 0,
-      folds: inst.joints.some((j) => j.def.deploy !== undefined), arm: !this.ship && limb?.def.kind === 'arm' ? (inst.side as 'L' | 'R') || null : null, color,
+      folds: inst.joints.some((j) => j.def.deploy !== undefined), arm: !this.ship && this.pilot.craft !== 'animech' && limb?.def.kind === 'arm' ? (inst.side as 'L' | 'R') || null : null, color,
     };
   }
 
@@ -242,13 +248,13 @@ export class Arsenal implements Weapons {
   get flair() { return this.melee?.flair ?? null; }
   get ready(): [number, number] { return [this.bearing, this.guns.main.length]; }
   get sheet() {
-    const { guns: { main, salvo, flak, prow }, names } = this, out: [string, string][] = [];
+    const { guns: { main, salvo, flak, prow }, names, pilot } = this, out: [string, string][] = [];
     if (this.halo) {
       const { pods } = this.halo, cold = pods.filter((p) => !p.live).length;
       if (pods.length) out.push(['HALO', cold ? `${pods.length - cold} of ${count(pods.length, 'gun')} run, the core cannot feed more` : `${count(pods.length, 'gun')}, all fed by the core`]);
     }
     out.push(...this.lines(main, 1, (x) => `${x.fire.say}. ${reachOf(x.fire)}`));
-    if (!salvo.length && this.hasSalvo) out.push([names.salvo, `fired from the blade. ${this.pause.salvo} s`]);
+    if (!salvo.length && this.hasSalvo) out.push([names.salvo, `${pilot.craft === 'animech' ? 'let out in one go' : 'fired from the blade'}. ${this.pause.salvo} s`]);
     out.push(...this.lines(salvo, 1, (x) => `${x.rack.say}. ${Math.round(x.rack.load * 10) / 10} s`));
     out.push([names.special, this.melee ? `${this.melee.kind.say}. ${this.melee.set.all.length - 1} moves` : prow.length ? prow[0]!.bow.say : 'all batteries at once']);
     if (flak.length) out.push(['FLAK', `${count(flak.length, 'barrel')}, automatic`]);
@@ -300,7 +306,8 @@ export class Arsenal implements Weapons {
     const up = this.since < 0.9 ? 1 : 0;
     pilot.arms.L = main.some((x) => x.arm === 'L') ? up : 0;
     pilot.arms.R = main.some((x) => x.arm === 'R') ? up : 0;
-    const limit = this.ship ? 0.62 : this.halo ? 0.5 : 0.85;
+    // An animal cannot run sideways, so what sits on it turns further than what a mech carries.
+    const limit = this.ship ? 0.62 : this.halo ? 0.5 : pilot.craft === 'animech' ? 1.25 : 0.85;
     // Batteries that cannot see the target give their power to those that can. Two ships with the same guns hurt the same, wherever those sit.
     const all = this.broadside > 0, route = all ? BROADSIDE.power : this.ship ? Math.min(1.8, 1 / this.loaded) : 1;
     let seeing = 0, total = 0, nth = 0;

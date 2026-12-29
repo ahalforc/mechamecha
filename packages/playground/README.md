@@ -1,7 +1,8 @@
 # playground
 
-An online co-op game for up to 24 players. Join with a name, pick a mech from `models-mecha`, an exo from `models-exo`, a
-ship from `models-dreadnought` or a drone swarm from `models-swarm`, and fight waves of monsters in a city.
+An online co-op game for up to 24 players. Join with a name, pick a mech from `models-mecha`, an animal from
+`models-animech`, an exo from `models-exo`, a ship from `models-dreadnought` or a drone swarm from `models-swarm`, and fight
+waves of monsters in a city.
 
 Every fifth wave brings kaiju, generated from the parts of `models-kaiju`: one up to wave 10, two up to wave 20, and one more
 for every ten waves after that, up to ten in wave 100. After wave 100 the count goes back to wave 1. After each kaiju wave
@@ -47,6 +48,7 @@ What a build can do depends on its parts and stats:
 | missile racks | the salvo. A build without racks fires a cutting wave from its blade, a carrier launches its fighters |
 | floating guns, core | the guns of an exo. The core has an `output` and each gun draws `power` from it, from the top mounts down. Guns without power do not fire. Leftover power speeds up recharging |
 | blades | the melee moves of a mech or exo, see below. Without a blade it uses fists |
+| teeth, claws, horns, tail, wings | the melee moves of an animal, see below. Wings also let it fly |
 | prow weapon | one very big shot. A ship without one fires a broadside |
 | drones | the weapons of a swarm. Depending on the part they shoot, ram, cut or block shots |
 | emitter | the formation of a swarm: spear, gate, nova or hammer |
@@ -54,24 +56,24 @@ What a build can do depends on its parts and stats:
 | shield parts | the kind of shield and how much it blocks, see below |
 | flak, escorts | shoot on their own and stop some incoming shots |
 | `armor`, `mobility`, `thrust` | HP, speed, energy recharge |
-| `mass` | weight. Light machines accelerate, turn, dash and jump better. Heavy ones are harder to interrupt, and a heavy mech damages small monsters by landing on them |
+| `mass` | weight. Light machines accelerate, turn, dash and jump better. Heavy ones are harder to interrupt, and a heavy mech or animal damages small monsters by landing on them |
 
 ## Controls
 
 The CONTROLS button on the join screen, in the hangar and in the menu opens a page with all keys, the combo list of every melee
 weapon, the enemy classes and the shields. Its texts are in `content/controls.ts`.
 
-| input | mech | exo | ship | swarm |
-| --- | --- | --- | --- | --- |
-| `W` `A` `S` `D` | move | move | throttle and turn | throttle and turn |
-| mouse | aim | aim | aim | aim |
-| left click, `J` | main guns | floating guns | batteries | hold to send the drones out |
-| right click, `R` | missiles or cutting wave | missiles or cutting wave | missiles or fighters | seven drones dive and explode |
-| `E` | light attack, hold for the combo | light attack, hold for the combo | prow gun or broadside | formation |
-| `F` | heavy attack | heavy attack | | |
-| `V` | shield | shield | shield | shield |
-| `Shift` | dash, hold to boost | dash, hold to sprint. In the air: dash and fly where you look | afterburner | afterburner |
-| `Space` `C` | jump, hold to fly; drop | jump, hop, hold to rise; slide, drop | climb, dive | climb, dive |
+| input | mech | animech | exo | ship | swarm |
+| --- | --- | --- | --- | --- | --- |
+| `W` `A` `S` `D` | move | run | move | throttle and turn | throttle and turn |
+| mouse | aim | aim | aim | aim | aim |
+| left click, `J` | main guns | main guns | floating guns | batteries | hold to send the drones out |
+| right click, `R` | missiles or cutting wave | missiles or special attack | missiles or cutting wave | missiles or fighters | seven drones dive and explode |
+| `E` | light attack, hold for the combo | light attack, hold for the combo | light attack, hold for the combo | prow gun or broadside | formation |
+| `F` | heavy attack | heavy attack | heavy attack | | |
+| `V` | shield | shield | shield | shield | shield |
+| `Shift` | dash, hold to boost | pounce, hold to gallop. With wings, in the air: fly where you look | dash, hold to sprint. In the air: dash and fly where you look | afterburner | afterburner |
+| `Space` `C` | jump, hold to fly; drop | leap, hold for boosters or to climb on wings; drop | jump, hop, hold to rise; slide, drop | climb, dive | climb, dive |
 
 `Q` starts overdrive once SYNC is full: nine seconds of much higher damage and faster reloads. `B` opens the hangar, `Tab` shows
 the scores, `M` mutes, `Esc` opens the menu with aim speed, sound, frame rate, detail and touch controls. The game keeps
@@ -124,6 +126,23 @@ attacker takes some. Everybody has a small emergency field. Shield parts on the 
 
 Which part makes which shield is listed in `content/shields.ts`.
 
+### Moving an animal
+
+An animal has about the HP and damage of a mech, runs about 40% faster and gallops for free. In return its body is long and easy
+to hit, and it has fewer guns that reach far. It runs nose first, and turns to its target only as far as its way allows.
+
+| input | what happens |
+| --- | --- |
+| `Shift` | a pounce in the direction of the keys. Heavy animals charge along the ground instead |
+| `Shift` held | a gallop, almost twice as fast. It costs no energy, and small monsters in the way are run over |
+| `Space` | a leap, higher the longer it is held. Out of a gallop it goes far. Held in the air, boosters keep it up for a while |
+| `Space` at a wall | kicks off |
+| `Space` held, with wings | climbs. Let go to glide, which is free |
+| `Shift` held in the air, with wings | flies to where you look |
+| `C` in the air | drops faster |
+
+The numbers are at the top of `src/game/animech.ts`.
+
 ### Moving an exo
 
 An exo is as tall as two people, has about half the HP of a mech and does a little less damage. It survives by moving.
@@ -161,6 +180,10 @@ twinblades and polearms have a move that throws the weapon and calls it back.
 
 Every weapon also has its own speed, reach, moves and cutting wave, set in `content/blades.ts`.
 
+An animal has no hands, so it fights with what has grown on it. There are nine schools: claws, fangs, horns, tusks, beak, tail,
+talons, wings and side blades. If a build has several, the most striking one decides: side blades first, then tail, horns, tusks, wings,
+beak, talons, fangs and claws. The keys are the same. These moves are in `content/beasts.ts`.
+
 The pale end of the HP bar is damage you can win back: land melee hits before it fades.
 
 ### Guns
@@ -173,12 +196,13 @@ lightning, piercing, fire. The hangar describes each one in a line. Hold the but
 Every monster belongs to a class, and each class is weak to one kind of machine. The numbers are damage multipliers, set in
 `content/matchups.ts`. Against bosses they count for half. The lock-on bracket shows the class and the multiplier.
 
-| class | monsters | mech | exo | ship | swarm |
-| --- | --- | --- | --- | --- | --- |
-| NIMBLE | wraith, flicker | x0.95, hard to hit | x1.35, easy to hit | x0.7, hard to hit | x0.9, hard to hit |
-| ARMORED | brute, scarab | x1.5 | x0.55 | x0.95 | x0.5 |
-| FORTRESS | spitter, rampart, colossus | x0.65 | x0.45 | x1.7 | x0.5 |
-| CLUSTER | skitter, hive, leviathan | x0.6 | x0.85 | x0.45 | x1.6 |
+| class | monsters | mech | animech | exo | ship | swarm |
+| --- | --- | --- | --- | --- | --- | --- |
+| NIMBLE | wraith, flicker | x0.95, hard to hit | x1, a bit hard to hit | x1.35, easy to hit | x0.7, hard to hit | x0.9, hard to hit |
+| ARMORED | brute, scarab | x1.5 | x0.9 | x0.55 | x0.95 | x0.5 |
+| FORTRESS | spitter, rampart, colossus | x0.65 | x0.7 | x0.45 | x1.7 | x0.5 |
+| CLUSTER | skitter, hive, leviathan | x0.6 | x0.8 | x0.85 | x0.45 | x1.6 |
+| FERAL | jackal, razorback | x0.95 | x1.5 | x0.8 | x0.55 | x0.75 |
 
 Glowing weak spots take double damage. Green cells repair.
 
@@ -217,7 +241,8 @@ src/
   content/      monsters, kaiju, waves, cities, sectors: mostly numbers, the place to start tuning
     weapons.ts  every gun, launcher, prow and drone: rhythm, range, spread, what it does besides hitting
     blades.ts   every blade: its moves, pace, reach and wave
-    matchups.ts the four enemy classes and what each machine does to them
+    matchups.ts the five enemy classes and what each machine does to them
+    beasts.ts   the same for animals: their schools, and what every set of teeth, horns or claws makes of them
     shields.ts  the shields, and which part makes which
     controls.ts the key lists for the help page and the HUD
     melee.ts    the schools that the blades start from: which moves there are, how fast, how far, how hard
@@ -239,6 +264,7 @@ src/
     shield.ts   the shield: charge, blocking, parry
     edge.ts     the edge of the map
     pilot.ts  arsenal.ts    how machines move, and their weapons
+    animech.ts  how an animal moves
     exo.ts      how an exo moves
     halo.ts  power.ts    the guns that float around it, and what its core can feed
     melee.ts    which blow comes next, how it gets there, and what it hits
@@ -251,7 +277,7 @@ src/
     pace.ts     frame rate limit, and lower detail for slow computers
   ui/           hangar, workshop, controls page, touch controls, controllers and head-up display
   engine/       copy of the shared engine       } made by `npm run engine:sync` in the root,
-  models/       copies of the five catalogues  } so edit the originals instead
+  models/       copies of the six catalogues   } so edit the originals instead
 tools/
   bots.ts       simulated players
   sim.ts        a whole fight without a screen: the real machines, weapons and battle, and players who dodge most of the time

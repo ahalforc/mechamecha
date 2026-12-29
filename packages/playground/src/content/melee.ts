@@ -1,4 +1,12 @@
-import { STYLES, clips, type ClipName, type Style } from '../models/mecha/content/swings.ts';
+import type { Swing } from '#engine';
+import { clips as natural, crash, roar, stoop, type Style as Wild } from '../models/animech/content/swings.ts';
+import { STYLES, clips as arms, type ClipName as ArmClip, type Style } from '../models/mecha/content/swings.ts';
+
+/** What animals do with their whole body. Some of it is called the same as something that arms do, so it all goes by `beast.` and its name. */
+const wild = { ...natural, roar, stoop, crash };
+type WildClip = keyof typeof wild;
+export type ClipName = ArmClip | `beast.${WildClip}`;
+export const clips = { ...arms, ...Object.fromEntries(Object.entries(wild).map(([name, swing]) => [`beast.${name}`, swing])) } as Record<ClipName, Swing>;
 
 /**
  * What a blow reaches.
@@ -73,7 +81,7 @@ export const arc = (tilt: number, way: 1 | -1 = 1, reach = 1): B => ({ shape: 'a
 export const thrust = (reach = 1): B => ({ shape: 'thrust', tilt: 0, way: 1, reach });
 export const spin = (reach = 1, tilt = 0): B => ({ shape: 'spin', tilt, way: 1, reach });
 export const slam = (reach = 1): B => ({ shape: 'slam', tilt: -1.5, way: 1, reach });
-const punch = (way: 1 | -1 = 1, tilt = 0): B => ({ shape: 'punch', tilt, way, reach: 1 });
+export const punch = (way: 1 | -1 = 1, tilt = 0): B => ({ shape: 'punch', tilt, way, reach: 1 });
 export const crack = (tilt: number, way: 1 | -1 = 1, reach = 1): B => ({ shape: 'crack', tilt, way, reach });
 /** A blow that counts for more than the others of its move. */
 export const big = (b: B, share = 2.5): B => ({ ...b, share });
@@ -93,6 +101,18 @@ const CUTS: Record<ClipName, readonly B[]> = {
   saw: [thrust(0.8), thrust(0.8), thrust(0.8), thrust(0.8), big(arc(-1.4), 2)], volley: [thrust(), thrust(), big(thrust(1.1), 1.8)], bore: [thrust(0.8), thrust(0.85), thrust(0.9), thrust(0.95), big(thrust(1.2), 2.5)], rocket: [spin(), spin(1.1), big(slam(1.35), 2)],
   bunker: [punch(), big(punch(), 3.5)], maul: [arc(-1.5)], fleche: [thrust(1.5)], swat: [arc(-0.05, 1, 1.1)], gaff: [thrust(1.2), big(arc(-1.5, 1, 1.15), 2)], zanshin: [arc(0.12, -1, 1.2), big(arc(-0.8, 1, 1.45), 3)],
   needles: [thrust(), thrust(), thrust(), thrust(), thrust(), big(thrust(1.25), 3)], hew: [arc(-1.05, 1, 1.05), big(arc(-2.1, 1, 1.1), 1.4)], roll: [punch(), arc(0.05, -1), big(spin(1.05), 1.8)], ram: [punch()],
+
+  /* -- and those of an animal -- */
+  'beast.rake': [arc(-0.7, 1, 1.05)], 'beast.maul': [slam(1.05)], 'beast.pounce': [arc(-1.5, 1, 1.15)],
+  'beast.chomp': [punch()], 'beast.shake': [punch(), punch(-1), big(punch(), 1.6)],
+  'beast.gore': [arc(-1.4, -1, 1.1)], 'beast.hook': [arc(0.15), arc(0.15, -1)], 'beast.ram': [thrust(0.95), big(thrust(1.2), 2)],
+  'beast.tusks': [arc(-1.2, -1, 1.1)], 'beast.trunk': [crack(0.05, -1, 1.1)], 'beast.stomp': [slam(1.35)],
+  'beast.stab': [thrust(0.95)], 'beast.peck': [thrust(0.8), thrust(0.8), big(thrust(1), 1.6)],
+  'beast.lash': [arc(0.1, 1, 1.2)], 'beast.spin': [spin(), spin(1.1)], 'beast.slam': [slam(1.25)],
+  'beast.kick': [arc(-1.2)], 'beast.bicycle': [arc(-1.2), arc(-1.35)], 'beast.somersault': [arc(-1.45, -1, 1.15)],
+  'beast.shear': [arc(0, 1, 1.1)], 'beast.corkscrew': [spin(0.9, 0.4), spin(1, 0.4)],
+  'beast.pass': [arc(0.05, -1, 1.25)], 'beast.reel': [spin(1.05), spin(1.15)],
+  'beast.roar': [spin(1.2)], 'beast.stoop': [thrust(0.6)], 'beast.crash': [slam(1.25)],
 };
 
 /** Seconds of the main guns that a second of melee is worth, by what kind of move it is. What is hard to land, or ends a run, is worth more. */
@@ -113,11 +133,11 @@ function make(s: Spec, kind: keyof typeof WORTH, { pace, worth }: Temper): Move 
   return { name: s.name, clip: s.clip, time, next, blows, power: next * WORTH[kind] * risk * worth, heavy, step: s.step ?? (heavy ? 30 : 22), rise: s.rise ?? 0, through: s.through ?? false, wave: s.wave ?? false, thrown: s.thrown ?? false, quirk: s.quirk ?? null };
 }
 
-export interface Draft { title: string; reach?: number; light: Spec[]; heavy: Spec[]; air: Spec[]; airHeavy: Spec; dash: Spec; rise: Spec; dive?: string; land?: Spec }
+export interface Draft { title: string; reach?: number; light: Spec[]; heavy: Spec[]; air: Spec[]; airHeavy: Spec; dash: Spec; rise: Spec; dive?: string; land?: Spec; /** How somebody without arms comes down, and lands. */ fall?: readonly [down: ClipName, land: ClipName] }
 export function set(d: Draft, t: Temper = { pace: 1, reach: 1, worth: 1 }): Moveset {
-  const move = (s: Spec, kind: keyof typeof WORTH) => make(s, kind, t);
+  const move = (s: Spec, kind: keyof typeof WORTH) => make(s, kind, t), [down, ground] = d.fall ?? ['perch', 'crash'];
   const light = d.light.map((s, i) => move(s, i === d.light.length - 1 ? 'end' : 'light')), heavy = d.heavy.map((s) => move(s, 'heavy')), air = d.air.map((s) => move(s, 'air'));
-  const airHeavy = move(d.airHeavy, 'airHeavy'), dash = move(d.dash, 'dash'), rise = move({ rise: 23, step: 8, ...d.rise }, 'rise'), dive = move(m(d.dive ?? 'DIVE', 'perch'), 'dive'), land = move({ step: 0, ...(d.land ?? m(d.dive ?? 'DIVE', 'crash')) }, 'land');
+  const airHeavy = move(d.airHeavy, 'airHeavy'), dash = move(d.dash, 'dash'), rise = move({ rise: 23, step: 8, ...d.rise }, 'rise'), dive = move(m(d.dive ?? 'DIVE', down), 'dive'), land = move({ step: 0, ...(d.land ?? m(d.dive ?? 'DIVE', ground)) }, 'land');
   return { title: d.title, reach: (d.reach ?? 1) * t.reach, light, heavy, air, airHeavy, dash, rise, dive, land, all: [...light, ...heavy, ...air, airHeavy, dash, rise, dive, land] };
 }
 
@@ -207,4 +227,4 @@ export const schools: Record<Style, Draft> = {
 };
 /** The schools as they are, before any weapon has changed them. */
 export const movesets = Object.fromEntries(STYLES.map((s) => [s, set(schools[s])])) as Record<Style, Moveset>;
-export { STYLES, clips, type ClipName, type Style };
+export { STYLES, type Style, type Wild };

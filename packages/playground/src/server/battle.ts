@@ -90,7 +90,7 @@ class Lure implements Prey {
 }
 
 /** They have to touch somebody to hurt them, so a ship is out of their reach. */
-const BITERS = new Set(['skitter', 'brute', 'scarab']);
+const BITERS = new Set(['skitter', 'brute', 'scarab', 'jackal', 'razorback']);
 
 /** Seconds of calm after a wave, and after a kaiju, when everybody moves on to the next front. */
 const CALM = 6, MARCH = 9;
@@ -501,7 +501,7 @@ export class Battle implements Arena {
 }
 
 /** The most integrity that the best real machines have. */
-const TOUGHEST: Record<Craft, number> = { mecha: 1615, exo: 710, dreadnought: 5850, swarm: 1425 };
+const TOUGHEST: Record<Craft, number> = { mecha: 1615, animech: 1500, exo: 710, dreadnought: 5850, swarm: 1425 };
 
 /** Checks a machine that somebody wants to bring. A made-up one can be no stronger than the best real ones. */
 function readMachine(m: unknown): Machine | null {

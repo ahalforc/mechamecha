@@ -272,6 +272,102 @@ const scarab: Brain = (f, dt, g) => {
   }
 };
 
+/** Runs around its prey until it is behind it, and there are always others doing the same. */
+const jackal: Brain = (f, dt, g) => {
+  const p = f.prey, { d, x, z } = toPrey(f), high = altitude(g, p), way = f.seed % 2 < 1 ? 1 : -1;
+  const run = (v: number) => {
+    f.gait += v * dt * 0.62;
+    const go = min(1, v / 7), a = f.gait;
+    f.set('foreL', -4 - sin(a) * 44 * go); f.set('foreR', -4 - sin(a + 0.7) * 44 * go); f.set('pawL', 8 - max(0, cos(a)) * 62 * go); f.set('pawR', 8 - max(0, cos(a + 0.7)) * 62 * go);
+    f.set('hindL', -20 - sin(a + 2.9) * 42 * go); f.set('hindR', -20 - sin(a + 3.5) * 42 * go); f.set('hockL', 30 + max(0, cos(a + 2.9)) * 54 * go); f.set('hockR', 30 + max(0, cos(a + 3.5)) * 54 * go);
+    f.set('pitch', cos(a + 0.4) * 7 * go); f.set('rise', max(0, sin(a - 0.5)) * 0.5 * go); f.set('tail', -6 + sin(a) * 12 * go); f.set('head', 4 - cos(a) * 6 * go);
+  };
+  if (f.state === 'arrive') { run(0); f.set('pitch', -34 * (1 - emerge(f, g, 4, 0.7))); return; }
+  if (f.state === 'chase') {
+    // Around, a little closer every time, and in as soon as nobody is looking.
+    const near = clamp((d - 15) / 12, -0.7, 1), side = d > 34 ? 0.15 : 0.9 * way;
+    const l = Math.hypot(near, side) || 1, v = walk(f, dt, g, (x * near + z * side) / l, (z * near - x * side) / l, f.kind.speed);
+    f.face(tmp.copy(f.pos).add(f.vel), 7, dt);
+    run(v); f.set('jaw', 12);
+    if (f.calm <= 0 && p.alive && d < 24 && high < 12 && g.biting < g.bites) f.go('wind', 'leap');
+    else if (f.calm <= 0 && p.alive && d < 46 && high >= 12) f.go('wind', 'throw');
+  } else if (f.state === 'wind') {
+    f.face(p.pos, 12, dt); walk(f, dt, g, 0, 0, 0, 9);
+    for (const s of ['L', 'R']) { f.set(`fore${s}`, -34); f.set(`paw${s}`, 8); f.set(`hind${s}`, -46); f.set(`hock${s}`, 74); }
+    f.set('rise', -0.65); f.set('pitch', f.move === 'throw' ? -16 : 5); f.set('head', f.move === 'throw' ? -34 : -10); f.set('jaw', 42); f.set('tail', 30);
+    if (f.t > 0.42) {
+      f.go('act', f.move);
+      if (f.move === 'leap') { const fast = clamp(d * 1.9, 22, 42); f.vel.set(x * fast, 9 + clamp(high, 0, 12) * 1.1, z * fast); g.sound('hiss', f.pos, 0.6); }
+    }
+  } else if (f.state === 'act' && f.move === 'leap') {
+    f.vel.y -= 32 * dt;
+    f.pos.addScaledVector(f.vel, dt);
+    const h = g.world.height(f.pos.x, f.pos.z);
+    for (const s of ['L', 'R']) { f.set(`fore${s}`, -84); f.set(`paw${s}`, 26); f.set(`hind${s}`, 52); f.set(`hock${s}`, 12); }
+    f.set('pitch', clamp(-f.vel.y * 2, -24, 26)); f.set('head', 6); f.set('jaw', f.n ? 0 : 48); f.set('tail', -14);
+    if (!f.n && touches(p, f.center, 1.9)) { f.n = 1; g.wound(p, 34, f, 0.3, [x * 10, 3, z * 10]); f.vel.set(-x * 8, 9, -z * 8); }
+    if (f.pos.y < h) { f.pos.y = h; f.vel.y = 0; f.go('rest'); g.puff(f.pos, 1.2, 4); }
+  } else if (f.state === 'act') {
+    walk(f, dt, g, 0, 0, 0); f.face(p.pos, 6, dt); f.set('head', -30); f.set('jaw', 50);
+    if (!f.n) { f.n = 1; const from = f.point('head', 0, 0, 1.8), to = p.center(aim).addScaledVector(p.vel, 0.4); g.fire(p, { look: 'orb', p: from, v: to.sub(from).normalize().multiplyScalar(54), damage: 20, size: 0.5, color: f.glow, life: 2.4, r: 0.35 }); g.sound('zap', f.pos, 0.5); }
+    if (f.t > 0.3) f.go('rest');
+  } else {
+    // It runs on, and that is the moment to catch it.
+    run(walk(f, dt, g, f.vel.x / 26, f.vel.z / 26, 14, 2));
+    if (f.t > 0.75) { f.calm = 1 + random() * 1.7; f.go('chase'); }
+  }
+};
+
+/** Three times through you, turning on the spot in between. Then it has to breathe, with its back to somebody. */
+const razorback: Brain = (f, dt, g) => {
+  const p = f.prey, { d, x, z } = toPrey(f), high = altitude(g, p);
+  const run = (v: number) => {
+    if (step(f, v * dt * 0.42) && v > 4) footfall(f, g, min(1, 0.4 + v * 0.02));
+    const go = min(1, v / 6), a = f.gait;
+    f.set('foreL', -sin(a) * 36 * go); f.set('foreR', -sin(a + 1.1) * 36 * go); f.set('pawL', -max(0, cos(a)) * 58 * go); f.set('pawR', -max(0, cos(a + 1.1)) * 58 * go);
+    f.set('hindL', -10 - sin(a + 2.8) * 34 * go); f.set('hindR', -10 - sin(a + 3.7) * 34 * go); f.set('hockL', 14 + max(0, cos(a + 2.8)) * 50 * go); f.set('hockR', 14 + max(0, cos(a + 3.7)) * 50 * go);
+    f.set('pitch', cos(a + 0.5) * 4 * go); f.set('rise', max(0, sin(a - 0.4)) * 0.6 * go * min(1, v / 20)); f.set('tail', -20 + sin(a * 2) * 14);
+  };
+  if (f.state === 'arrive') { run(0); f.set('pitch', -28 * (1 - emerge(f, g, 9, 1.1))); return; }
+  if (f.state === 'chase') {
+    run(walk(f, dt, g, x, z, d > 7 ? f.kind.speed : 0));
+    f.face(p.pos, 2.8, dt); f.set('head', 4); f.set('jaw', 4);
+    if (f.calm <= 0 && p.alive) {
+      if (d < 10 && high < 8) f.go('wind', 'slam');
+      else if (d < 75 && high < 9) { f.chain = 0; f.go('wind', 'charge'); g.sound('roar', f.pos, 0.6); }
+      else if (high >= 9 && d < 95) f.go('wind', 'throw');
+    }
+  } else if (f.state === 'wind') {
+    // The first time it scrapes the ground for a while. After that it is already angry.
+    const long = f.move === 'charge' ? (f.chain ? 0.5 : 0.85) : 0.55;
+    run(walk(f, dt, g, 0, 0, 0, 8)); f.face(p.pos, f.chain ? 9 : 4.5, dt);
+    f.set('head', f.move === 'throw' ? 34 : 24); f.set('pitch', 7); f.set('jaw', 24); f.set('foreR', -30 + sin(f.t * 17) * 34); f.set('pawR', -34);
+    if (f.t > long) { f.go('act', f.move); f.dir.set(x, 0, z); f.touched.clear(); if (f.move !== 'charge') g.sound('heave', f.pos, 1); }
+  } else if (f.state === 'act' && f.move === 'charge') {
+    steer(f.dir, tmp.set(x, 0, z).normalize(), 0.5 * dt);
+    run(walk(f, dt, g, f.dir.x, f.dir.z, 36, 4.5));
+    f.yaw = Math.atan2(f.dir.x, f.dir.z); f.set('head', 20); f.set('jaw', 10);
+    const prop = g.world.solidAt(tmp.copy(f.pos).addScaledVector(f.dir, 4.5).setY(f.pos.y + 2), 1.5);
+    // A wall that does not give ends it early.
+    if (prop) { g.world.damage(prop, 700, f.pos); g.impact(tmp, f.dir.clone().negate(), 3, f.glow); g.boom(f.pos, 3); if (prop.falling < 0) { f.vel.multiplyScalar(-0.3); f.chain = 0; f.go('rest'); f.t = -1; return; } }
+    for (const o of g.targets) if (!f.touched.has(o.id) && touches(o, f.center, 3.2)) { f.touched.add(o.id); g.wound(o, 72, f, 0.6, [f.dir.x * 30, 13, f.dir.z * 30]); }
+    // It goes a good way past, and turns.
+    if (f.t > 1.5 || (f.t > 0.5 && f.dir.x * x + f.dir.z * z < -0.2 && d > 16)) { if (++f.chain < 3 && p.alive && high < 9) f.go('wind', 'charge'); else { f.chain = 0; f.go('rest'); f.t = -0.9; } }
+  } else if (f.state === 'act') {
+    run(walk(f, dt, g, x, z, f.move === 'slam' && f.t < 0.2 ? 16 : 0, 9));
+    f.set('head', -40); f.set('pitch', -12); f.set('jaw', 20);
+    if (!f.n && f.t > 0.12) {
+      f.n = 1;
+      if (f.move === 'slam') { ahead(f, 5.5, f.mark); f.mark.y = g.world.height(f.mark.x, f.mark.z); g.smite(f, { at: f.mark, r: 6.5, up: 6, damage: 80, shake: 0.5, push: [16, 16] }); g.puff(f.mark, 2.4, 6); g.boom(f.mark, 2); }
+      else { const from = f.point('head', 0, 0.6, 3), to = p.center(aim).addScaledVector(p.vel, 0.6); g.fire(p, { look: 'rock', p: from, v: to.sub(from).normalize().multiplyScalar(58), damage: 60, splash: 4, size: 1.2, color: f.glow, life: 3, r: 0.9, turn: 0.25 }); g.sound('swing', f.pos, 1.5); }
+    }
+    if (f.t > 0.5) f.go('rest');
+  } else {
+    run(walk(f, dt, g, 0, 0, 0, 3)); f.set('head', 22 + sin(f.t * 9) * 4); f.set('pitch', 5); f.set('jaw', 26 + sin(f.t * 9) * 8);
+    if (f.t > 0.8) { f.calm = 1 + random() * 1.4; f.go('chase'); }
+  }
+};
+
 /** Artillery. It hardly moves, and it reaches almost everything. */
 const rampart: Brain = (f, dt, g) => {
   const p = f.prey, ship = !onFoot(p.craft), { d, x, z } = toPrey(f), range = ship ? 135 : 80, high = ship || altitude(g, p) > 9, at = p.center(aim);
@@ -456,4 +552,4 @@ const wyrm: Brain = (f, dt, g) => {
   }
 };
 
-export const brains: Record<Species['id'] | 'kaiju', Brain> = { skitter, spitter, wraith, brute, colossus, wyrm, flicker, scarab, rampart, hive, kaiju };
+export const brains: Record<Species['id'] | 'kaiju', Brain> = { skitter, spitter, wraith, brute, colossus, wyrm, flicker, scarab, rampart, hive, jackal, razorback, kaiju };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REEL, TEMPERS, kaijuKind, rollKaiju } from '../src/content/kaiju.ts';
+import { REEL, TEMPERS, TIMES, kaijuKind, rollKaiju } from '../src/content/kaiju.ts';
 import { softness } from '../src/game/foes.ts';
 import { FLAG, KAIJU, VERSION, cleanName, decodePlayer, decodeSnapshot, encodePlayer, encodeSnapshot, type Hit, type Machine, type PlayerState, type Snapshot, type ToPlayer, type ToServer } from '../src/net/protocol.ts';
 import { Battle } from '../src/server/battle.ts';
@@ -218,16 +218,28 @@ describe('the battle', () => {
       return { b, p, k, wait, hit };
     };
 
+    /** It finishes what it is doing before it changes over. This is how long the longest attack takes the calmest of them. */
+    const finish = Math.max(...Object.values(TIMES).map(([wind, act]) => wind / Math.min(...TEMPERS.map((t) => t.rage[0])) + act)) + 0.2;
+
     it('fights in three parts, and says so each time', () => {
       const { p, k, wait, hit } = meet();
       expect(k.phase).toBe(0);
-      hit(k.max * 0.4, 0); wait(4);
+      hit(k.max * 0.4, 0); wait(finish);
       expect(k.phase).toBe(1);
-      hit(k.max * 0.35, 0); wait(4);
+      hit(k.max * 0.35, 0); wait(finish);
       expect(k.phase).toBe(2);
       const news = p.of('phase');
       expect(news.map((n) => n.phase)).toEqual([1, 2]);
       for (const n of news) expect(n.cells).toBeGreaterThan(0); // something to get back on one's feet with
+    });
+
+    it('changes over right after the attack it is in, without stringing on another', () => {
+      const { k, wait, hit } = meet();
+      for (let i = 0; i < 10; i++) {
+        k.hp = k.max; k.phase = k.chain = 0; k.go('act', 'rain'); const before = k.attacks;
+        hit(k.max * 0.4, 0); wait(TIMES.rain![1] + 0.2);
+        expect(k.phase).toBe(1); expect(k.move).toBe('roar'); expect(k.attacks).toBe(before + 1);
+      }
     });
 
     it('goes down when it is thrown off balance, for a while, and is harder to throw the next time', () => {
@@ -290,7 +302,7 @@ describe('the battle', () => {
     const b = new Battle('fight'), p = join(b, 'ANNA'), q = join(b, 'BEN');
     p.say({ k: 'launch', machine: MECH }); q.say({ k: 'launch', machine: SHIP });
     const kinds = new Set<string>(), moves = new Set<string>();
-    for (const level of [4, 8, 13, 14, 5, 10, 15, 20]) {
+    for (const level of [4, 8, 13, 11, 5, 10, 15, 20]) {
       b.skipTo(level);
       run(b, 45, () => {
         const a = b.time * 0.2;
@@ -302,7 +314,7 @@ describe('the battle', () => {
       expect(players).toHaveLength(2); expect(foes.length).toBeGreaterThan(0);
     }
     for (const s of p.snaps) for (const f of s.foes) { expect([...f.pos, f.yaw, f.hp].every(Number.isFinite), `${f.kind} ${f.state} ${f.move}`).toBe(true); expect(Math.hypot(f.pos[0], f.pos[2])).toBeLessThan(400); }
-    expect([...kinds].sort()).toEqual(['brute', 'colossus', 'flicker', 'hive', 'kaiju', 'rampart', 'scarab', 'skitter', 'spitter', 'wraith', 'wyrm']);
+    expect([...kinds].sort()).toEqual(['brute', 'colossus', 'flicker', 'hive', 'jackal', 'kaiju', 'rampart', 'razorback', 'scarab', 'skitter', 'spitter', 'wraith', 'wyrm']);
     expect(p.of('wound').length + q.of('wound').length + p.of('cues').flatMap((c) => c.cues).filter((c) => c[0] === 'smite' || c[0] === 'shot').length).toBeGreaterThan(30);
     expect(moves.size).toBeGreaterThan(8);
     expect(JSON.stringify(p.of('cues'))).not.toContain('null'); // that is how a NaN looks in JSON

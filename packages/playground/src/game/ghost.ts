@@ -3,7 +3,7 @@ import type { Blueprint } from '#engine';
 import { mix, mixTurn } from '../net/link.ts';
 import { FLAG, type Member, type PlayerState } from '../net/protocol.ts';
 import { catalogues } from '../roster.ts';
-import { addVulcans, type Shooter, type Weapons } from './arsenal.ts';
+import { outfit, type Shooter, type Weapons } from './arsenal.ts';
 import type { Foe } from './foes.ts';
 import type { Game } from './game.ts';
 import { board } from './board.ts';
@@ -32,7 +32,7 @@ export class Ghost implements Shooter {
   private special = -1;
 
   constructor(private g: Game, readonly member: Member) {
-    const m = member.machine!, make = (bp: Blueprint) => board(g.view, m.craft, bp, m.craft === 'mecha' ? addVulcans : () => {}, 4);
+    const m = member.machine!, make = (bp: Blueprint) => board(g.view, m.craft, bp, outfit(m.craft), 4);
     let pilot: MechPilot | ShipPilot;
     // Their catalogue may be newer than ours. Then we see something else, but we see it where they are.
     try { pilot = make(m.bp); } catch { pilot = make(catalogues[m.craft].presets[0]!); }
@@ -88,7 +88,7 @@ export class Ghost implements Shooter {
   revive() { this.fallen = false; this.hide(); }
 
   /** Where the tag with the name goes. */
-  top(target = v) { return target.copy(this.pilot.pos).setY(this.pilot.pos.y + this.pilot.box.max.y + ({ mecha: 2, exo: 0.7, dreadnought: 4, swarm: 4 }[this.pilot.craft])); }
+  top(target = v) { return target.copy(this.pilot.pos).setY(this.pilot.pos.y + this.pilot.box.max.y + ({ mecha: 2, animech: 2, exo: 0.7, dreadnought: 4, swarm: 4 }[this.pilot.craft])); }
 
   dispose() { this.pilot.dispose(); }
 }

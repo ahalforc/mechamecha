@@ -200,7 +200,10 @@ export interface Swing {
   hit: number | readonly number[];
   /** Moment of each key, 0..1. Without it they are spread evenly. A short gap between two keys is what makes a cut snap. */
   at?: readonly number[];
+  /** Left empty for a move of the whole body, such as a bite. Then `rest` moves every limb. */
   limb: Record<string, readonly number[]>;
+  /** Adds its angles to whatever a joint is doing instead of replacing it. For units whose legs stand in very different ways, and for cuts in the middle of a run. */
+  relative?: boolean;
   /** Joints in the middle of the body. */
   body?: Record<string, readonly number[]>;
   /** The other arm and the legs, addressed as in a pose: `hipRoll`, `L.knee`. */

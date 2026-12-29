@@ -4,11 +4,12 @@ import type { Species } from './wildlife.ts';
 type Id = Species['id'];
 /** How many machines of each kind are on the field when a wave starts. */
 export type Crew = Record<Craft, number>;
-export const crewOf = (crafts: readonly Craft[]): Crew => { const c: Crew = { mecha: 0, exo: 0, dreadnought: 0, swarm: 0 }; for (const x of crafts) c[x]++; return c; };
+export const crewOf = (crafts: readonly Craft[]): Crew => { const c: Crew = { mecha: 0, animech: 0, exo: 0, dreadnought: 0, swarm: 0 }; for (const x of crafts) c[x]++; return c; };
 /** Two monsters for each kind of machine, a small one and a big one: what one costs, and the wave it first shows up in. */
 const PREY: Record<Craft, readonly (readonly [id: Id, cost: number, from: number])[]> = {
   exo: [['flicker', 1.7, 1], ['wraith', 1.8, 2]],
   mecha: [['scarab', 3, 1], ['brute', 9, 4]],
+  animech: [['jackal', 1.8, 1], ['razorback', 9, 4]],
   dreadnought: [['spitter', 2, 1], ['rampart', 13, 4]],
   swarm: [['skitter', 1, 1], ['hive', 4.5, 3]],
 };

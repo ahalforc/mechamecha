@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BLADES, bladeOf, movesOf } from '../src/content/blades.ts';
-import { STYLES, clips, movesets, type Move, type Style } from '../src/content/melee.ts';
+import { STYLES, clips, movesets, type Move, type Style, type Wild } from '../src/content/melee.ts';
 import { armed, bowOf, fade, fireOf, flightOf, rackOf } from '../src/content/weapons.ts';
 import { batteryOf } from '../src/game/arsenal.ts';
 import { catalogues, type Craft } from '../src/roster.ts';
 import type { ShotKind } from '../src/engine/model/builder.ts';
 import { THREE, bench, dice, type Post } from '../tools/sim.ts';
 
-const CRAFTS = ['mecha', 'exo', 'dreadnought'] as const;
+const CRAFTS = ['mecha', 'animech', 'exo', 'dreadnought'] as const;
 /** Every muzzle that a class has, once for each part and kind of shot. */
 const muzzles = (craft: Craft) => catalogues[craft].registry.all().flatMap((p) => {
   const kinds = new Map<ShotKind, Record<string, unknown>>();
@@ -55,8 +55,8 @@ it('a shot gets weaker past its range, and not any further after twice that', ()
 });
 
 describe('blades', () => {
-  const held = (['mecha', 'exo'] as const).flatMap((c) => muzzles(c).filter((x) => x.kind === 'slash').map((x) => [x.id, x.def.style as Style] as const));
-  const runs = (id: string, style: Style) => { const s = movesOf(id, style, style); return { s, of: [...s.light, ...s.heavy, ...s.air, s.airHeavy, s.dash, s.rise] }; };
+  const held = (['mecha', 'animech', 'exo'] as const).flatMap((c) => muzzles(c).filter((x) => x.kind === 'slash').map((x) => [x.id, x.def.style as Style | Wild] as const));
+  const runs = (id: string, style: Style | Wild) => { const s = movesOf(id, style, style); return { s, of: [...s.light, ...s.heavy, ...s.air, s.airHeavy, s.dash, s.rise] }; };
   const worth = (run: readonly Move[]) => run.reduce((a, m) => a + m.power, 0) / run.reduce((a, m) => a + m.next, 0);
 
   it('are all in the table, and nothing else is', () => { expect(Object.keys(BLADES).sort()).toEqual([...new Set(held.map(([id]) => id))].sort()); });

@@ -321,8 +321,8 @@ export const kaiju: Brain = (f, dt, g) => {
   }
   if (at < 1) return;
   if (winding) { f.go('act', f.move); return; }
-  // Later on it strings several together, and then has to breathe for longer.
-  const next = f.chain < temper.combo[f.phase]! && p.alive && f.move !== 'roar' && random() < 0.45 + f.phase * 0.15 ? THEN[f.move]?.find((m) => k.moves.includes(m) && WANTS[m]!(d / S, altitude(g, p) / S, g) > 0) : undefined;
+  // Later on it strings several together, and then has to breathe for longer. Not while it is about to change its ways: that comes first.
+  const next = f.due <= f.phase && f.chain < temper.combo[f.phase]! && p.alive && f.move !== 'roar' && random() < 0.45 + f.phase * 0.15 ? THEN[f.move]?.find((m) => k.moves.includes(m) && WANTS[m]!(d / S, altitude(g, p) / S, g) > 0) : undefined;
   if (next) { f.chain++; f.go('wind', next); if (next !== 'swipe') g.sound(next === 'breath' || next === 'barrage' || next === 'nova' ? 'charge' : 'roar', f.pos, 1.5); }
   else f.go('rest');
 };

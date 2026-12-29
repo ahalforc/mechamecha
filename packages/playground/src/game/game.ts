@@ -6,7 +6,8 @@ import { DRIVE } from '../content/weapons.ts';
 import { LAST_WAVE, MOST_KAIJU, kaijuIn } from '../content/waves.ts';
 import { Link } from '../net/link.ts';
 import { FLAG, type Cue, type Front, type Member, type PlayerState, type Score, type ToPlayer, type WaveInfo } from '../net/protocol.ts';
-import { addVulcans, type Shooter, type Weapons } from './arsenal.ts';
+import { AnimechPilot } from './animech.ts';
+import { outfit, type Shooter, type Weapons } from './arsenal.ts';
 import { board, walks } from './board.ts';
 import { Cues } from './cues.ts';
 import { Debris } from './debris.ts';
@@ -36,16 +37,16 @@ interface Cell { p: THREE.Vector3; v: THREE.Vector3; age: number }
 type Late = { t: number } & ({ cues: readonly Cue[] } | { wound: Extract<ToPlayer, { k: 'wound' }> });
 
 /** How hard a hit lands. A ship cannot dodge and has the hull for it, a core has neither. */
-const TENDER: Record<Craft, number> = { mecha: 1.2, exo: 1.1, dreadnought: 1.9, swarm: 1.5 };
+const TENDER: Record<Craft, number> = { mecha: 1.2, animech: 1.15, exo: 1.1, dreadnought: 1.9, swarm: 1.5 };
 /** Part of a hit that somebody in the middle of a blow does not feel. */
 const BRACE = 0.24;
 /** What the scenery feels of their guns. */
-const WRECKER: Record<Craft, number> = { mecha: 1, exo: 1, dreadnought: 3, swarm: 1.4 };
+const WRECKER: Record<Craft, number> = { mecha: 1, animech: 1, exo: 1, dreadnought: 3, swarm: 1.4 };
 /** How far repair cells fly to come to a machine, and how close they have to be to count. */
-const PULL: Record<Craft, number> = { mecha: 14, exo: 14, dreadnought: 66, swarm: 40 }, GRAB: Record<Craft, number> = { mecha: 3.4, exo: 2.4, dreadnought: 20, swarm: 6 };
+const PULL: Record<Craft, number> = { mecha: 14, animech: 16, exo: 14, dreadnought: 66, swarm: 40 }, GRAB: Record<Craft, number> = { mecha: 3.4, animech: 5, exo: 2.4, dreadnought: 20, swarm: 6 };
 /** Nothing closer to the middle of the own machine than this is worth aiming at. */
-const NEAR: Record<Craft, number> = { mecha: 5, exo: 1.6, dreadnought: 30, swarm: 11 };
-const CALL: Record<Craft, string> = { mecha: '出撃 // SORTIE', exo: '着装 // SUIT UP', dreadnought: '抜錨 // WEIGH ANCHOR', swarm: '群飛 // SWARM OUT' };
+const NEAR: Record<Craft, number> = { mecha: 5, animech: 8, exo: 1.6, dreadnought: 30, swarm: 11 };
+const CALL: Record<Craft, string> = { mecha: '出撃 // SORTIE', animech: '野生解放 // OFF THE LEASH', exo: '着装 // SUIT UP', dreadnought: '抜錨 // WEIGH ANCHOR', swarm: '群飛 // SWARM OUT' };
 
 const STILL: Controls = { x: 0, z: 0, up: false, down: false, boost: false, dash: false, jump: false, yaw: 0, pitch: 0, busy: false };
 const SPARK = new THREE.Vector3(1, 0.7, 0.3), LEAF = new THREE.Vector3(0.3, 0.55, 0.2), HEAL = new THREE.Vector3(0.3, 1, 0.6), LAMP = new THREE.Vector3(0.62, 0.64, 0.7), BRIGHT = LAMP.clone().multiplyScalar(2.3);
@@ -299,7 +300,7 @@ export class Game implements Shooter {
 
   /** Puts a build on the pad. Throws if it cannot be built. */
   prepare(craft: Craft, bp: Blueprint) {
-    const next = board(this.view, craft, bp, craft === 'mecha' ? addVulcans : () => {}, 8);
+    const next = board(this.view, craft, bp, outfit(craft), 8);
     this.pilot?.dispose();
     this.pilot = next;
     this.pilot.alive = false;
@@ -651,6 +652,9 @@ export class Game implements Shooter {
     this.input.settle();
   }
 
+  /** How far away the camera stands in the hangar, and how far it would like to. */
+  private stand = 0;
+  private wanted = 0;
   private showroom(dt: number) {
     const { pilot, view } = this, ship = !onFoot(pilot.craft);
     this.turntable += dt * (this.mode === 'join' ? 0.05 : 0.22);
@@ -662,10 +666,16 @@ export class Game implements Shooter {
     pilot.actor.update(dt, view.time, { deploy: 0, aim: null, throttle: pilot.throttle, power: 1, idle: true });
     // Before somebody has a name they get to see what they are in for.
     if (this.mode === 'join') { this.rig.orbit(new THREE.Vector3(0, 16, 0), 92, this.turntable + 0.5, 34, this.world); return; }
-    const r = pilot.bulk, tall = pilot.pos.y + (ship ? 0 : pilot.size.y * 0.47);
+    // Half of the length of an animal is a thin tail.
+    const long = pilot.craft === 'animech', r = pilot.bulk * (long ? 0.9 : 1), tall = pilot.pos.y + (ship ? 0 : pilot.size.y * 0.47);
     // On a phone that is held upright the panels take the lower part, so the machine moves up and further away.
     const { aspect } = view.camera, tallScreen = aspect < 0.8, far = tallScreen ? Math.min(2.2, 1 / aspect) : 1;
-    this.rig.orbit(new THREE.Vector3(0, tall, 0), r * (ship ? 2.6 : 3.1) * far, this.turntable + 0.5, r * (ship ? 0.75 : 0.12) * far, this.world, tallScreen ? 0.56 : 0);
+    const angle = this.turntable + 0.5, center = new THREE.Vector3(0, tall, 0), want = r * (ship ? 2.6 : 3.1) * far, slope = ship ? 0.29 : long && tallScreen ? 0.35 : 0.039, steep = Math.hypot(1, slope);
+    // Nobody wants to look at it from inside a house. The camera comes closer before one gets in the way.
+    const free = ship ? want : Math.min(...[-0.04, 0, 0.05, 0.11, 0.18, 0.26, 0.35, 0.45].map((a) => this.world.cast(center, v.set(Math.sin(angle + a), slope, Math.cos(angle + a)).normalize().clone(), want * steep + 2, 1.5) / steep - 2));
+    this.stand = Math.abs(want - this.wanted) > 0.5 ? Math.min(want, free) : Math.min(want, free) + (this.stand - Math.min(want, free)) * Math.exp(-4 * dt);
+    this.wanted = want;
+    this.rig.orbit(center, this.stand, angle, this.stand * slope, this.world, tallScreen ? 0.56 : 0);
   }
 
   private fight(dt: number) {
@@ -685,10 +695,11 @@ export class Game implements Shooter {
     // Only a dash that really happened gets it past a blow.
     if (mech && pilot.dashes !== dashes) { this.safe = Math.max(this.safe, 0.24); this.slip = 0.24; }
     // Two hundred tons do not walk around a parked car.
-    if (pilot.craft === 'mecha' && pilot.pos.y < world.height(pilot.pos.x, pilot.pos.z) + 3 && Math.hypot(pilot.vel.x, pilot.vel.z) > 2) world.trample(pilot.pos, 1.5);
+    if ((pilot.craft === 'mecha' || pilot.craft === 'animech') && pilot.pos.y < world.height(pilot.pos.x, pilot.pos.z) + 3 && Math.hypot(pilot.vel.x, pilot.vel.z) > 2) world.trample(pilot.pos, pilot.craft === 'mecha' ? 1.5 : 2.4);
     else if (pilot.craft === 'dreadnought') world.trample(v.copy(pilot.pos).setY(pilot.pos.y + pilot.box.min.y), pilot.size.x * 0.3);
     // The view comes along when a ship turns.
     if (!mech) rig.turn(pilot.actor.yaw - before, 0);
+    if (pilot instanceof AnimechPilot) this.stampede(pilot);
     this.react(pilot, true);
     rig.follow(pilot, dt, world);
     this.takeAim();
@@ -713,6 +724,21 @@ export class Game implements Shooter {
   private crush(at: THREE.Vector3, force: number) {
     const { tuning } = this.pilot, r = 5 + force * 6;
     for (const f of [...this.foes.live]) if (f.solid && !f.kind.boss && f.center.distanceTo(at) - f.reach < r) this.strike(f, tuning.damage * tuning.heft * force * 1.5, f.center.clone(), v.subVectors(f.center, at).normalize().clone(), false, { shock: 2 });
+  }
+
+  /** When each monster was last run over. */
+  private ran = new WeakMap<Foe, number>();
+  /** A gallop does not stop for anything small. Whoever is in the way gets a hundred tons of it. */
+  private stampede(pilot: AnimechPilot) {
+    const { vel, tuning, balls } = pilot, { time } = this.view, fast = Math.hypot(vel.x, vel.z);
+    if (!pilot.alive || (fast < tuning.speed * 1.35 && !(pilot.dashing > 0))) return;
+    for (const f of [...this.foes.live]) {
+      if (!f.solid || f.kind.boss || time - (this.ran.get(f) ?? -9) < 0.6 || !balls.some((b) => b.p.distanceTo(f.center) < b.r + f.reach * 0.85 + 0.6)) continue;
+      this.ran.set(f, time);
+      const dir = vel.clone().normalize(), at = pilot.center(new THREE.Vector3()).lerp(f.center, 0.6);
+      this.bite(f, tuning.damage * (0.32 + 0.85 * tuning.heft) * Math.min(1.3, fast / (tuning.speed * 1.8)), at, dir, new THREE.Vector3(0, 1, 0), 2.2, pilot.coat.color('glow'), false, true, { shock: 1 + tuning.heft * 1.6 }, false, 0.03);
+      this.effects.puff(at, 1.4, 5); this.sound.play('punch', at, 1.1); this.rig.shake(0.12 + tuning.heft * 0.12);
+    }
   }
 
   /** Dust, noise and shaking for what a machine does. Only the own one shakes the camera. */

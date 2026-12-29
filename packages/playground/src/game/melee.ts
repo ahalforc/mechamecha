@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Swing } from '#engine';
 import { bladeOf, movesOf, type Blade } from '../content/blades.ts';
-import { clips, type Blow, type ClipName, type Move, type Moveset, type Style } from '../content/melee.ts';
+import { clips, type Blow, type ClipName, type Move, type Moveset, type Style, type Wild } from '../content/melee.ts';
 import { SALVO } from '../content/weapons.ts';
 import type { FxMount, Instance } from '../engine/assembly/unit.ts';
 import type { Gun, Shooter, Trigger } from './arsenal.ts';
@@ -12,8 +12,8 @@ import type { MechPilot } from './pilot.ts';
 import { across } from './ray.ts';
 import type { Extra } from './shots.ts';
 
-/** What strikes: a blade, or a bare fist. */
-interface Hand { limb: Instance; side: 'L' | 'R'; mount: FxMount | null; len: number; color: THREE.Vector3 }
+/** What strikes: a blade, or a bare fist. An animal strikes with all of itself, and has no `limb`. */
+interface Hand { limb: Instance | null; side: 'L' | 'R'; mount: FxMount | null; len: number; color: THREE.Vector3 }
 /** Something that is due at a moment of a move. */
 interface Due { at: number; move: Move; blow?: Blow; last?: boolean; /** Which bite of a grinding blow this is, and how many there are. */ bite?: number; bites?: number }
 /** A weapon on its way out and back. */
@@ -31,12 +31,15 @@ const EAGER = 0.42, QUEUE = 0.9, PATIENCE = 0.5;
 const SPARE = 0.12;
 /** Up close everything opens up to a blade. This keeps guns worth having. */
 const EDGE = 0.8;
+/** An animal is always where its teeth have to be. A mech has to get there first. */
+const CLOSE = 0.88;
 /** A blade that glows white would hide everything behind its own light. */
 const tame = (c: THREE.Vector3) => c.clone().multiplyScalar(Math.min(1, 0.5 / Math.max(0.01, c.x * 0.3 + c.y * 0.59 + c.z * 0.11)));
 /** Bites of a grinding blow, and seconds between them. */
 const BITES = 4, CHEW = 0.055;
-/** What the arm does while a wave leaves the blade. */
+/** What the arm does while a wave leaves the blade, and what an animal does. */
 const SENDS: Record<Blade['wave']['way'], ClipName> = { cuts: 'level', quake: 'overhead', lance: 'stab', shell: 'stab', ring: 'whirl' };
+const HOWLS: Record<Blade['wave']['way'], ClipName> = { cuts: 'beast.rake', quake: 'beast.stomp', lance: 'beast.roar', shell: 'beast.roar', ring: 'beast.spin' };
 const WHITE = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0);
 
 /** The blade that leads, and the school that goes with what a mech holds. */
@@ -48,10 +51,19 @@ export function schoolOf(blades: readonly Pick<Gun, 'mount' | 'arm' | 'size'>[])
   return { style: other && PAIRS.has(style) ? 'twin' : style, lead: best.i };
 }
 
+/** What an animal would rather fight with, best first. Claws and teeth most of them have, so those come last. */
+const FAVOURED: readonly Wild[] = ['blade', 'tail', 'horn', 'tusk', 'wing', 'beak', 'talon', 'fang', 'claw'];
+/** The same for an animal. One that has nothing of the kind still has a hard head. */
+export function natureOf(blades: readonly Pick<Gun, 'mount' | 'size'>[]): { style: Wild; lead: number } {
+  const rank = (b: Pick<Gun, 'mount' | 'size'>) => { const i = FAVOURED.indexOf(b.mount.def.style as Wild); return i < 0 ? 99 : i; };
+  const lead = blades.reduce((best, b, i) => (best < 0 || rank(b) < rank(blades[best]!) ? i : best), -1), style = blades[lead]?.mount.def.style as Wild | undefined;
+  return { style: style ?? 'horn', lead };
+}
+
 /** Everything a mech does up close: which move comes next, how it gets there, and what it hits. */
 export class Melee {
   readonly set: Moveset;
-  readonly style: Style;
+  readonly style: Style | Wild;
   /** What sets this blade apart, and what its hits do besides hurting. */
   readonly kind: Blade;
   private readonly extra: Extra;
@@ -81,15 +93,20 @@ export class Melee {
   private swings = new Map<string, Swing>();
   /** How big all of this is. An exo cuts through more air than its blade is long, or nobody would see it. */
   private readonly k: number;
+  /** Fights with its whole body, which is long, so everything starts further out. */
+  private readonly beast: boolean;
 
   constructor(private g: Game, private pilot: MechPilot, private by: Shooter, blades: readonly Gun[], armed: ReadonlySet<string>) {
-    const { style, lead } = schoolOf(blades), gun = blades[lead], arms = pilot.actor.unit.instances.filter((i) => i.limb === i && i.def.kind === 'arm');
-    const id = gun?.mount.inst.def.id, own = (gun?.mount.def.style as Style | undefined) ?? style;
+    this.beast = pilot.craft === 'animech';
+    const { style, lead } = this.beast ? natureOf(blades) : schoolOf(blades), gun = blades[lead], arms = pilot.actor.unit.instances.filter((i) => i.limb === i && i.def.kind === 'arm');
+    const id = gun?.mount.inst.def.id, own = (gun?.mount.def.style as Style | Wild | undefined) ?? style;
     this.style = style; this.kind = bladeOf(id, style); this.set = movesOf(id, style, own); this.k = pilot.craft === 'exo' ? 0.4 : 1;
     // Bare hands: the one that does not hold a gun hits first.
     const arm = gun?.mount.inst.limb ?? arms.find((a) => a.side === 'R' && !armed.has('R')) ?? arms.find((a) => !armed.has(a.side)) ?? arms[0];
-    this.hand = arm ? { limb: arm, side: arm.side === 'L' ? 'L' : 'R', mount: gun?.mount ?? null, len: style === 'fist' ? Math.max(2.8, gun?.size ?? 0) : gun!.size, color: tame(gun?.color ?? pilot.coat.color('glow')) } : null;
-    this.power = pilot.tuning.damage * EDGE * (1 + SPARE * Math.min(2, Math.max(0, blades.length - 1)));
+    if (this.beast) this.hand = { limb: null, side: 'R', mount: gun?.mount ?? null, len: gun?.size ?? 3.6, color: tame(gun?.color ?? pilot.coat.color('glow')) };
+    else this.hand = arm ? { limb: arm, side: arm.side === 'L' ? 'L' : 'R', mount: gun?.mount ?? null, len: style === 'fist' ? Math.max(2.8, gun?.size ?? 0) : gun!.size, color: tame(gun?.color ?? pilot.coat.color('glow')) } : null;
+    // An animal is armed from its teeth to its tail. For that it gets nothing extra.
+    this.power = pilot.tuning.damage * EDGE * (this.beast ? CLOSE : 1 + SPARE * Math.min(2, Math.max(0, blades.length - 1)));
     this.dashes = pilot.dashes;
     const { crit, shock, burn, chain } = this.kind;
     this.extra = { crit, shock, burn, chain, color: this.hand?.color };
@@ -145,7 +162,7 @@ export class Melee {
   private swing(m: Move, air: boolean): Swing {
     const key = `${m.clip}:${m.time}:${air}`, known = this.swings.get(key), clip: Swing = clips[m.clip];
     if (known) return known;
-    const { rest, ...others } = clip, kept = air && !AIRBORNE.has(m.clip) ? bare(rest) : rest, made: Swing = { ...others, time: m.time, ...(kept ? { rest: kept } : {}) };
+    const { rest, ...others } = clip, kept = air && !clip.relative && !AIRBORNE.has(m.clip) ? bare(rest) : rest, made: Swing = { ...others, time: m.time, ...(kept ? { rest: kept } : {}) };
     this.swings.set(key, made);
     return made;
   }
@@ -158,6 +175,8 @@ export class Melee {
     this.flair = { name: m.name, heavy: m.heavy, step: n < 0 ? 0 : (n < set.light.length ? n : n - set.light.length) + 1, age: 0 };
     this.wait = m.next; this.free = this.clock + m.next;
     this.due = [];
+    // First one side, then the other.
+    if (this.beast) hand.side = this.used % 2 ? 'R' : 'L';
     unit.act(this.swing(m, !pilot.grounded), hand.limb, hand.side);
     if (m === set.dive) { this.dive = { from: pilot.pos.y, age: 0 }; pilot.diving = true; this.free = this.clock + 9; g.sound.play('heave', pilot.pos, 1.2); return; }
 
@@ -179,10 +198,11 @@ export class Melee {
     if (!by.mine) { pilot.lunge = m.step > 12 ? time : 0; return dir; } // others come with their speed already
     if (!m.step || (near && gap < long * 0.35 && !m.through)) { pilot.vel.multiplyScalar(0.35); return dir; }
     // Just far enough to have it in front of the blade, however far that is. Or a good way past it.
-    const speed = near ? Math.min(m.through ? 96 : 74, Math.max(6, (m.through ? gap + lock!.reach * 2 + long * 0.7 : gap - long * 0.3) / time)) : m.step;
+    // Something that gallops bites on the run.
+    const run = this.beast && !near ? (pilot.vel.x * dir.x + pilot.vel.z * dir.z) * 0.95 : 0, speed = near ? Math.min(m.through ? 96 : 74, Math.max(6, (m.through ? gap + lock!.reach * 2 + long * 0.7 : gap - long * 0.3) / time)) : Math.max(m.step, run);
     pilot.vel.x = dir.x * speed; pilot.vel.z = dir.z * speed;
     if (!pilot.grounded || dir.y * gap > 7) { pilot.vel.y = dir.y * speed * 0.9; pilot.grounded = false; }
-    pilot.lunge = time; pilot.stop = near ? 0.18 : 0.55;
+    pilot.lunge = time; pilot.stop = near ? 0.18 : run > m.step ? 0.92 : 0.55;
     return dir;
   }
 
@@ -231,7 +251,7 @@ export class Melee {
   }
 
   /** Metres from the middle of the mech. */
-  private reach(b: Blow) { return (4.6 + this.hand!.len * 1.3) * this.k * (b.shape === 'punch' ? 1.05 : this.set.reach) * b.reach; }
+  private reach(b: Blow) { return ((this.beast ? 6.4 : 4.6) + this.hand!.len * 1.3) * this.k * (b.shape === 'punch' ? 1.05 : this.set.reach) * b.reach; }
 
   /* ---- a blow ---- */
 
@@ -396,7 +416,7 @@ export class Melee {
     const { pilot, g, hand, kind: { wave, shock }, extra } = this, { mine } = this.by;
     if (!hand) return;
     const at = pilot.center(new THREE.Vector3()), dir = aim.clone().sub(at).normalize(), flat = new THREE.Vector3(dir.x, 0, dir.z).normalize(), side = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), K = Math.sqrt(this.k), { color } = hand;
-    const { n = 1, gap = 0, fan = 0, tilt = 0, big = 1, fast = 1 } = wave, total = (this.power / EDGE) * SALVO * wave.load, size = (5 + hand.len * 0.8) * K * big, clip = this.style === 'fist' && wave.way !== 'quake' ? 'ram' : wave.way === 'cuts' && gap && n > 2 ? 'flurry' : SENDS[wave.way];
+    const { n = 1, gap = 0, fan = 0, tilt = 0, big = 1, fast = 1 } = wave, total = (this.power / EDGE) * SALVO * wave.load, size = (5 + hand.len * 0.8) * K * big, clip = this.beast ? (wave.way === 'cuts' && gap ? 'beast.reel' : HOWLS[wave.way]) : this.style === 'fist' && wave.way !== 'quake' ? 'ram' : wave.way === 'cuts' && gap && n > 2 ? 'flurry' : SENDS[wave.way];
     const then = (wait: number, act: () => void) => this.later.push({ at: this.clock + wait, act });
     pilot.actor.unit.act(clips[clip], hand.limb, hand.side);
     g.sound.play('cleave', at, 1.3);
@@ -493,6 +513,6 @@ export class Melee {
     const size = Math.cbrt(Math.abs(hand.determinant())), place = new THREE.Matrix4().makeTranslation(d.at.x, d.at.y, d.at.z).multiply(world).multiply(new THREE.Matrix4().makeScale(size, size, hand.determinant() < 0 ? -size : size)).multiply(own).multiply(new THREE.Matrix4().makeTranslation(-tip.x * 0.55, -tip.y * 0.55, -tip.z * 0.55));
     place.multiply(back);
     d.inst.object.traverse((o) => { o.matrixWorld.premultiply(place); });
-    this.hand!.limb.edge = 1; // it cuts all the way
+    if (this.hand!.limb) this.hand!.limb.edge = 1; // it cuts all the way
   }
 }

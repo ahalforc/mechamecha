@@ -3,7 +3,9 @@ import { brute } from '../monsters/brute.ts';
 import { colossus } from '../monsters/colossus.ts';
 import { flicker } from '../monsters/flicker.ts';
 import { hive } from '../monsters/hive.ts';
+import { jackal } from '../monsters/jackal.ts';
 import { rampart } from '../monsters/rampart.ts';
+import { razorback } from '../monsters/razorback.ts';
 import { scarab } from '../monsters/scarab.ts';
 import { skitter } from '../monsters/skitter.ts';
 import { spitter } from '../monsters/spitter.ts';
@@ -38,7 +40,7 @@ export interface Kind {
 
 /** A monster with a model of its own. The kaiju are not in here, see `kaiju.ts`. */
 export interface Species extends Kind {
-  id: 'skitter' | 'spitter' | 'wraith' | 'brute' | 'colossus' | 'wyrm' | 'flicker' | 'scarab' | 'rampart' | 'hive';
+  id: 'skitter' | 'spitter' | 'wraith' | 'brute' | 'colossus' | 'wyrm' | 'flicker' | 'scarab' | 'rampart' | 'hive' | 'jackal' | 'razorback';
   /** For the field guide: what it does. */
   say: string;
   part: PartDef;
@@ -106,6 +108,17 @@ export const wildlife: readonly Species[] = [
     trait: 'cluster', say: 'Drifts toward you and releases a ring of homing spores.',
     hp: 480, speed: 8, radius: 3, middle: -0.4, score: 280, drop: 0.35, flies: true, mass: 7,
     hits: [{ on: 'pitch', at: [0, 0.4, 0], r: 1.4 }, ...[0, 1, 2, 3, 4, 5].map((i) => ({ on: `pod${i}`, at: [0, -1.7, 1] as const, r: 0.95 }))],
+  },
+  {
+    id: 'jackal', name: 'JACKAL', jp: '奔狗', part: jackal, livery: hide('#6d6a62', '#24221f', '#9a8f7a', '#e6dcc4', '#a8f05a', '#10141c'),
+    trait: 'feral', say: 'Runs in packs, circles behind you and leaps.',
+    hp: 190, speed: 25, radius: 1.8, middle: 2.2, score: 130, drop: 0.14, mass: 2, hits: [{ on: 'pitch', at: [0, 0.1, 0.7], r: 1.5 }, { on: 'pitch', at: [0, 0.1, -1.2], r: 1.1 }, { on: 'head', at: [0, 0.1, 0.8], r: 0.8, weak: true }],
+  },
+  {
+    id: 'razorback', name: 'RAZORBACK', jp: '剃刀猪', part: razorback, livery: hide('#4f5a3c', '#23241c', '#8f7a4a', '#ece0c2', '#c8ff4a', '#141a1c'),
+    trait: 'feral', say: 'Charges three times in a row, then rests. The glowing rear takes double damage.',
+    hp: 1150, speed: 13, radius: 3.6, middle: 4, score: 620, drop: 0.8, mass: 20,
+    hits: [{ on: 'pitch', at: [0, 0.4, 1.2], r: 2.5 }, { on: 'pitch', at: [0, 0.1, -1.5], r: 1.9 }, { on: 'pitch', at: [0, 0.35, -3.3], r: 1.3, weak: true }, { on: 'head', at: [0, 0.1, 1.2], r: 1.4 }],
   },
 ];
 
