@@ -44,10 +44,10 @@ export class Cues {
         const s = c[1], { pilot, world } = g, dx = pilot.pos.x - s.at[0], dz = pilot.pos.z - s.at[2], d = Math.hypot(dx, dz) || 1;
         g.arsenal.caught?.(v(s.at), s.r, s.up);
         // A ship is long, so its own size counts too.
-        const wide = pilot.craft === 'exo' ? 0.4 : pilot.craft === 'animech' ? 2.6 : onFoot(pilot.craft) ? 1.2 : pilot.size.z * 0.3, low = pilot.pos.y + (onFoot(pilot.craft) ? 0 : pilot.box.min.y) - world.height(pilot.pos.x, pilot.pos.z);
+        const wide = pilot.craft === 'exo' ? 0.4 : pilot.craft === 'animech' ? 2.6 : pilot.craft === 'dreadmech' ? 4.4 : onFoot(pilot.craft) ? 1.2 : pilot.size.z * 0.3, low = pilot.pos.y + (onFoot(pilot.craft) ? 0 : pilot.box.min.y) - world.height(pilot.pos.x, pilot.pos.z);
         if (!pilot.alive || d > s.r + wide || low > s.up || (s.one && this.felt.includes(s.one))) break;
         if (s.one) this.felt = [s.one, ...this.felt].slice(0, 12);
-        const soft = onFoot(pilot.craft) ? 1 : 0.35;
+        const soft = onFoot(pilot.craft) && pilot.craft !== 'dreadmech' ? 1 : 0.35;
         g.wound(s.damage, v(s.from), s.shake);
         pilot.shove((dx / d) * s.push[0] * soft, s.push[1] * soft, (dz / d) * s.push[0] * soft);
       }

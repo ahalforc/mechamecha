@@ -12,6 +12,7 @@
     "swarm": "npm run dev -w models-swarm",
     "exo": "npm run dev -w models-exo",
     "animech": "npm run dev -w models-animech",
+    "dreadmech": "npm run dev -w models-dreadmech",
     "playground": "npm run dev -w playground",
     "build": "npm run build --workspaces",
     "test": "npm run test --workspaces",

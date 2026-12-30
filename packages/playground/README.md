@@ -1,8 +1,8 @@
 # playground
 
-An online co-op game for up to 24 players. Join with a name, pick a mech from `models-mecha`, an animal from
-`models-animech`, an exo from `models-exo`, a ship from `models-dreadnought` or a drone swarm from `models-swarm`, and fight
-waves of monsters on sixteen planets in four galaxies.
+An online co-op game for up to 24 players. Join with a name, pick a mech from `models-mecha`, a dreadmech from
+`models-dreadmech`, an animal from `models-animech`, an exo from `models-exo`, a ship from `models-dreadnought` or a drone swarm
+from `models-swarm`, and fight waves of monsters on sixteen planets in four galaxies.
 
 Every fifth wave brings kaiju, generated from the parts of `models-kaiju`: one up to wave 10, two up to wave 20, and one more
 for every ten waves after that, up to ten in wave 100. After each kaiju wave the front moves to another place on the same
@@ -66,17 +66,17 @@ What a build can do depends on its parts and stats:
 The CONTROLS button on the join screen, in the hangar and in the menu opens a page with all keys, the combo list of every melee
 weapon, the enemy classes and the shields. Its texts are in `content/controls.ts`.
 
-| input | mech | animech | exo | ship | swarm |
-| --- | --- | --- | --- | --- | --- |
-| `W` `A` `S` `D` | move | run | move | throttle and turn | throttle and turn |
-| mouse | aim | aim | aim | aim | aim |
-| left click, `J` | main guns | main guns | floating guns | batteries | hold to send the drones out |
-| right click, `R` | missiles or cutting wave | missiles or special attack | missiles or cutting wave | missiles or fighters | seven drones dive and explode |
-| `E` | light attack, hold for the combo | light attack, hold for the combo | light attack, hold for the combo | prow gun or broadside | formation |
-| `F` | heavy attack | heavy attack | heavy attack | | |
-| `V` | shield | shield | shield | shield | shield |
-| `Shift` | dash, hold to boost | pounce, hold to gallop. With wings, in the air: fly where you look | dash, hold to sprint. In the air: dash and fly where you look | afterburner | afterburner |
-| `Space` `C` | jump, hold to fly; drop | leap, hold for boosters or to climb on wings; drop | jump, hop, hold to rise; slide, drop | climb, dive | climb, dive |
+| input | mech | dreadmech | animech | exo | ship | swarm |
+| --- | --- | --- | --- | --- | --- | --- |
+| `W` `A` `S` `D` | move | march | run | move | throttle and turn | throttle and turn |
+| mouse | aim | aim, and the body follows slowly | aim | aim | aim | aim |
+| left click, `J` | main guns | main guns | main guns | floating guns | batteries | hold to send the drones out |
+| right click, `R` | missiles or cutting wave | missiles or shock wave | missiles or special attack | missiles or cutting wave | missiles or fighters | seven drones dive and explode |
+| `E` | light attack, hold for the combo | light attack, hold for the combo | light attack, hold for the combo | light attack, hold for the combo | prow gun or broadside | formation |
+| `F` | heavy attack | heavy attack | heavy attack | heavy attack | | |
+| `V` | shield | shield | shield | shield | shield | shield |
+| `Shift` | dash, hold to boost | charge, hold to march on boosters | pounce, hold to gallop. With wings, in the air: fly where you look | dash, hold to sprint. In the air: dash and fly where you look | afterburner | afterburner |
+| `Space` `C` | jump, hold to fly; drop | hop, hold for the lift engines; drop | leap, hold for boosters or to climb on wings; drop | jump, hop, hold to rise; slide, drop | climb, dive | climb, dive |
 
 `Q` starts overdrive once SYNC is full: nine seconds of much higher damage and faster reloads. `B` opens the hangar, `Tab` shows
 the scores, `M` mutes, `Esc` opens the menu with aim speed, sound, frame rate, detail and touch controls. The game keeps
@@ -129,6 +129,32 @@ attacker takes some. Everybody has a small emergency field. Shield parts on the 
 
 Which part makes which shield is listed in `content/shields.ts`.
 
+### Exos, mechs and dreadmechs
+
+The three that walk on two legs differ mostly in size. The numbers are at the top of `src/game/pilot.ts`.
+
+| | exo | mech | dreadmech |
+| --- | --- | --- | --- |
+| size | a pilot in a suit, as tall as two people | a pilot in a large robot, seven times as tall as an exo | a crew in a walking fortress, three times as tall as a mech |
+| movement | extremely agile | agile | bulky. Turns slowly and dodges nothing |
+| HP | 390 to 610 | 620 to 1390 | 2100 to 2900 |
+| guns | weak | strong | about 1.5 times a mech, in few big shots |
+| melee | strong, and finds weak spots by itself | strong, with less reach towards a target | more than twice a mech, slow, and only where the body faces |
+
+### Moving a dreadmech
+
+| input | what happens |
+| --- | --- |
+| `W` `A` `S` `D` | a march, slow to start and slow to stop. It walks through houses and crushes small monsters |
+| `Shift` | a charge to where the body faces, not to where you look. It breaks through what it meets |
+| `Shift` held | boosters, a good deal faster than walking |
+| `Space` | a heavy hop. Held, lift engines slowly carry it above the roofs |
+| `C` in the air | drops faster, and hits whoever is below |
+| `C` + `E` | a stomp |
+
+It has no moment in which nothing can hit it. Instead it takes a good deal less damage while it swings or charges. The numbers
+are at the top of `src/game/dreadmech.ts`.
+
 ### Moving an animal
 
 An animal has about the HP and damage of a mech, runs about 40% faster and gallops for free. In return its body is long and easy
@@ -148,7 +174,8 @@ The numbers are at the top of `src/game/animech.ts`.
 
 ### Moving an exo
 
-An exo is as tall as two people, has about half the HP of a mech and does a little less damage. It survives by moving.
+An exo is as tall as two people and has about half the HP of a mech. Its guns do half as much, its blade about the same. It
+survives by moving.
 
 | input | what happens |
 | --- | --- |
@@ -187,6 +214,9 @@ An animal has no hands, so it fights with what has grown on it. There are nine s
 talons, wings and side blades. If a build has several, the most striking one decides: side blades first, then tail, horns, tusks, wings,
 beak, talons, fangs and claws. The keys are the same. These moves are in `content/beasts.ts`.
 
+A dreadmech has five schools of its own: maul, cleaver, saw, ram and fists. Its blows are slow, wide and hard to aim, because it
+does not turn to the target in the middle of one, but what they do hit is flattened. These moves are in `content/giants.ts`.
+
 The pale end of the HP bar is damage you can win back: land melee hits before it fades.
 
 ### Guns
@@ -199,13 +229,14 @@ lightning, piercing, fire. The hangar describes each one in a line. Hold the but
 Every monster belongs to a class, and each class is weak to one kind of machine. The numbers are damage multipliers, set in
 `content/matchups.ts`. Against bosses they count for half. The lock-on bracket shows the class and the multiplier.
 
-| class | monsters | mech | animech | exo | ship | swarm |
-| --- | --- | --- | --- | --- | --- | --- |
-| NIMBLE | wraith, flicker | x0.95, hard to hit | x1, a bit hard to hit | x1.35, easy to hit | x0.7, hard to hit | x0.9, hard to hit |
-| ARMORED | brute, scarab | x1.5 | x0.9 | x0.55 | x0.95 | x0.5 |
-| FORTRESS | spitter, rampart, colossus | x0.65 | x0.7 | x0.45 | x1.7 | x0.5 |
-| CLUSTER | skitter, hive, leviathan | x0.6 | x0.8 | x0.85 | x0.45 | x1.6 |
-| FERAL | jackal, razorback | x0.95 | x1.5 | x0.8 | x0.55 | x0.75 |
+| class | monsters | mech | dreadmech | animech | exo | ship | swarm |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NIMBLE | wraith, flicker | x0.95, hard to hit | x0.6, very hard to hit | x1, a bit hard to hit | x1.35, easy to hit | x0.7, hard to hit | x0.9, hard to hit |
+| ARMORED | brute, scarab | x1.5 | x1 | x0.9 | x0.55 | x0.95 | x0.5 |
+| FORTRESS | spitter, rampart, colossus | x0.65 | x0.95 | x0.7 | x0.45 | x1.7 | x0.5 |
+| CLUSTER | skitter, hive, leviathan | x0.6 | x0.5 | x0.8 | x0.85 | x0.45 | x1.6 |
+| FERAL | jackal, razorback | x0.95 | x0.7 | x1.5 | x0.8 | x0.55 | x0.75 |
+| MASSIVE | cairn, menhir | x0.8 | x1.5 | x0.75 | x0.5 | x0.95 | x0.45 |
 
 Glowing weak spots take double damage. Green cells repair.
 
@@ -278,8 +309,9 @@ src/
     cities.ts  sectors.ts    the eight cities of Terra: their maps, and the colours of their houses
     weapons.ts  every gun, launcher, prow and drone: rhythm, range, spread, what it does besides hitting
     blades.ts   every blade: its moves, pace, reach and wave
-    matchups.ts the five enemy classes and what each machine does to them
+    matchups.ts the six enemy classes and what each machine does to them
     beasts.ts   the same for animals: their schools, and what every set of teeth, horns or claws makes of them
+    giants.ts   the same for dreadmechs
     shields.ts  the shields, and which part makes which
     controls.ts the key lists for the help page and the HUD
     melee.ts    the schools that the blades start from: which moves there are, how fast, how far, how hard
@@ -311,6 +343,7 @@ src/
     pilot.ts  arsenal.ts    how machines move, and their weapons
     animech.ts  how an animal moves
     exo.ts      how an exo moves
+    dreadmech.ts    how a dreadmech moves, and what it walks through
     halo.ts  power.ts    the guns that float around it, and what its core can feed
     melee.ts    which blow comes next, how it gets there, and what it hits
     swarm.ts    the drones: what each one does by itself, and the formations
@@ -322,7 +355,7 @@ src/
     pace.ts     frame rate limit, and lower detail for slow computers
   ui/           hangar, workshop, star map, controls page, touch controls, controllers and head-up display
   engine/       copy of the shared engine       } made by `npm run engine:sync` in the root,
-  models/       copies of the six catalogues   } so edit the originals instead
+  models/       copies of the seven catalogues } so edit the originals instead
 tools/
   bots.ts       simulated players
   sim.ts        a whole fight without a screen: the real machines, weapons and battle, and players who dodge most of the time

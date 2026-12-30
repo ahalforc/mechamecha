@@ -1,0 +1,19 @@
+import type { Livery, Slot } from '#engine';
+
+const base = { pattern: 'none', patternAmount: 0.5, circuit: 0, wear: 0.45, grime: 0.5, shadow: '#1a1f3a' } as const;
+const make = (name: string, colors: Partial<Record<Slot, string>>, extra: Partial<Livery> = {}) => ({ name, livery: { ...base, colors, ...extra } as Livery });
+
+/** Add an entry and it shows up in PAINT and in the randomiser. */
+export const liveries: { name: string; livery: Livery }[] = [
+  make('HARBOUR YELLOW', { primary: '#d8a524', secondary: '#33363c', tertiary: '#c9742c', white: '#cfc9b6', trim: '#f0d878', gold: '#8a7a4c', steel: '#8d9299', joint: '#41454d', frame: '#25282e', glow: '#ffd35a', energy: '#fff0b0', heat: '#ff8a34' }, { wear: 0.75, grime: 0.6, shadow: '#241830' }),
+  make('BLACK SLATE', { primary: '#34373f', secondary: '#22242b', tertiary: '#8a2028', white: '#c9ccd4', trim: '#ff3a34', gold: '#6a6d78', steel: '#7c818c', joint: '#454954', frame: '#1a1c22', dark: '#101116', glow: '#ff3a34', energy: '#ff9a80', heat: '#ff5a34' }, { wear: 0.3, grime: 0.3, shadow: '#120f26' }),
+  make('SIGNAL ORANGE', { primary: '#d4dde0', secondary: '#4c5a66', tertiary: '#e0552a', white: '#f2f4f2', trim: '#f0743c', gold: '#a8b0b6', steel: '#b8c2c8', joint: '#5a656e', frame: '#2a3138', glow: '#4fe0ff', energy: '#c2f6ff', heat: '#78d8ff' }, { wear: 0.35, grime: 0.35, shadow: '#1c2f4c' }),
+  make('OLD FORTRESS', { primary: '#a9a592', secondary: '#5e5c52', tertiary: '#b5632e', white: '#d6d2bf', trim: '#cfc7a4', gold: '#a3763c', steel: '#8b8a80', joint: '#4c4a44', frame: '#2c2b28', glow: '#7dff5a', energy: '#d0ffa8', heat: '#ff8f2e' }, { wear: 0.85, grime: 0.9, shadow: '#26222c' }),
+  make('NORTH SEA', { primary: '#5d7285', secondary: '#2e3a47', tertiary: '#a83a34', white: '#c4d0d6', trim: '#dfe8ea', gold: '#8f8a6c', steel: '#8a98a2', joint: '#46525e', frame: '#222a33', glow: '#ffd070', energy: '#ffeab8', heat: '#ff9c50' }, { pattern: 'splinter', patternAmount: 0.4, wear: 0.55, grime: 0.55, shadow: '#101a36' }),
+  make('ROYAL GUARD', { primary: '#7a1f2c', secondary: '#24202a', tertiary: '#d2a13c', white: '#e8dfc8', trim: '#f0c860', gold: '#d0a040', steel: '#9a94a0', joint: '#4a4450', frame: '#221d26', glow: '#ffcf5a', energy: '#ffedb0', heat: '#ff8a3c' }, { wear: 0.2, grime: 0.25, shadow: '#220c30' }),
+  make('DESERT GARRISON', { primary: '#b9935c', secondary: '#6c5236', tertiary: '#7f8a5a', white: '#dccfae', trim: '#e8d8a8', gold: '#96763e', steel: '#94897a', joint: '#574a3c', frame: '#30281f', glow: '#ff9a3a', energy: '#ffd8a0', heat: '#ff7a2a' }, { pattern: 'blotch', patternAmount: 0.4, wear: 0.7, grime: 0.85, shadow: '#30203a' }),
+  make('PINE BATTALION', { primary: '#49624a', secondary: '#28352c', tertiary: '#c4a24a', white: '#c2c8b0', trim: '#dcd49a', gold: '#9a8a4e', steel: '#848c84', joint: '#46504a', frame: '#1f2822', glow: '#c8ff5a', energy: '#ecffb0', heat: '#ff9a3c' }, { wear: 0.6, grime: 0.6, shadow: '#101f30' }),
+  make('ICE SHELF', { primary: '#bfd4dc', secondary: '#4a6880', tertiary: '#2f8fb0', white: '#f0f7f8', trim: '#8fe0f4', gold: '#93a8b2', steel: '#a8bcc6', joint: '#56707f', frame: '#253440', glow: '#5af0ff', energy: '#d0fcff', heat: '#9adcff' }, { wear: 0.3, grime: 0.2, shadow: '#1a2c5a' }),
+  make('RUST QUEEN', { primary: '#9a5230', secondary: '#4a342a', tertiary: '#5c8a88', white: '#c8b89c', trim: '#d8a878', gold: '#a87038', steel: '#8a8078', joint: '#53443c', frame: '#2c221e', glow: '#5affd8', energy: '#c0ffee', heat: '#ff7a2c' }, { wear: 1, grime: 1, shadow: '#2a1428' }),
+  make('MIDNIGHT FREIGHT', { primary: '#2c4a78', secondary: '#1a2438', tertiary: '#e0a030', white: '#c4cede', trim: '#ffc050', gold: '#9a8a5a', steel: '#8894a8', joint: '#404c62', frame: '#161c2a', glow: '#ffb040', energy: '#ffe0a0', heat: '#ff8a3a' }, { pattern: 'bands', patternAmount: 0.3, wear: 0.5, grime: 0.45, shadow: '#0c1034' }),
+];

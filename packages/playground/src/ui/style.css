@@ -33,6 +33,8 @@ button, input { touch-action: manipulation; }
 .tabs button { flex: 1; padding: 7px 0; color: var(--dim); }
 .tabs button:not(.on):hover { color: var(--accent); }
 .tabs .on { background: var(--accent); color: #000; }
+/* Six kinds of machine do not fit next to each other. */
+.tabs.crafts { display: grid; grid-template-columns: repeat(3, 1fr); }
 .builds { flex: 1; min-height: 60px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding: 4px 0; }
 .builds h3 { margin: 8px 10px 4px; font: inherit; color: var(--dim); }
 .build { display: flex; width: 100%; gap: 10px; padding: 4px 10px; text-align: left; align-items: baseline; }

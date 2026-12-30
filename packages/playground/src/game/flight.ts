@@ -77,7 +77,7 @@ export class Flight {
   private pace(y: number) { return min(MOST, PACE + max(0, y) * MORE); }
 
   private free(dt: number, c: Stick) {
-    const { g } = this, { pilot, rig, world } = g, { pos, vel } = pilot, R = world.globe.radius, { air } = world.globe.planet, heavy = !onFoot(pilot.craft) && pilot.craft === 'dreadnought';
+    const { g } = this, { pilot, rig, world } = g, { pos, vel } = pilot, R = world.globe.radius, { air } = world.globe.planet, heavy = pilot.craft === 'dreadnought' || pilot.craft === 'dreadmech';
     const fast = this.pace(pos.y) * (c.boost ? 1.75 : 1) * (heavy ? 0.85 : 1), { dir } = rig, wish = a.copy(dir).multiplyScalar(c.z);
     wish.x -= cos(rig.yaw) * c.x; wish.z += sin(rig.yaw) * c.x;
     wish.y += (c.up ? 1 : 0) - (c.down ? 1 : 0);
@@ -113,7 +113,7 @@ export class Flight {
   /** Which way the machine faces. Ships take their time. */
   private course(dt: number, idle: boolean) {
     const { pilot, rig: { yaw } } = this.g, { actor, vel } = pilot, foot = onFoot(pilot.craft), goal = !foot && !idle && hypot(vel.x, vel.z) > 20 ? atan2(vel.x, vel.z) : yaw, off = ((((goal - actor.yaw) % (2 * PI)) + 3 * PI) % (2 * PI)) - PI;
-    return actor.yaw + off * (1 - exp(-(foot ? 12 : 1.6) * dt));
+    return actor.yaw + off * (1 - exp(-(pilot.craft === 'dreadmech' ? 3 : foot ? 12 : 1.6) * dt));
   }
 
   private pose(dt: number, yaw: number) { const { pilot, aim } = this.g; pilot.boosting = true; pilot.carry(dt, yaw, aim); }
@@ -129,7 +129,7 @@ export class Flight {
 
   /** Off to where the kaiju are, in one arc. */
   hop() {
-    const { g } = this, { pilot, view: { orb } } = g, { globe } = orb, foot = onFoot(pilot.craft), from = orb.chart.toPlanet(pilot.pos, new THREE.Vector3()), low = from.length() - globe.radius, turn = g.me * 2.4, r = foot ? 16 : 34;
+    const { g } = this, { pilot, view: { orb } } = g, { globe } = orb, foot = onFoot(pilot.craft), from = orb.chart.toPlanet(pilot.pos, new THREE.Vector3()), low = from.length() - globe.radius, turn = g.me * 2.4, r = pilot.craft === 'dreadmech' ? 26 : foot ? 16 : 34;
     const x = sin(turn) * r, z = cos(turn) * r, to = globe.charts[g.base]!.dir(x, z), arc = globe.charts[g.base]!.arc(from.clone().normalize(), to), land = globe.heightAt(g.base, x, z) + (foot ? 9 : max(40, 32 - pilot.box.min.y));
     this.route = { from: from.normalize(), to, low, land, top: clamp(arc * 0.3, 70, 560), long: 2.4 + arc / 420 };
     this.push = 0;

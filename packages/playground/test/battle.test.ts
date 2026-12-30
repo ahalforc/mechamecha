@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { REEL, TEMPERS, TIMES, kaijuKind, rollKaiju } from '../src/content/kaiju.ts';
 import { softness } from '../src/game/foes.ts';
@@ -6,6 +7,8 @@ import { Battle } from '../src/server/battle.ts';
 
 const MECH: Machine = { craft: 'mecha', bp: { v: 1, name: 'TEST', number: '01', emblem: 'delta', pose: '', root: { part: 'torso.x' }, livery: { colors: {}, pattern: 'none', patternAmount: 0, circuit: 0, wear: 0, grime: 0, shadow: '#000000' } }, hp: 1000, damage: 200, low: [-3, 0, -2], high: [3, 11, 2] };
 const SHIP: Machine = { ...MECH, craft: 'dreadnought', hp: 3700, damage: 250, low: [-18, -16, -30], high: [18, 16, 30] };
+const ANIMAL: Machine = { ...MECH, craft: 'animech' };
+const GIANT: Machine = { ...MECH, craft: 'dreadmech', hp: 2600, damage: 310, low: [-13, 0, -9], high: [13, 31, 9] };
 const still = (over: Partial<PlayerState> = {}): PlayerState => ({ id: 0, site: 0, flags: FLAG.on | FLAG.ground, pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, aim: [0, 5, 60], hp: 1, engine: 0, salvo: 0, special: 0, move: 0, dash: 0, swarm: 0, ...over });
 
 /** A player without a page: remembers what it was told and can be made to say things. */
@@ -299,6 +302,20 @@ describe('the battle', () => {
     expect(p.seat).toBeNull(); expect(p.closed).toEqual(['full']); expect(p.of('full')).toHaveLength(1);
   });
 
+  it('has stone ones that strike as often as they should, and the tall one says where', () => {
+    const b = new Battle('t'), p = join(b, 'ANNA');
+    p.say({ k: 'launch', machine: GIANT }); p.move(); b.skipTo(1); run(b, 1, () => p.move());
+    for (const [id, move, kind, times, marked] of [['cairn', 'slam', 'smite', 1, 0], ['cairn', 'throw', 'shot', 3, 0], ['menhir', 'slam', 'smite', 3, 3], ['menhir', 'spines', 'smite', 3, 3], ['menhir', 'throw', 'shot', 2, 0]] as const) {
+      b.beasts = []; b.spawn(id, new THREE.Vector3(0, b.world.height(0, 14), 14));
+      const f = b.beasts[0]!; f.yaw = Math.PI; f.go('chase'); p.news.length = 0; f.go('wind', move);
+      run(b, 6, () => { p.move(); b.beasts = [f]; if (f.state === 'chase') f.calm = 9; });
+      const cues = p.of('cues').flatMap((c) => c.cues), hits = cues.filter((c) => c[0] === kind);
+      expect(hits.length, `${id} ${move}`).toBe(times); expect(cues.filter((c) => c[0] === 'warn').length, `${id} ${move}`).toBe(marked); expect(JSON.stringify(cues), `${id} ${move}`).not.toContain('null');
+      // It falls over once, so whoever lies along its length is hit once.
+      if (id === 'menhir' && move === 'slam') expect(new Set(hits.map((c) => c[0] === 'smite' && c[1].one)).size).toBe(1);
+    }
+  });
+
   it('monsters fight, and every number they send makes sense', () => {
     const b = new Battle('fight'), p = join(b, 'ANNA'), q = join(b, 'BEN');
     p.say({ k: 'launch', machine: MECH }); q.say({ k: 'launch', machine: SHIP });
@@ -315,7 +332,20 @@ describe('the battle', () => {
       expect(players).toHaveLength(2); expect(foes.length).toBeGreaterThan(0);
     }
     for (const s of p.snaps) for (const f of s.foes) { expect([...f.pos, f.yaw, f.hp].every(Number.isFinite), `${f.kind} ${f.state} ${f.move}`).toBe(true); expect(Math.hypot(f.pos[0], f.pos[2])).toBeLessThan(400); }
-    expect([...kinds].sort()).toEqual(['brute', 'colossus', 'flicker', 'hive', 'jackal', 'kaiju', 'rampart', 'razorback', 'scarab', 'skitter', 'spitter', 'wraith', 'wyrm']);
+    // Some only come early on if somebody is there who is made for them.
+    const c = new Battle('suited'), r = join(c, 'CLEO'), s = join(c, 'DAN');
+    r.say({ k: 'launch', machine: GIANT }); s.say({ k: 'launch', machine: ANIMAL });
+    for (const level of [4, 7]) {
+      c.skipTo(level);
+      run(c, 45, () => {
+        const a = c.time * 0.1;
+        for (const [who, far] of [[r, 30], [s, 70]] as const) who.move({ pos: [Math.sin(a) * far, c.world.height(Math.sin(a) * far, Math.cos(a) * far), Math.cos(a) * far] });
+        for (const f of c.beasts) { kinds.add(f.kind.id); if (f.state === 'act') moves.add(`${f.kind.id}:${f.move}`); }
+      });
+    }
+    for (const snap of r.snaps) for (const f of snap.foes) expect([...f.pos, f.yaw, f.hp].every(Number.isFinite), `${f.kind} ${f.state} ${f.move}`).toBe(true);
+    expect(JSON.stringify(r.of('cues'))).not.toContain('null');
+    expect([...kinds].sort()).toEqual(['brute', 'cairn', 'colossus', 'flicker', 'hive', 'jackal', 'kaiju', 'menhir', 'rampart', 'razorback', 'scarab', 'skitter', 'spitter', 'wraith', 'wyrm']);
     expect(p.of('wound').length + q.of('wound').length + p.of('cues').flatMap((c) => c.cues).filter((c) => c[0] === 'smite' || c[0] === 'shot').length).toBeGreaterThan(30);
     expect(moves.size).toBeGreaterThan(8);
     expect(JSON.stringify(p.of('cues'))).not.toContain('null'); // that is how a NaN looks in JSON

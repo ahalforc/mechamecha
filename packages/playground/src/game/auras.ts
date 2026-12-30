@@ -34,6 +34,11 @@ export function aura(f: Foe, dt: number, g: Game) {
   else if (kind.id === 'hive' && winding) { for (let i = 0; i < 6; i++) sprites.draw('glow', f.point(`pod${i}`, 0, -1.7, 1), 0.8 + min(1, t) * 1.4, glow, 0.4); effects.gather(f.point('pitch', 0, -0.3, 0), 0.7, glow, min(1, t / 0.95), dt); }
   else if (kind.id === 'jackal' && winding) { if (move === 'throw') effects.gather(f.point('head', 0, 0, 1.8), 0.3, glow, min(1, t / 0.42), dt); }
   else if (kind.id === 'razorback') { if ((winding || (state === 'act' && move === 'charge')) && random() < dt * 22) effects.puff(f.pos, 1.4, 2); if (move === 'throw' && winding) sprites.draw('orb', f.point('head', 0, 0.6, 3), 1.2, glow); }
+  else if (kind.id === 'cairn' && winding) { if (random() < dt * 12) effects.puff(f.pos, 1.1, 2); if (move === 'throw') for (let i = 0; i < 3; i++) sprites.draw('glow', f.point(`stone${i}`, 0, 0, 0.6), 0.9 + min(1, t / 0.7) * 1.3, glow, 0.45); }
+  else if (kind.id === 'menhir' && winding) {
+    if (move === 'slam') { if (random() < dt * 18) effects.puff(f.pos, 2.4, 4); }
+    else for (const s of ['L', 'R']) effects.gather(f.point(`grip${s}`, 0, 1, 0), move === 'throw' ? 1.3 : 0.9, glow, min(1, t / 0.95), dt);
+  }
   else if (kind.id === 'brute') {
     if (move === 'charge' && winding && random() < dt * 16) effects.puff(f.pos, 1.2, 2);
     if (move === 'throw' && winding) sprites.draw('orb', f.point('elbowR', 0, -4, 0), 1.3, glow);
@@ -89,7 +94,7 @@ function kaiju(f: Foe, dt: number, g: Game) {
       g.view.sprites.emit('spark', p, { size: 0.12, color: glow, life: 0.6, vel: ahead.clone().multiplyScalar(80) });
     }
     to.divideScalar(max(d, 1e-3));
-    if (pilot.alive && d < 75 && to.dot(ahead) > 0.25) { const push = (1 - d / 90) * (onFoot(pilot.craft) ? 78 : 30) * dt; pilot.shove(to.x * push, push * 0.12, to.z * push); g.rig.shake(dt * 0.8); }
+    if (pilot.alive && d < 75 && to.dot(ahead) > 0.25) { const push = (1 - d / 90) * (pilot.craft === 'dreadmech' ? 24 : onFoot(pilot.craft) ? 78 : 30) * dt; pilot.shove(to.x * push, push * 0.12, to.z * push); g.rig.shake(dt * 0.8); }
   }
 }
 

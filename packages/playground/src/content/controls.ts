@@ -76,6 +76,19 @@ export const CONTROLS: Record<Craft, readonly Section[]> = {
     { name: 'WEAPONS', binds: [bind('LEFT CLICK', 'RT', 'FIRE', 'Main guns. J works too', 'guns'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Missiles, or a special cut if the build has no launchers. R works too', 'missiles'), ...MELEE] },
     SHIELD, TRAVEL, GENERAL,
   ],
+  dreadmech: [
+    { name: 'MOVEMENT', binds: [
+      bind('W A S D', 'left stick', 'left stick', 'March. Slow to start, slow to stop. It walks through houses and crushes small enemies under its feet', 'march'),
+      bind('MOUSE', 'right stick', 'drag the right half', 'Aim. The body follows in its own time, and blows only go where it faces. The arrow keys work too', 'aim, turn'),
+      bind('SHIFT', 'LB', 'DASH', 'Tap to charge straight ahead, hold to march on boosters. A charge breaks through what it meets, but it dodges nothing', 'charge'),
+      bind('SPACE', 'A / RB', 'UP', 'Tap for a heavy hop, hold for the lift engines', 'lift'), bind('C', 'B / L3', 'DOWN', 'Drop faster. Whoever is below will notice'),
+    ] },
+    { name: 'WEAPONS', binds: [
+      bind('LEFT CLICK', 'RT', 'FIRE', 'Main guns. Few shots, a long wait, a big explosion. J works too', 'guns'), bind('RIGHT CLICK', 'R3', 'SALVO', 'Missiles, or a special attack if the build has no launchers. R works too', 'missiles'), ...MELEE,
+      bind('E with C held', 'X with down held', 'BLADE', 'Stomp. Hits everything in front of its feet'),
+    ] },
+    SHIELD, TRAVEL, GENERAL,
+  ],
   animech: [
     { name: 'MOVEMENT', binds: [
       bind('W A S D', 'left stick', 'left stick', 'Run. It goes nose first, and the camera is free to look elsewhere', 'run'), LOOK,

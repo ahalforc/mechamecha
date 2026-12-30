@@ -368,6 +368,116 @@ const razorback: Brain = (f, dt, g) => {
   }
 };
 
+/** Hops. Every landing is felt, and the last one is meant. */
+const cairn: Brain = (f, dt, g) => {
+  const p = f.prey, { d, x, z } = toPrey(f), high = altitude(g, p), near = p.craft === 'dreadmech' ? 14 : 10;
+  const stones = (lift: number) => { for (let i = 0; i < 3; i++) f.set(`stone${i}`, lift + sin(g.time * 1.7 + i * 2.1 + f.seed) * 0.35); };
+  f.set('ring', sin(g.time * 0.5 + f.seed) * 170);
+  if (f.state === 'arrive') { stones(0); f.set('pitch', -20 * (1 - emerge(f, g, 7, 1))); return; }
+  if (f.state === 'chase') {
+    const v = walk(f, dt, g, x, z, d > near * 0.7 ? f.kind.speed : 0, 4), go = min(1, v / 3);
+    if (step(f, v * dt * 0.55) && v > 2) footfall(f, g, 0.7);
+    f.face(p.pos, 2.4, dt); f.set('rise', abs(sin(f.gait)) * 1.5 * go); f.set('pitch', cos(f.gait) * abs(cos(f.gait)) * 9 * go); f.set('head', 4); stones(0);
+    if (f.calm <= 0 && p.alive) {
+      if (d < near && high < 9 && g.biting < g.bites) f.go('wind', 'slam');
+      else if (d > near && d < 88) { f.go('wind', 'throw'); g.sound('gather', f.pos, 0.8); }
+    }
+  } else if (f.state === 'wind') {
+    walk(f, dt, g, 0, 0, 0, 7); f.face(p.pos, 3, dt);
+    const k = min(1, f.t / 0.7);
+    if (f.move === 'slam') { f.set('rise', -0.7 * k); f.set('pitch', 6 * k); f.set('head', 20); stones(-0.4 * k); } else { f.set('rise', 0); f.set('pitch', -8 * k); f.set('head', -20); stones(3.4 * k); }
+    if (f.t > 0.8) { f.go('act', f.move); f.dir.set(x, 0, z); if (f.move === 'slam') g.sound('heave', f.pos, 1.2); }
+  } else if (f.state === 'act' && f.move === 'slam') {
+    // Up, over, and down with everything it has.
+    const T = 0.62, k = min(1, f.t / T), far = clamp(d - 1, 0, 9);
+    if (k < 1) walk(f, dt, g, f.dir.x, f.dir.z, far / T, 8); else walk(f, dt, g, 0, 0, 0, 12);
+    f.set('rise', 6 * 4 * k * (1 - k)); f.set('pitch', -12 + 24 * k); stones(1.5 * (1 - k));
+    if (!f.n && k >= 1) {
+      f.n = 1; f.mark.copy(f.pos);
+      g.smite(f, { at: f.mark, r: 7, up: 6, damage: 66, shake: 0.5, push: [16, 11] }); g.shockwave(f.mark, 8); g.puff(f.mark, 2.6, 7); g.boom(f.mark, 3); g.world.blast(f.mark, 6, 260);
+    }
+    if (f.t > T + 0.25) f.go('rest');
+  } else if (f.state === 'act') {
+    walk(f, dt, g, 0, 0, 0); f.set('pitch', 5); f.set('head', 8);
+    for (let i = 0; i < 3; i++) f.set(`stone${i}`, i < f.n ? -1.6 : 3.4);
+    if (f.n < 3 && f.t > f.n * 0.26) {
+      const from = f.point(`stone${f.n++}`, 0, 0, 2.9), to = p.center(aim).addScaledVector(p.vel, (from.distanceTo(aim) / 56) * 0.8);
+      g.fire(p, { look: 'rock', p: from, v: to.sub(from).normalize().multiplyScalar(56), damage: 30, splash: 3, size: 0.95, color: f.glow, life: 2.8, r: 0.7, turn: 0.15 }); g.sound('swing', f.pos, 1.1);
+    }
+    if (f.t > 1) f.go('rest');
+  } else {
+    // New ones come out of the ground.
+    walk(f, dt, g, 0, 0, 0); f.set('rise', 0); f.set('pitch', 4); f.set('head', 16); stones(-1.6 + 1.6 * min(1, f.t));
+    if (f.t > 1.1) { f.calm = 1.3 + random() * 1.6; f.go('chase'); }
+  }
+};
+
+/** A tower that walks up to you and falls over. From further away it lets the ground do it. */
+const menhir: Brain = (f, dt, g) => {
+  const p = f.prey, ship = !onFoot(p.craft), { d, x, z } = toPrey(f), high = altitude(g, p), near = p.craft === 'dreadmech' ? 19 : 15;
+  const hands = (y: number, grip: number) => { for (const s of ['L', 'R']) { f.set(`hand${s}`, y + sin(g.time * 1.1 + (s === 'L' ? 0 : 1.6) + f.seed) * 0.5); f.set(`grip${s}`, grip); } };
+  const legs = (v: number) => { if (step(f, v * dt * 0.6) && v > 1) footfall(f, g, 1.6); const go = min(1, v / 3), s = sin(f.gait) * 30 * go; f.set('hipL', s); f.set('hipR', -s); f.set('rise', abs(cos(f.gait)) * 0.4 * go); };
+  f.set('eye', clamp(((((Math.atan2(x, z) - f.yaw) % (PI * 2)) + PI * 3) % (PI * 2) - PI) * DEG, -45, 45));
+  if (f.state === 'arrive') { legs(0); hands(0, 0); f.set('pitch', -8 * (1 - emerge(f, g, 15, 1.9))); return; }
+  if (f.state === 'chase') {
+    legs(walk(f, dt, g, x, z, d > near * 0.7 ? f.kind.speed * (d > 70 ? 1.6 : 1) : 0, 3)); f.face(p.pos, 1.1, dt);
+    f.set('pitch', 2 + sin(f.gait * 2) * 1.5); hands(0, sin(f.gait) * 14);
+    if (f.calm <= 0 && p.alive) {
+      if (d < near && high < 12) { f.go('wind', 'slam'); g.sound('heave', f.pos, 1.8); }
+      else if (d < 95 && high < 6 && !ship) { f.go('wind', 'spines'); g.sound('charge', f.pos, 1.4); }
+      else if (d < 130) { f.go('wind', 'throw'); g.sound('charge', f.pos, 1.2); }
+    }
+  } else if (f.move === 'slam' && f.state !== 'rest') {
+    legs(walk(f, dt, g, 0, 0, 0, 6));
+    if (f.state === 'wind') {
+      // Leans back first. Where it will lie is marked, and it does not change its mind.
+      const k = min(1, f.t / 1.15);
+      if (f.t < 0.45) f.face(p.pos, 1.6, dt);
+      else if (!f.n) { f.n = 1; for (const far of [5, 10, 14.5]) { const at = ahead(f, far); at.y = g.world.height(at.x, at.z); g.warn(at, 4.6, 0.95, f.glow); } }
+      f.set('pitch', -15 * k); hands(5 * k, -60 * k);
+      if (f.t > 1.15) f.go('act', 'slam');
+    } else {
+      const k = min(1, f.t / 0.3);
+      f.set('pitch', -15 + 101 * k * k); hands(5 - 2 * k, 40);
+      if (!f.n && k >= 1) {
+        f.n = 1;
+        // One line of ground, and whoever is in it is hit once.
+        const one = `${f.id}/${f.attacks}`;
+        for (const far of [5, 10, 14.5]) { const at = ahead(f, far); at.y = g.world.height(at.x, at.z); g.smite(f, { at, r: 4.8, up: 7, damage: 118, shake: 0.7, push: [20, 12], one }); g.puff(at, 3, 7); g.world.blast(at, 5.5, 800); }
+        const mid = ahead(f, 9); mid.y = g.world.height(mid.x, mid.z); g.shockwave(mid, 14); g.boom(mid, 6); g.shake(mid, 0.6, 110);
+      }
+      if (f.t > 0.7) f.go('rest', 'slam');
+    }
+  } else if (f.move === 'spines' && f.state !== 'rest') {
+    legs(walk(f, dt, g, 0, 0, 0, 6)); f.face(p.pos, 0.6, dt);
+    if (f.state === 'wind') { const k = min(1, f.t / 0.9); f.set('pitch', -5 * k); hands(7 * k, -150 * k); if (f.t > 0.9) f.go('act', 'spines'); }
+    else {
+      // Three in a row, each where somebody is about to be.
+      const gap = 0.62, wait = 0.95, k = clamp(f.t / 0.2, 0, 1);
+      f.set('pitch', -5 + 9 * k); hands(7 - 9 * k, 20);
+      if (f.n % 2 === 0 && f.n < 6 && f.t > (f.n / 2) * (gap + wait)) { f.n++; f.mark.copy(p.pos).addScaledVector(p.vel, wait * 0.55); f.mark.y = g.world.height(f.mark.x, f.mark.z); g.warn(f.mark, 6, wait, f.glow); }
+      else if (f.n % 2 === 1 && f.t > ((f.n - 1) / 2) * (gap + wait) + wait) { f.n++; g.smite(f, { at: f.mark, r: 6.2, up: 9, damage: 60, shake: 0.5, push: [8, 18] }); g.explode(tmp.copy(f.mark).setY(f.mark.y + 1), 3, f.glow); g.shockwave(f.mark, 7); g.boom(f.mark, 3.4); g.world.blast(f.mark, 5, 320); }
+      if (f.n >= 6) f.go('rest', 'spines');
+    }
+  } else if (f.state !== 'rest') {
+    legs(walk(f, dt, g, 0, 0, 0, 6)); f.face(p.pos, 1.2, dt);
+    if (f.state === 'wind') { const k = min(1, f.t); f.set('pitch', -8 * k); hands(8 * k, -90 * k); if (f.t > 1) f.go('act', 'throw'); }
+    else {
+      f.set('pitch', 4); hands(8, 30);
+      if (f.n < 2 && f.t > f.n * 0.5) {
+        const from = f.point(f.n++ ? 'gripR' : 'gripL', 0, 1, 0), to = p.center(aim).addScaledVector(p.vel, (from.distanceTo(aim) / 68) * 0.8);
+        g.fire(p, { look: 'rock', p: from, v: to.sub(from).normalize().multiplyScalar(68), damage: 62, splash: 5, size: 1.8, color: f.glow, life: 3, r: 1.2, turn: 0.25 }); g.boom(from, 3);
+      }
+      if (f.t > 1.1) f.go('rest', 'throw');
+    }
+  } else {
+    // Down on its face it takes a while to get up again, with its back to the sky.
+    const fell = f.last === 'slam', long = fell ? 2.3 : 1.1, k = fell ? clamp((f.t - 1.1) / 1.1, 0, 1) : 1;
+    legs(walk(f, dt, g, 0, 0, 0, 6)); f.set('pitch', fell ? 86 * (1 - k * k * (3 - 2 * k)) : 3); hands(fell ? 3 * (1 - k) : 0, 10);
+    if (f.t > long) { f.calm = 1.8 + random() * 1.8; f.go('chase'); }
+  }
+};
+
 /** Artillery. It hardly moves, and it reaches almost everything. */
 const rampart: Brain = (f, dt, g) => {
   const p = f.prey, ship = !onFoot(p.craft), { d, x, z } = toPrey(f), range = ship ? 135 : 80, high = ship || altitude(g, p) > 9, at = p.center(aim);
@@ -552,4 +662,4 @@ const wyrm: Brain = (f, dt, g) => {
   }
 };
 
-export const brains: Record<Species['id'] | 'kaiju', Brain> = { skitter, spitter, wraith, brute, colossus, wyrm, flicker, scarab, rampart, hive, jackal, razorback, kaiju };
+export const brains: Record<Species['id'] | 'kaiju', Brain> = { skitter, spitter, wraith, brute, colossus, wyrm, flicker, scarab, rampart, hive, jackal, razorback, cairn, menhir, kaiju };

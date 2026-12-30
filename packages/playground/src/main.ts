@@ -88,7 +88,7 @@ function joinSheet() {
   const go = h('button', { type: 'submit', class: 'launch' }, 'JOIN THE BATTLE');
   const help = h('button', { type: 'button', class: 'btn' }, 'CONTROLS');
   help.onclick = () => guide.open('KEYS');
-  const form = h('form', { class: 'sheet join panel' }, h('h2', {}, 'PLAYGROUND'), h('p', {}, 'Online co-op for up to 24 players. Pick a mech, animech, exo, ship or drone swarm and fight waves of monsters on sixteen planets. A kaiju attacks every fifth wave. Fly up into space to jump to another world.'), field, go, help, software && h('p', { class: 'hint slow' }, NO_CARD));
+  const form = h('form', { class: 'sheet join panel' }, h('h2', {}, 'PLAYGROUND'), h('p', {}, 'Online co-op for up to 24 players. Pick a mech, dreadmech, animech, exo, ship or drone swarm and fight waves of monsters on sixteen planets. A kaiju attacks every fifth wave. Fly up into space to jump to another world.'), field, go, help, software && h('p', { class: 'hint slow' }, NO_CARD));
   form.onsubmit = (e) => { e.preventDefault(); if (pad.on && !cleanName(field.value)) field.value = `PILOT ${10 + Math.floor(Math.random() * 90)}`; /* nothing to type with */ const name = cleanName(field.value); if (!name) { field.focus(); return; } keep('name', name); game.enter(name); };
   return form;
 }

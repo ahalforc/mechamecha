@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { PATTERNS, PartRegistry, cleanBlueprint, decodeBlueprint, missingParts, randomUnit, seeded, type Blueprint, type Livery } from '#engine';
 import { liveries as mechaLiveries } from './models/mecha/content/liveries.ts';
 import { presets as mechaPresets } from './models/mecha/content/presets.ts';
+import { liveries as giantLiveries } from './models/dreadmech/content/liveries.ts';
+import { presets as giantPresets } from './models/dreadmech/content/presets.ts';
 import { liveries as beastLiveries } from './models/animech/content/liveries.ts';
 import { presets as beastPresets } from './models/animech/content/presets.ts';
 import { liveries as shipLiveries } from './models/dreadnought/content/liveries.ts';
@@ -12,10 +14,10 @@ import { liveries as swarmLiveries } from './models/swarm/content/liveries.ts';
 import { presets as swarmPresets } from './models/swarm/content/presets.ts';
 
 /** The things you can pilot. */
-export const CRAFTS = ['mecha', 'animech', 'exo', 'dreadnought', 'swarm'] as const;
+export const CRAFTS = ['mecha', 'dreadmech', 'animech', 'exo', 'dreadnought', 'swarm'] as const;
 export type Craft = (typeof CRAFTS)[number];
-/** Size on the field compared to the size in the editor. A person is 0.62 tall out there, and an exo twice as much. A ship is as long as a street. */
-export const SIZE: Record<Craft, number> = { mecha: 1, animech: 1, exo: 0.15, dreadnought: 2, swarm: 1 };
+/** Size on the field compared to the size in the editor. A person is 0.62 tall out there, and an exo twice as much. A dreadmech is as tall as a kaiju, and a ship is as long as a street. */
+export const SIZE: Record<Craft, number> = { mecha: 1, dreadmech: 3, animech: 1, exo: 0.15, dreadnought: 2, swarm: 1 };
 
 export interface Catalogue {
   craft: Craft;
@@ -31,6 +33,10 @@ export const catalogues: Record<Craft, Catalogue> = {
   mecha: {
     craft: 'mecha', rootKind: 'torso', presets: mechaPresets, liveries: mechaLiveries,
     registry: PartRegistry.fromModules(import.meta.glob('./models/mecha/parts/**/*.ts', { eager: true })),
+  },
+  dreadmech: {
+    craft: 'dreadmech', rootKind: 'chassis', presets: giantPresets, liveries: giantLiveries,
+    registry: PartRegistry.fromModules(import.meta.glob('./models/dreadmech/parts/**/*.ts', { eager: true })),
   },
   animech: {
     craft: 'animech', rootKind: 'beast', presets: beastPresets, liveries: beastLiveries,

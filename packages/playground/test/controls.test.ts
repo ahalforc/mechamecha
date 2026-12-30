@@ -19,7 +19,7 @@ describe('the controls page', () => {
   });
 
   it('has a combo for every move of every weapon', () => {
-    for (const craft of ['mecha', 'animech', 'exo'] as const) for (const id of Object.keys(BLADES)) {
+    for (const craft of ['mecha', 'dreadmech', 'animech', 'exo'] as const) for (const id of Object.keys(BLADES)) {
       const { registry } = catalogues[craft];
       if (!registry.get(id)) continue;
       const style = registry.template(id).fx.find((f) => f.def.kind === 'muzzle' && f.def.shot === 'slash')?.def.style as Style | undefined;
@@ -40,5 +40,5 @@ describe('the workshop', () => {
       for (const [name, value] of Object.entries(figures(craft, root))) expect(Number.isFinite(value), `${craft} ${n} ${name}`).toBe(true);
       expect(Object.values(randomLivery(craft).colors).every((c) => /^#[0-9a-f]{6}$/i.test(c))).toBe(true);
     }
-  });
+  }, 30_000); // every part of every class
 });

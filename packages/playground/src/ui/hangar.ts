@@ -9,9 +9,9 @@ import { Workshop } from './workshop.ts';
 
 interface Guest { craft: Craft; bp: Blueprint }
 
-const LABEL: Record<Craft, string> = { mecha: 'MECH', animech: 'ANIMECH', exo: 'EXO', dreadnought: 'SHIP', swarm: 'SWARM' };
+const LABEL: Record<Craft, string> = { mecha: 'MECH', dreadmech: 'DREADMECH', animech: 'ANIMECH', exo: 'EXO', dreadnought: 'SHIP', swarm: 'SWARM' };
 /** Full bars in the hangar. */
-const BEST: Record<Craft, { hp: number; damage: number; speed: number }> = { mecha: { hp: 1520, damage: 296, speed: 16 }, animech: { hp: 1340, damage: 262, speed: 20 }, exo: { hp: 660, damage: 210, speed: 22 }, dreadnought: { hp: 5775, damage: 214, speed: 27 }, swarm: { hp: 1320, damage: 226, speed: 34 } };
+const BEST: Record<Craft, { hp: number; damage: number; speed: number }> = { mecha: { hp: 1520, damage: 296, speed: 16 }, dreadmech: { hp: 3100, damage: 400, speed: 11 }, animech: { hp: 1340, damage: 262, speed: 20 }, exo: { hp: 660, damage: 210, speed: 22 }, dreadnought: { hp: 5775, damage: 214, speed: 27 }, swarm: { hp: 1320, damage: 226, speed: 34 } };
 
 /** Picks a machine. It stands on its pad behind this the whole time, and behind that the battle goes on. */
 export class Hangar {
@@ -109,7 +109,7 @@ export class Hangar {
     const { tuning, size, supply } = game.pilot, { sheet, ready } = game.arsenal, { spec } = game.shield, best = BEST[craft], known = !!this.was || mine.some((g) => g.bp === bp) || c.presets.some((p) => p === bp || p.name === bp.name);
     const stat = (label: string, v: number, of: number, text = String(Math.round(v))) => h('div', { class: 'stat' }, h('span', {}, label), h('div', { class: 'meter', style: `--v:${Math.min(1, v / of).toFixed(3)}` }), h('b', {}, text));
     const left = () => h('section', { class: 'side l panel', 'aria-label': 'Builds' },
-      h('div', { class: 'tabs' }, CRAFTS.map((k) => h('button', { class: k === craft ? 'on' : '', onclick: () => { this.say(''); if (k !== craft) this.pick(k, catalogues[k].presets[0]!); } }, LABEL[k]))),
+      h('div', { class: 'tabs crafts' }, CRAFTS.map((k) => h('button', { class: k === craft ? 'on' : '', onclick: () => { this.say(''); if (k !== craft) this.pick(k, catalogues[k].presets[0]!); } }, LABEL[k]))),
       h('div', { class: 'builds' },
         mine.length > 0 && h('h3', {}, 'YOURS'),
         mine.map((g) => h('div', { class: 'row' }, row(g.bp, g.bp === bp), h('button', { class: 'x', title: 'Remove', 'aria-label': `Remove ${g.bp.name}`, onclick: () => { this.guests = this.guests.filter((x) => x !== g); keep('guests', this.guests); this.draw(); } }, '×'))),
@@ -126,7 +126,7 @@ export class Hangar {
       h('div', { class: 'body' },
         stat(craft === 'swarm' ? 'CORE' : 'INTEGRITY', tuning.hp, best.hp), stat('DAMAGE', tuning.damage, best.damage), stat('SPEED', tuning.speed, best.speed), stat('SHIELD', spec.most, best.hp * 0.55), stat('RECHARGE', tuning.recharge, 52),
         stat('WEIGHT', 0.08 + tuning.heft * 0.92, 1, tuning.heft < 0.3 ? 'LIGHT' : tuning.heft < 0.65 ? 'MEDIUM' : 'HEAVY'),
-        h('div', { class: 'stat' }, h('span', {}, { mecha: 'HEIGHT', animech: 'LENGTH', exo: 'HEIGHT', dreadnought: 'LENGTH', swarm: 'DRONES' }[craft]), h('span'), h('b', {}, craft === 'swarm' ? String(ready[1]) : (onFoot(craft) && craft !== 'animech' ? size.y : size.z).toFixed(1))),
+        h('div', { class: 'stat' }, h('span', {}, { mecha: 'HEIGHT', dreadmech: 'HEIGHT', animech: 'LENGTH', exo: 'HEIGHT', dreadnought: 'LENGTH', swarm: 'DRONES' }[craft]), h('span'), h('b', {}, craft === 'swarm' ? String(ready[1]) : (onFoot(craft) && craft !== 'animech' ? size.y : size.z).toFixed(1))),
         // What the guns take of what the core gives.
         supply && h('div', { class: `stat ${supply.cold.size ? 'short' : ''}`, title: 'Energy the floating guns use, out of what the core supplies' }, h('span', {}, 'CORE'), h('div', { class: 'meter', style: `--v:${(supply.used / Math.max(1, supply.output)).toFixed(3)}` }), h('b', {}, `${supply.used}/${supply.output}`)),
         h('div', { class: 'stat' }, h('span', {}, 'BEST VS'), h('span'), h('b', { style: `color:${prey.color}` }, prey.name)),

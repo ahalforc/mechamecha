@@ -8,6 +8,7 @@ import { Globe } from '../src/game/globe.ts';
 import { World } from '../src/game/world.ts';
 import { FLAG, PATH, RATE, VERSION, decodeSnapshot, encodePlayer, type Hit, type Machine, type Snapshot, type ToPlayer, type ToServer } from '../src/net/protocol.ts';
 import { presets as mechs } from '../src/models/mecha/content/presets.ts';
+import { presets as giants } from '../src/models/dreadmech/content/presets.ts';
 import { presets as beasts } from '../src/models/animech/content/presets.ts';
 import { presets as exos } from '../src/models/exo/content/presets.ts';
 import { presets as ships } from '../src/models/dreadnought/content/presets.ts';
@@ -19,11 +20,11 @@ const NAMES = ['ACE', 'BORIS', 'CASSIDY', 'DUNE', 'ECHO', 'FENRIR', 'GILDA', 'HA
 let land = new World(null).build(), front = '';
 const total = { snapshots: 0, bytes: 0, wounds: 0, downs: 0, kaiju: 0, gaps: [] as number[] };
 
-const BOX: Record<Machine['craft'], Pick<Machine, 'low' | 'high'>> = { mecha: { low: [-3, 0, -2], high: [3, 11, 2] }, animech: { low: [-3, 0, -13], high: [3, 11, 11] }, exo: { low: [-0.5, 0, -0.4], high: [0.5, 1.4, 0.4] }, swarm: { low: [-3, -3, -4], high: [3, 3, 4] }, dreadnought: { low: [-18, -16, -30], high: [18, 16, 30] } };
+const BOX: Record<Machine['craft'], Pick<Machine, 'low' | 'high'>> = { mecha: { low: [-3, 0, -2], high: [3, 11, 2] }, dreadmech: { low: [-13, 0, -9], high: [13, 31, 9] }, animech: { low: [-3, 0, -13], high: [3, 11, 11] }, exo: { low: [-0.5, 0, -0.4], high: [0.5, 1.4, 0.4] }, swarm: { low: [-3, -3, -4], high: [3, 3, 4] }, dreadnought: { low: [-18, -16, -30], high: [18, 16, 30] } };
 
 function bot(i: number) {
-  const craft = (['mecha', 'animech', 'exo', 'swarm', 'dreadnought'] as const)[i % 5]!, ship = craft === 'swarm' || craft === 'dreadnought', ws = new WebSocket(url), presets = { mecha: mechs, animech: beasts, exo: exos, swarm: swarms, dreadnought: ships }[craft];
-  const machine: Machine = { craft, bp: presets[i % presets.length]!, hp: { mecha: 900, animech: 950, exo: 450, swarm: 950, dreadnought: 3700 }[craft], damage: ship ? 230 : 180, ...BOX[craft] };
+  const craft = (['mecha', 'dreadmech', 'animech', 'exo', 'swarm', 'dreadnought'] as const)[i % 6]!, ship = craft === 'swarm' || craft === 'dreadnought', ws = new WebSocket(url), presets = { mecha: mechs, dreadmech: giants, animech: beasts, exo: exos, swarm: swarms, dreadnought: ships }[craft];
+  const machine: Machine = { craft, bp: presets[i % presets.length]!, hp: { mecha: 900, dreadmech: 2600, animech: 950, exo: 450, swarm: 950, dreadnought: 3700 }[craft], damage: craft === 'dreadmech' ? 310 : ship ? 230 : 180, ...BOX[craft] };
   let snap: Snapshot | null = null, hp = machine.hp, up = false, salvo = 0, dash = 0, special = 0, move = 0, last = 0, me = 0;
   const say = (m: ToServer) => ws.send(JSON.stringify(m)), phase = i * 1.7, wide = 40 + (i * 23) % 90, way = i % 2 ? 1 : -1;
   const launch = () => { hp = machine.hp; up = true; say({ k: 'launch', machine }); };

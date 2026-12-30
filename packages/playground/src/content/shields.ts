@@ -34,6 +34,10 @@ const MAKERS: Record<Craft, Record<string, readonly [Exclude<ShieldId, 'spare'>,
     'weapon.tower-shield': ['wall', 1], 'forearm.beam-shield': ['field', 0.7], 'forearm.buckler': ['mirror', 0.55], 'knee.shield': ['wall', 0.12],
     'pauldron.bastion': ['wall', 0.2], 'pauldron.boulder': ['wall', 0.24], 'wing.elytra': ['wall', 0.25], 'pauldron.binder': ['field', 0.2],
   },
+  dreadmech: {
+    'weapon.pavise': ['wall', 1], 'battery.buckler': ['wall', 0.5], 'shoulder.bulwark': ['wall', 0.2], 'shoulder.citadel': ['wall', 0.15], 'knee.block': ['wall', 0.1], 'skirt.plates': ['wall', 0.12],
+    'reactor.ring': ['field', 0.4], 'back.fin': ['field', 0.15],
+  },
   animech: { 'pod.barrier': ['field', 0.8], 'pack.howdah': ['wall', 0.3], 'head.triceratops': ['wall', 0.4], 'pack.plates': ['wall', 0.25], 'head.rhino': ['wall', 0.12] },
   exo: {
     'gun.aegis': ['field', 0.8], 'wing.mantlet': ['wall', 0.4], 'pauldron.warden': ['wall', 0.2], 'arm.warden': ['wall', 0.15], 'tasset.lames': ['wall', 0.1], 'tasset.plate': ['wall', 0.1], 'cape.regal': ['field', 0.3],

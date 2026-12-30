@@ -12,7 +12,7 @@ import { CRAFTS, catalogues, type Craft } from '../roster.ts';
 
 const PAGES = ['KEYS', 'COMBOS', 'ENEMIES', 'SHIELDS'] as const;
 export type Page = (typeof PAGES)[number];
-const NAME: Record<Craft, string> = { mecha: 'MECH', animech: 'ANIMECH', exo: 'EXO', dreadnought: 'DREADNOUGHT', swarm: 'SWARM' };
+const NAME: Record<Craft, string> = { mecha: 'MECH', dreadmech: 'DREADMECH', animech: 'ANIMECH', exo: 'EXO', dreadnought: 'DREADNOUGHT', swarm: 'SWARM' };
 /** Those that fight up close, and have combos. */
 const FIGHTERS = CRAFTS.filter(onFoot);
 /** A key in its box. What stands behind it in small letters says when. */

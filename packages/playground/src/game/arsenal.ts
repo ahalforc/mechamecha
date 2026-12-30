@@ -86,22 +86,25 @@ const shotsPerSecond = (unit: Unit) => {
 /** A mech that only has a sword, or one slow cannon, gets a pair of small guns in its head. So does an animal that only has teeth, next to its cheeks. */
 function addVulcans(unit: Unit) {
   if (shotsPerSecond(unit) >= 2.5) return;
-  const head = unit.instances.find((i) => i.def.kind === 'head') ?? unit.instances[0], bone = head?.bones[0];
+  const head = unit.instances.find((i) => i.def.kind === 'head' || i.def.kind === 'bridge') ?? unit.instances[0], bone = head?.bones[0];
   if (!head || !bone) return;
-  const [wide, high, ahead] = unit.instances.some((i) => i.def.kind === 'beast') ? [0.95, 0.25, 0.7] : [0.36, 0.35, 0.6];
+  const deck = head.def.kind === 'bridge', [wide, high, ahead] = deck ? [0.62, 0.12, 0.95] : unit.instances.some((i) => i.def.kind === 'beast') ? [0.95, 0.25, 0.7] : [0.36, 0.35, 0.6];
   for (const [i, x] of [wide, -wide].entries()) {
     const object = new THREE.Object3D();
     object.matrix.makeTranslation(x, high, ahead);
     object.matrixAutoUpdate = object.matrixWorldAutoUpdate = false;
     bone.object.add(object);
-    const def: FxMount['def'] = { kind: 'muzzle', shot: 'shell', rate: 5, delay: i * 0.1, size: 0.32, len: 1, color: 'energy' };
+    const def: FxMount['def'] = { kind: 'muzzle', shot: 'shell', rate: 5, delay: i * (deck ? 0.3 : 0.1), size: deck ? 0.8 : 0.32, len: 1, color: 'energy' };
     VULCANS.add(def);
     head.fx.push({ def, object, inst: head, bone });
   }
 }
 
+/** A dreadmech is slow with everything, so one gun is enough. Only without any it gets a pair under the bridge. */
+function addDeckGuns(unit: Unit) { if (!shotsPerSecond(unit)) addVulcans(unit); }
+
 /** What a machine gets before its guns are counted. */
-export const outfit = (craft: Craft): ((unit: Unit) => void) => (craft === 'mecha' || craft === 'animech' ? addVulcans : () => {});
+export const outfit = (craft: Craft): ((unit: Unit) => void) => (craft === 'mecha' || craft === 'animech' ? addVulcans : craft === 'dreadmech' ? addDeckGuns : () => {});
 
 export interface Trigger {
   main: boolean;
@@ -201,10 +204,10 @@ export class Arsenal implements Weapons {
     const { unit } = pilot.actor;
     this.ship = pilot.craft === 'dreadnought';
     this.halo = pilot instanceof ExoPilot ? new Halo(g, pilot) : null;
-    this.fine = this.halo ? 0.42 : this.ship ? 1.6 : 1;
+    this.fine = this.halo ? 0.42 : this.ship ? 1.6 : pilot.craft === 'dreadmech' ? 1.7 : 1;
     for (const inst of unit.instances) for (const mount of inst.fx) {
       if (mount.def.kind !== 'muzzle' || (this.halo && !this.halo.fed(inst))) continue;
-      const gun = this.gun(mount, VULCANS.has(mount.def) ? 'vulcan' : inst.def.id, inst.def.kind, mount.def);
+      const gun = this.gun(mount, VULCANS.has(mount.def) ? (pilot.craft === 'dreadmech' ? 'deck' : 'vulcan') : inst.def.id, inst.def.kind, mount.def);
       this.guns[gun.battery].push(gun);
     }
     // A carrier has no launchers, but it has fighters to send.
@@ -266,7 +269,7 @@ export class Arsenal implements Weapons {
   /** One line for each kind of part. */
   private lines(guns: Gun[], least: number, say: (gun: Gun) => string): [string, string][] {
     const kinds = new Map<string, { gun: Gun; insts: Set<Instance> }>();
-    for (const gun of guns) { const key = `${VULCANS.has(gun.mount.def) ? 'VULCANS' : gun.mount.inst.def.name}/${gun.kind}`, k = kinds.get(key) ?? { gun, insts: new Set<Instance>() }; k.insts.add(gun.mount.inst); kinds.set(key, k); }
+    for (const gun of guns) { const key = `${VULCANS.has(gun.mount.def) ? (this.pilot.craft === 'dreadmech' ? 'DECK GUNS' : 'VULCANS') : gun.mount.inst.def.name}/${gun.kind}`, k = kinds.get(key) ?? { gun, insts: new Set<Instance>() }; k.insts.add(gun.mount.inst); kinds.set(key, k); }
     return [...kinds].map(([key, { gun, insts }]) => [`${key.split('/')[0]!}${insts.size > least ? ` x${insts.size}` : ''}`, say(gun)]);
   }
 
@@ -310,7 +313,7 @@ export class Arsenal implements Weapons {
     pilot.arms.L = main.some((x) => x.arm === 'L') ? up : 0;
     pilot.arms.R = main.some((x) => x.arm === 'R') ? up : 0;
     // An animal cannot run sideways, so what sits on it turns further than what a mech carries.
-    const limit = this.ship ? 0.62 : this.halo ? 0.5 : pilot.craft === 'animech' ? 1.25 : 0.85;
+    const limit = this.ship ? 0.62 : this.halo ? 0.5 : pilot.craft === 'animech' ? 1.25 : pilot.craft === 'dreadmech' ? 1 : 0.85;
     // Batteries that cannot see the target give their power to those that can. Two ships with the same guns hurt the same, wherever those sit.
     const all = this.broadside > 0, route = all ? BROADSIDE.power : this.ship ? Math.min(1.8, 1 / this.loaded) : 1;
     let seeing = 0, total = 0, nth = 0;

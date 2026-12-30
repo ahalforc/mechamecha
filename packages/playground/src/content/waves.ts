@@ -4,7 +4,7 @@ import type { Species } from './wildlife.ts';
 type Id = Species['id'];
 /** How many machines of each kind are on the field when a wave starts. */
 export type Crew = Record<Craft, number>;
-export const crewOf = (crafts: readonly Craft[]): Crew => { const c: Crew = { mecha: 0, animech: 0, exo: 0, dreadnought: 0, swarm: 0 }; for (const x of crafts) c[x]++; return c; };
+export const crewOf = (crafts: readonly Craft[]): Crew => { const c: Crew = { mecha: 0, dreadmech: 0, animech: 0, exo: 0, dreadnought: 0, swarm: 0 }; for (const x of crafts) c[x]++; return c; };
 /** Two monsters for each kind of machine, a small one and a big one: what one costs, and the wave it first shows up in. */
 const PREY: Record<Craft, readonly (readonly [id: Id, cost: number, from: number])[]> = {
   exo: [['flicker', 1.7, 1], ['wraith', 1.8, 2]],
@@ -12,6 +12,7 @@ const PREY: Record<Craft, readonly (readonly [id: Id, cost: number, from: number
   animech: [['jackal', 1.8, 1], ['razorback', 9, 4]],
   dreadnought: [['spitter', 2, 1], ['rampart', 13, 4]],
   swarm: [['skitter', 1, 1], ['hive', 4.5, 3]],
+  dreadmech: [['cairn', 4, 1], ['menhir', 13, 4]],
 };
 const CRAFTS = Object.keys(PREY) as Craft[];
 /** Share of a wave that is there for the machines on the field. The rest is a bit of everything. */
@@ -51,8 +52,11 @@ export function waveOf(n: number, crew: Crew): Wave {
   const kaiju = kaijuIn(n), heavy: Id | null = n > 5 && n % 5 === 3 ? (n % 10 === 3 ? 'wyrm' : 'colossus') : null;
   // A big one gets company: enough to be a nuisance.
   const budget = (kaiju ? (3 + size * 0.7) * packShare(kaiju) : heavy ? 6 + size * 0.7 : 11 + (size - 1) * 4.8) * k;
+  // Of what suits nobody here one class sits out each time. Six kinds of guest at once would leave no room for a big one.
+  const absent = CRAFTS.filter((c) => !crew[c]), away = absent.length > 3 ? absent[(n + Math.floor(n / 5)) % absent.length] : null, guests = CRAFTS.length - (away ? 1 : 0);
   for (const [nth, c] of CRAFTS.entries()) {
-    const here = crew[c] > 0, share = players ? (1 - SUITED) / CRAFTS.length + (SUITED * crew[c]) / players : 1 / CRAFTS.length, open = PREY[c].filter(([, , from]) => n >= from && (!(kaiju || heavy) || from < 4));
+    if (c === away) continue;
+    const here = crew[c] > 0, share = players ? (1 - SUITED) / guests + (SUITED * crew[c]) / players : 1 / guests, open = PREY[c].filter(([, , from]) => n >= from && (!(kaiju || heavy) || from < 4));
     // The small one of each pair comes along whenever somebody is there who is made for it. From the fourth wave the big one does, too.
     if (here) open.forEach(([id, cost], i) => add(id, Math.max(!i || !kaiju ? 1 : 0, (budget * share) / open.length / cost)));
     // Of what suits nobody here there is one kind at a time, the big one if there is room for it.

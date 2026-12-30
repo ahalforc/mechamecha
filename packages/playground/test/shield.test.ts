@@ -20,7 +20,7 @@ describe('shields', () => {
       expect(new Set(kinds.map((k) => k.id)).size, `${craft} factory builds`).toBeGreaterThan(1);
       for (const k of kinds) { expect(k.most).toBeGreaterThan(130); expect(k.most).toBeLessThan(600); }
     }
-  });
+  }, 30_000); // every part of every class
 
   it('are named after the part that does most, and more parts take more', () => {
     const none = shieldOf('mecha', [], 1000), tower = shieldOf('mecha', ['weapon.tower-shield'], 1000), more = shieldOf('mecha', ['weapon.tower-shield', 'knee.shield', 'knee.shield'], 1000);

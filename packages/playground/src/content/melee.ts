@@ -1,12 +1,15 @@
 import type { Swing } from '#engine';
 import { clips as natural, crash, roar, stoop, type Style as Wild } from '../models/animech/content/swings.ts';
+import { STYLES as GIANTS, clips as hulks, type ClipName as HulkClip, type Style as Giant } from '../models/dreadmech/content/swings.ts';
 import { STYLES, clips as arms, type ClipName as ArmClip, type Style } from '../models/mecha/content/swings.ts';
 
 /** What animals do with their whole body. Some of it is called the same as something that arms do, so it all goes by `beast.` and its name. */
 const wild = { ...natural, roar, stoop, crash };
 type WildClip = keyof typeof wild;
-export type ClipName = ArmClip | `beast.${WildClip}`;
-export const clips = { ...arms, ...Object.fromEntries(Object.entries(wild).map(([name, swing]) => [`beast.${name}`, swing])) } as Record<ClipName, Swing>;
+/** The same for a dreadmech, whose arms take their time: `dread.` and the name. */
+export type ClipName = ArmClip | `beast.${WildClip}` | `dread.${HulkClip}`;
+const under = (prefix: string, all: object) => Object.fromEntries(Object.entries(all).map(([name, swing]) => [`${prefix}.${name}`, swing]));
+export const clips = { ...arms, ...under('beast', wild), ...under('dread', hulks) } as Record<ClipName, Swing>;
 
 /**
  * What a blow reaches.
@@ -113,6 +116,13 @@ const CUTS: Record<ClipName, readonly B[]> = {
   'beast.shear': [arc(0, 1, 1.1)], 'beast.corkscrew': [spin(0.9, 0.4), spin(1, 0.4)],
   'beast.pass': [arc(0.05, -1, 1.25)], 'beast.reel': [spin(1.05), spin(1.15)],
   'beast.roar': [spin(1.2)], 'beast.stoop': [thrust(0.6)], 'beast.crash': [slam(1.25)],
+
+  /* -- and those of a dreadmech -- */
+  'dread.fell': [slam()], 'dread.swath': [arc(-0.1, 1, 1.05)], 'dread.counter': [arc(0.05, -1, 1.05)], 'dread.heave': [arc(-1.2, -1, 1.05)], 'dread.quake': [slam(1.15)],
+  'dread.carousel': [spin(), big(spin(1.1), 1.5)], 'dread.drive': [thrust()], 'dread.pile': [thrust(0.9), thrust(0.9), big(thrust(1.1), 1.8)], 'dread.charge': [thrust(0.85)],
+  'dread.rip': [arc(-1.3, 1, 0.9), arc(-1.3, 1, 0.9), arc(-1.3, 1, 0.9), arc(-1.3, 1, 0.9), big(arc(-1.4, -1, 1.1), 2)],
+  'dread.jab': [punch()], 'dread.cross': [punch(-1)], 'dread.haymaker': [arc(-0.1, 1, 0.95)], 'dread.uppercut': [punch(1, -1.5)], 'dread.hammers': [slam(0.95)], 'dread.stomp': [slam(1.05)],
+  'dread.plunge': [thrust(0.6)], 'dread.landfall': [slam(1.35)],
 };
 
 /** Seconds of the main guns that a second of melee is worth, by what kind of move it is. What is hard to land, or ends a run, is worth more. */
@@ -227,4 +237,6 @@ export const schools: Record<Style, Draft> = {
 };
 /** The schools as they are, before any weapon has changed them. */
 export const movesets = Object.fromEntries(STYLES.map((s) => [s, set(schools[s])])) as Record<Style, Moveset>;
-export { STYLES, type Style, type Wild };
+export { GIANTS, STYLES, type Giant, type Style, type Wild };
+/** Any way to fight there is. */
+export type School = Style | Wild | Giant;

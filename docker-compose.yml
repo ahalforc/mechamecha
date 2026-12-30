@@ -39,3 +39,8 @@ services:
     build: { context: ., target: viewer, args: { PACKAGE: models-animech } }
     ports: ["6007:80"]
     restart: unless-stopped
+
+  dreadmech:
+    build: { context: ., target: viewer, args: { PACKAGE: models-dreadmech } }
+    ports: ["6008:80"]
+    restart: unless-stopped

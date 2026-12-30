@@ -127,7 +127,7 @@ export class Page {
     const view = viewOf(), g = Object.create(Game.prototype) as Inner, page = this;
     const put = (o: Record<string, unknown>) => { for (const [k, value] of Object.entries(o)) Object.defineProperty(g, k, { value, writable: true, configurable: true }); };
     put({
-      mine: true, view, world, rig: { eye: new V(), dir: new V(0, 0, 1), shake() {}, swing() {}, push() {}, brace() {}, yaw: 0, pitch: 0 }, sound: nothing, effects: nothing, debris: nothing, foes: { live: [] as Foe[], get: () => undefined },
+      mine: true, view, world, rig: { eye: new V(), dir: new V(0, 0, 1), shake() {}, swing() {}, push() {}, brace() {}, yaw: 0, pitch: 0 }, sound: nothing, effects: nothing, debris: nothing, climate: nothing, ran: new WeakMap(), foes: { live: [] as Foe[], get: () => undefined },
       me: 1, tags: [], hurts: [], cells: [], late: [], combo: 0, sync: 0, safe: 0, slip: 0, grudge: 0, cooling: 0, fires: new Map(), hitch: 0, marker: 0, markerWeak: false, reddened: 0, wave: { level: 1 }, ghosts: new Map(), aim: new V(0, 0, 60), lock: null, mode: 'fight', onBanner() {}, onNews() {},
       link: { say() {}, time: 0, hit: (id: number, amount: number, weak: boolean, x: number, y: number, z: number, shock: number) => page.hits.push([id, amount, weak ? 1 : 0, x, y, z, shock]), break() {} },
       fall: () => { g.pilot.hp = 0; g.pilot.alive = false; page.downs++; page.away = 6; },
@@ -211,7 +211,7 @@ export class Page {
       }
       const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
       c.z = x * fx + z * fz; c.x = -(x * fz - z * fx);
-      c.dash = e.dash; c.boost = e.left > 0 || (gap > keep + 25 && pilot.energy > 35); c.jump = c.up = e.jump;
+      c.dash = e.dash && pilot.craft !== 'dreadmech'; c.boost = e.left > 0 || (gap > keep + 25 && pilot.energy > 35); c.jump = c.up = e.jump;
       return c;
     }
     // A ship circles, and points its bow at the target when the big gun is ready.
@@ -228,7 +228,7 @@ export class Page {
     if (!f) return t;
     const d = f.center.distanceTo(pilot.pos) - f.reach, foot = onFoot(pilot.craft);
     t.main = habits.guns; t.salvo = habits.salvos && arsenal.salvo >= 1 && d < 120;
-    if (foot) { if (habits.blades && d < (habits.keep < 12 ? 24 : 12)) { t.melee = t.fresh = true; if (Math.random() < 0.03) { t.heavy = true; t.fresh = false; } } }
+    if (foot) { if (habits.blades && d < (habits.keep < 12 ? 24 : 12) * (pilot.craft === 'dreadmech' ? 1.15 : 1)) { t.melee = t.fresh = true; if (Math.random() < 0.03) { t.heavy = true; t.fresh = false; } } }
     else if (habits.specials && arsenal.special >= 1) { const off = Math.abs(Math.atan2(Math.sin(this.yaw - pilot.heading), Math.cos(this.yaw - pilot.heading))); if (pilot.craft === 'swarm' || off < 0.5 || !(arsenal as Arsenal).guns.prow.length) t.melee = t.fresh = true; }
     return t;
   }
@@ -244,10 +244,11 @@ export class Page {
     if (aim) { g.aim.copy(aim); g.lock = this.foes[0] ?? null; }
     if (g.sync >= 100) { g.sync = 0; pilot.overdrive = DRIVE.time; }
     pilot.overdrive = Math.max(0, pilot.overdrive - dt);
-    if (drive) { const c = this.steer(dt, f); const { dashes } = pilot; pilot.move(dt, c, g.world, g.aim); if (onFoot(pilot.craft) && pilot.dashes !== dashes) { g.safe = Math.max(g.safe, 0.24); g.slip = 0.24; } }
+    if (drive) { const c = this.steer(dt, f); const { dashes } = pilot; pilot.move(dt, c, g.world, g.aim); if (onFoot(pilot.craft) && pilot.craft !== 'dreadmech' && pilot.dashes !== dashes) { g.safe = Math.max(g.safe, 0.24); g.slip = 0.24; } }
     // Bolted down, it still has to raise its arms.
     else if (walks(pilot)) pilot.move(dt, { ...STILL, yaw: pilot.heading, busy: true }, g.world, g.aim);
     pilot.events = [];
+    if (drive && pilot.craft === 'dreadmech') (g as unknown as { overrun(p: unknown): void }).overrun(pilot);
     const still = g.hitch > 0 ? 0.05 : 1;
     g.hitch = Math.max(0, g.hitch - dt);
     pilot.actor.update(dt * still, view.time, { deploy: 1, aim: g.aim, throttle: pilot.throttle, power: 1, idle: true });
@@ -283,6 +284,8 @@ export interface Outcome {
   /** Times that a big one lost its balance. */
   breaks: number;
   temper: string;
+  /** Who is still there at the end. */
+  left: string[];
 }
 
 /** Plays one wave to its end, or until `limit` seconds have gone by. */
@@ -344,7 +347,7 @@ export function fight(level: number, players: readonly Player[], o: { limit?: nu
   }
   const pain = new Map<string, number>();
   for (const { page } of pages) for (const [k, v] of page.pain) pain.set(k, (pain.get(k) ?? 0) + v);
-  const out: Outcome = { won, time: time - Math.max(0, begun), taken: pages.map(({ page }) => page.taken), downs: pages.map(({ page }) => page.downs), moves, states, pain, name, hp, breaks: breaks / Math.max(1, pages.length), temper };
+  const out: Outcome = { won, time: time - Math.max(0, begun), taken: pages.map(({ page }) => page.taken), downs: pages.map(({ page }) => page.downs), moves, states, pain, name, hp, breaks: breaks / Math.max(1, pages.length), temper, left: battle.beasts.map((b) => `${b.kind.id} ${Math.round((b.hp / b.max) * 100)}% ${Math.round(Math.min(...pages.map(({ page }) => page.pilot.pos.distanceTo(b.pos))))} m away, ${Math.round(b.pos.y - battle.world.height(b.pos.x, b.pos.z))} m up`) };
   for (const { page } of pages) page.dispose();
   return out;
 }

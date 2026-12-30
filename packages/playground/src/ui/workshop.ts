@@ -104,7 +104,7 @@ export class Workshop {
   private list() {
     const { session } = this, root = session.registry.get(session.resolved.node.part);
     const row = (path: string, label: string, part: string, depth: number) => h('button', { class: `mount ${path === session.selected ? 'on' : ''}`, style: `--d:${depth}`, onclick: () => this.select(path) }, h('span', {}, label), h('b', {}, part));
-    return h('div', { class: 'mounts', 'aria-label': 'Mounts' }, row('', { mecha: 'Torso', animech: 'Body', exo: 'Suit', dreadnought: 'Hull', swarm: 'Core' }[this.craft], root?.name ?? '-', 0), this.mounts().map((m) => row(m.path, m.label, m.part?.name ?? 'empty', m.depth)));
+    return h('div', { class: 'mounts', 'aria-label': 'Mounts' }, row('', { mecha: 'Torso', dreadmech: 'Chassis', animech: 'Body', exo: 'Suit', dreadnought: 'Hull', swarm: 'Core' }[this.craft], root?.name ?? '-', 0), this.mounts().map((m) => row(m.path, m.label, m.part?.name ?? 'empty', m.depth)));
   }
 
   /** Everything that fits on the chosen mount, and what each would change. */

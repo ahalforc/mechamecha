@@ -78,7 +78,7 @@ export class Climate {
     this.wind.set(sin(way), 0, cos(way)).multiplyScalar(spec.wind * power * gust);
     this.sting = 0; this.bath = false;
     if (!out || !pilot.alive) return;
-    const hold = pilot.grounded ? (pilot.craft === 'exo' ? 0.16 : 0.05) : pilot.craft === 'dreadnought' ? 0.2 : pilot.craft === 'exo' ? 0.75 : 0.5;
+    const hold = pilot.craft === 'dreadmech' ? (pilot.grounded ? 0.01 : 0.15) : pilot.grounded ? (pilot.craft === 'exo' ? 0.16 : 0.05) : pilot.craft === 'dreadnought' ? 0.2 : pilot.craft === 'exo' ? 0.75 : 0.5;
     pos.x += this.wind.x * hold * dt; pos.z += this.wind.z * hold * dt;
     const safe = this.sheltered || (this.now.hazard === 'spores' && (high > 32 || this.clean > 0));
     this.sting = safe || power < 0.1 ? 0 : spec.burn * power;

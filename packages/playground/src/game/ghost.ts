@@ -88,7 +88,7 @@ export class Ghost implements Shooter {
   revive() { this.fallen = false; this.hide(); }
 
   /** Where the tag with the name goes. */
-  top(target = v) { return target.copy(this.pilot.pos).setY(this.pilot.pos.y + this.pilot.box.max.y + ({ mecha: 2, animech: 2, exo: 0.7, dreadnought: 4, swarm: 4 }[this.pilot.craft])); }
+  top(target = v) { return target.copy(this.pilot.pos).setY(this.pilot.pos.y + this.pilot.box.max.y + ({ mecha: 2, dreadmech: 4, animech: 2, exo: 0.7, dreadnought: 4, swarm: 4 }[this.pilot.craft])); }
 
   dispose() { this.pilot.dispose(); }
 }

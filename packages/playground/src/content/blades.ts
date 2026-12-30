@@ -1,5 +1,6 @@
 import { NATURE, wilds } from './beasts.ts';
-import { arc, big, crack, m, schools, set, slam, spin, thrust, type Draft, type Moveset, type Style, type Temper, type Wild } from './melee.ts';
+import { ARMOURY, giants } from './giants.ts';
+import { arc, big, crack, m, schools, set, slam, spin, thrust, type Draft, type Giant, type Moveset, type School, type Style, type Temper, type Wild } from './melee.ts';
 
 /**
  * What a blade does with SALVO when its build has no launchers.
@@ -273,16 +274,19 @@ export const BLADES: Record<string, Blade> = {
 
   /* ---- what an animal has grown ---- */
   ...Object.fromEntries(Object.entries(NATURE).map(([id, { title, say, ...o }]) => [id, blade(title, say, o)])),
+
+  /* ---- what a dreadmech can lift ---- */
+  ...Object.fromEntries(Object.entries(ARMOURY).map(([id, { title, say, ...o }]) => [id, blade(title, say, o)])),
 };
 
 const HANDS = blade('BRAWLER', 'punches and kicks, for builds without a blade', { shock: 1.3 }), known = new Map<string, Moveset>();
 
 /** How somebody fights, with whatever they have. */
-const draftOf = (style: Style | Wild): Draft => (style in wilds ? wilds[style as Wild] : schools[style as Style]);
-export const bladeOf = (id: string | undefined, style: Style | Wild): Blade => (id ? BLADES[id] : undefined) ?? (style === 'fist' ? HANDS : { ...HANDS, title: draftOf(style).title, say: 'standard moves', shock: 1 });
+const draftOf = (style: School): Draft => (style in wilds ? wilds[style as Wild] : style in giants ? giants[style as Giant] : schools[style as Style]);
+export const bladeOf = (id: string | undefined, style: School): Blade => (id ? BLADES[id] : undefined) ?? (style === 'fist' ? HANDS : { ...HANDS, title: draftOf(style).title, say: 'standard moves', shock: 1 });
 
 /** Everything that somebody with this blade can do. `style` is `twin` for somebody with one in each hand, and then both hands fight like that. */
-export function movesOf(id: string | undefined, style: Style | Wild, own: Style | Wild): Moveset {
+export function movesOf(id: string | undefined, style: School, own: School): Moveset {
   const key = `${id}/${style}`, b = bladeOf(id, style), pair = style !== own;
   let made = known.get(key);
   if (!made) known.set(key, (made = set({ ...draftOf(style), ...(pair ? {} : b.moves), title: pair ? `TWIN ${b.title}S` : b.title }, b)));

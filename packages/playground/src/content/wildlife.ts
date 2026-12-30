@@ -1,9 +1,11 @@
 import { PartRegistry, resolve, type Livery, type PartDef } from '#engine';
 import { brute } from '../monsters/brute.ts';
+import { cairn } from '../monsters/cairn.ts';
 import { colossus } from '../monsters/colossus.ts';
 import { flicker } from '../monsters/flicker.ts';
 import { hive } from '../monsters/hive.ts';
 import { jackal } from '../monsters/jackal.ts';
+import { menhir } from '../monsters/menhir.ts';
 import { rampart } from '../monsters/rampart.ts';
 import { razorback } from '../monsters/razorback.ts';
 import { scarab } from '../monsters/scarab.ts';
@@ -40,7 +42,7 @@ export interface Kind {
 
 /** A monster with a model of its own. The kaiju are not in here, see `kaiju.ts`. */
 export interface Species extends Kind {
-  id: 'skitter' | 'spitter' | 'wraith' | 'brute' | 'colossus' | 'wyrm' | 'flicker' | 'scarab' | 'rampart' | 'hive' | 'jackal' | 'razorback';
+  id: 'skitter' | 'spitter' | 'wraith' | 'brute' | 'colossus' | 'wyrm' | 'flicker' | 'scarab' | 'rampart' | 'hive' | 'jackal' | 'razorback' | 'cairn' | 'menhir';
   /** For the field guide: what it does. */
   say: string;
   part: PartDef;
@@ -119,6 +121,17 @@ export const wildlife: readonly Species[] = [
     trait: 'feral', say: 'Charges three times in a row, then rests. The glowing rear takes double damage.',
     hp: 1150, speed: 13, radius: 3.6, middle: 4, score: 620, drop: 0.8, mass: 20,
     hits: [{ on: 'pitch', at: [0, 0.4, 1.2], r: 2.5 }, { on: 'pitch', at: [0, 0.1, -1.5], r: 1.9 }, { on: 'pitch', at: [0, 0.35, -3.3], r: 1.3, weak: true }, { on: 'head', at: [0, 0.1, 1.2], r: 1.4 }],
+  },
+  {
+    id: 'cairn', name: 'CAIRN', jp: '石塚', part: cairn, livery: hide('#7f867a', '#3b403d', '#5d7a52', '#cfd6c4', '#7dffb4', '#0e1a20'),
+    trait: 'massive', say: 'Hops closer, throws the stones that circle it, and lands on whoever is near.',
+    hp: 720, speed: 7, radius: 2.4, middle: 2.6, score: 300, drop: 0.32, mass: 16, hits: [{ on: 'pitch', at: [0, -0.4, 0], r: 1.9 }, { on: 'pitch', at: [0, 1.6, 0], r: 1.6 }, { on: 'head', at: [0, 0.3, 0.2], r: 1.0, weak: true }],
+  },
+  {
+    id: 'menhir', name: 'MENHIR', jp: '立石', part: menhir, livery: hide('#6d7480', '#33373f', '#6f8260', '#d5dccf', '#7fe0ff', '#0d1424'),
+    trait: 'massive', say: 'Falls over on whoever is in front of it and pushes spikes out of the ground far away. The crack in its back takes double damage.',
+    hp: 2900, speed: 5, radius: 4.4, middle: 6.5, score: 1250, drop: 1, mass: 90,
+    hits: [{ on: 'pitch', at: [0, 2.2, 0], r: 2.6 }, { on: 'pitch', at: [0, 5.6, 0.2], r: 2.8 }, { on: 'pitch', at: [0, 9.4, 0.2], r: 2.8 }, { on: 'pitch', at: [0, 7.2, -2.0], r: 1.5, weak: true }],
   },
 ];
 

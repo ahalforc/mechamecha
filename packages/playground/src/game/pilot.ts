@@ -51,10 +51,18 @@ export function tune(craft: Craft, s: Record<string, number>): Tuning {
   const stat = (k: string, or: number) => (Number.isFinite(s[k]) ? s[k]! : or);
   if (craft === 'mecha') return {
     hp: Math.round(495 + clamp(stat('armor', 100), 0, 400) * 2.8),
-    damage: 134 + clamp(stat('firepower', 80), 0, 320) * 0.56,
+    damage: 142 + clamp(stat('firepower', 80), 0, 320) * 0.6,
     speed: clamp(9.6 + stat('mobility', 60) * 0.034 - Math.max(0, stat('mass', 80) - 90) * 0.014, 8.4, 16),
     heft: clamp((stat('mass', 80) - 45) / 115, 0, 1),
     recharge: clamp(26 + stat('thrust', 80) * 0.09, 26, 52),
+  };
+  // A crew of hundreds instead of a pilot. It hits like a ship and stands where it is, and everything finds it.
+  if (craft === 'dreadmech') return {
+    hp: Math.round(1500 + clamp(stat('armor', 280), 0, 480) * 3.4),
+    damage: 250 + clamp(stat('firepower', 200), 0, 460) * 0.36,
+    speed: clamp(8.2 + stat('mobility', 0) * 0.045 - Math.max(0, stat('mass', 280) - 240) * 0.006, 6.2, 10.4),
+    heft: clamp((stat('mass', 280) - 190) / 230, 0, 1),
+    recharge: clamp(22 + stat('thrust', 100) * 0.075, 24, 42),
   };
   // Teeth instead of a rifle. It runs faster than a mech boosts, and pays for that with a body that is hard to miss.
   if (craft === 'animech') return {
@@ -68,7 +76,7 @@ export function tune(craft: Craft, s: Record<string, number>): Tuning {
   if (craft === 'exo') return {
     hp: Math.round(290 + clamp(stat('armor', 80), 0, 200) * 2.1),
     heft: clamp((stat('mass', 30) - 20) / 38, 0, 1),
-    damage: 78 + clamp(stat('firepower', 180), 0, 360) * 0.31,
+    damage: 57 + clamp(stat('firepower', 180), 0, 360) * 0.225,
     speed: clamp(16.7 + stat('mobility', 90) * 0.0276 - Math.max(0, stat('mass', 30) - 25) * 0.0575, 15, 22.4),
     recharge: clamp(30 + stat('thrust', 100) * 0.06 + clamp(stat('output', 100) + stat('power', -100), 0, 120) * 0.15, 30, 60),
   };
@@ -164,7 +172,7 @@ export abstract class Pilot {
     this.hp = this.tuning.hp;
     this.actor = new Actor(view, registry);
     this.actor.scale = SIZE[craft];
-    this.actor.groundKinds = craft === 'mecha' ? ['leg', 'knee', 'pelvis'] : craft === 'exo' ? ['leg'] : craft === 'animech' ? ['foreleg', 'hindleg'] : [];
+    this.actor.groundKinds = craft === 'mecha' || craft === 'dreadmech' ? ['leg', 'knee', 'pelvis'] : craft === 'exo' ? ['leg'] : craft === 'animech' ? ['foreleg', 'hindleg'] : [];
     this.actor.pose.grounded = onFoot(craft);
     this.coat = view.coat(bp, root, rows);
     this.actor.build(root, this.coat.rowOf, { coat: this.coat, prepare });
@@ -283,7 +291,15 @@ export interface Gait {
   /** Stiffness and loss of the springs that lean it, forward and to the side. */
   spring: readonly [number, number, number, number];
 }
-export type Walker = 'mecha' | 'animech' | 'exo';
+export type Walker = 'mecha' | 'dreadmech' | 'animech' | 'exo';
+/**
+ * How hard somebody hits up close, compared to what their guns do.
+ *   exo         has guns the size of a thumb, but it stands right there and picks its spot. In the end it cuts as deep as a mech
+ *   mech        is good at both
+ *   animech     is always where its teeth have to be, so they are worth a little less
+ *   dreadmech   hits air half of the time, and flattens what it does hit
+ */
+export const MIGHT: Record<Walker, number> = { mecha: 0.95, dreadmech: 1.18, animech: 0.88, exo: 1.78 };
 const MECH: Gait = { pace: 1, cadence: 9, stride: 1, prone: 26, climb: 0, spring: [95, 12, 80, 10] };
 
 export class MechPilot extends Pilot {

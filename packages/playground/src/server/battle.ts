@@ -59,13 +59,15 @@ export class Seat implements Prey {
 
   constructor(readonly id: number, readonly line: Line) {}
 
+  /** What it can do in a second, for the limits. An exo does most of it with a blade, which its guns do not tell. */
+  get worth() { const m = this.machine; return m ? m.damage * (m.craft === 'exo' ? 1.6 : 1) : 0; }
   get craft(): Craft { return this.machine?.craft ?? 'mecha'; }
   get alive() { return !!this.machine && !!this.state && !this.down && this.silent < 4; }
   get member(): Member { return { id: this.id, name: this.name, machine: this.machine }; }
   get tally(): Score { return { id: this.id, score: this.score, kills: this.kills, kaiju: this.kaiju, downs: this.downs }; }
 
   board(m: Machine) {
-    this.machine = m; this.state = null; this.down = false; this.silent = 0; this.allowance = m.damage * 8;
+    this.machine = m; this.state = null; this.down = false; this.silent = 0; this.allowance = this.worth * 8;
     this.hull = hullOf(m.craft, m.low, m.high);
     this.balls = this.hull.map(({ r }) => ({ p: new THREE.Vector3(), r }));
     this.keel = onFoot(m.craft) ? 0 : m.low[1];
@@ -99,7 +101,7 @@ class Lure implements Prey {
 }
 
 /** They have to touch somebody to hurt them, so a ship is out of their reach. */
-const BITERS = new Set(['skitter', 'brute', 'scarab', 'jackal', 'razorback']);
+const BITERS = new Set(['skitter', 'brute', 'scarab', 'jackal', 'razorback', 'cairn']);
 
 /** Seconds of calm after a wave, and after a kaiju, when everybody moves on to the next front. */
 const CALM = 6, MARCH = 9;
@@ -520,7 +522,7 @@ export class Battle implements Arena {
       s.silent += dt;
       if ((s.comboLeft -= dt) <= 0) s.combo = 0;
       // A salvo, the special and overdrive together can go well above the main guns for a few seconds.
-      if (s.machine) s.allowance = Math.min(s.machine.damage * 60, s.allowance + s.machine.damage * 13 * dt);
+      if (s.machine) s.allowance = Math.min(s.worth * 60, s.allowance + s.worth * 13 * dt);
     }
     this.alive = [...this.seats.values()].filter((s) => s.alive && !s.away);
     this.lure.move(this.time, this.world);
@@ -564,12 +566,12 @@ const coprime = (a: number, b: number): boolean => (b ? coprime(b, a % b) : a ==
 export function siteOf({ sites }: Planet, n: number): Site { const step = [3, 4, 5, 2, 1].find((k) => coprime(k, sites.length))!; return sites[((n - 1) * step) % sites.length]!; }
 
 /** The most integrity that the best real machines have. */
-const TOUGHEST: Record<Craft, number> = { mecha: 1615, animech: 1500, exo: 710, dreadnought: 5850, swarm: 1425 };
+const TOUGHEST: Record<Craft, number> = { mecha: 1615, dreadmech: 3400, animech: 1500, exo: 710, dreadnought: 5850, swarm: 1425 };
 
 /** Checks a machine that somebody wants to bring. A made-up one can be no stronger than the best real ones. */
 function readMachine(m: unknown): Machine | null {
   const x = (m ?? {}) as Partial<Machine>, craft: Craft = x.craft && Object.hasOwn(TOUGHEST, x.craft) ? x.craft : 'mecha';
   if (!isVec(x.low) || !isVec(x.high)) return null;
   const box = (v: Vec): Vec => [clamp(v[0], -70, 70), clamp(v[1], -70, 70), clamp(v[2], -90, 90)], number = (v: unknown, a: number, b: number) => (Number.isFinite(v) ? clamp(v as number, a, b) : a);
-  try { return { craft, bp: cleanBlueprint(x.bp), low: box(x.low), high: box(x.high), hp: number(x.hp, 100, TOUGHEST[craft]), damage: number(x.damage, 50, 340) }; } catch { return null; }
+  try { return { craft, bp: cleanBlueprint(x.bp), low: box(x.low), high: box(x.high), hp: number(x.hp, 100, TOUGHEST[craft]), damage: number(x.damage, 50, craft === 'dreadmech' ? 440 : 340) }; } catch { return null; }
 }

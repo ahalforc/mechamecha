@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import type { Swing } from '#engine';
 import { bladeOf, movesOf, type Blade } from '../content/blades.ts';
-import { clips, type Blow, type ClipName, type Move, type Moveset, type Style, type Wild } from '../content/melee.ts';
+import { clips, type Blow, type ClipName, type Move, type Moveset, type Giant, type School, type Style, type Wild } from '../content/melee.ts';
 import { SALVO } from '../content/weapons.ts';
 import type { FxMount, Instance } from '../engine/assembly/unit.ts';
 import type { Gun, Shooter, Trigger } from './arsenal.ts';
 import { scatter } from './effects.ts';
 import type { Foe } from './foes.ts';
 import type { Game } from './game.ts';
-import type { MechPilot } from './pilot.ts';
+import { MIGHT, type MechPilot } from './pilot.ts';
 import { across } from './ray.ts';
 import type { Extra } from './shots.ts';
 
@@ -31,8 +31,11 @@ const EAGER = 0.42, QUEUE = 0.9, PATIENCE = 0.5;
 const SPARE = 0.12;
 /** Up close everything opens up to a blade. This keeps guns worth having. */
 const EDGE = 0.8;
-/** An animal is always where its teeth have to be. A mech has to get there first. */
-const CLOSE = 0.88;
+/**
+ * A dreadmech strikes where its chest points, and does not follow anybody with it. `arc` and `fist` are how far to each side a blow reaches, in radians, `stride` the
+ * most it moves in one, in metres per second, and `tip` how far up or down it can aim.
+ */
+const GIANT = { size: 2.6, arc: 0.95, fist: 0.5, stride: 24, tip: 1.05 };
 /** A blade that glows white would hide everything behind its own light. */
 const tame = (c: THREE.Vector3) => c.clone().multiplyScalar(Math.min(1, 0.5 / Math.max(0.01, c.x * 0.3 + c.y * 0.59 + c.z * 0.11)));
 /** Bites of a grinding blow, and seconds between them. */
@@ -40,6 +43,8 @@ const BITES = 4, CHEW = 0.055;
 /** What the arm does while a wave leaves the blade, and what an animal does. */
 const SENDS: Record<Blade['wave']['way'], ClipName> = { cuts: 'level', quake: 'overhead', lance: 'stab', shell: 'stab', ring: 'whirl' };
 const HOWLS: Record<Blade['wave']['way'], ClipName> = { cuts: 'beast.rake', quake: 'beast.stomp', lance: 'beast.roar', shell: 'beast.roar', ring: 'beast.spin' };
+/** A dreadmech has to swing all the way before anything comes of it. */
+const HEAVES: Record<Blade['wave']['way'], ClipName> = { cuts: 'dread.swath', quake: 'dread.quake', lance: 'dread.drive', shell: 'dread.jab', ring: 'dread.carousel' };
 const WHITE = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0);
 
 /** The blade that leads, and the school that goes with what a mech holds. */
@@ -60,10 +65,17 @@ export function natureOf(blades: readonly Pick<Gun, 'mount' | 'size'>[]): { styl
   return { style: style ?? 'horn', lead };
 }
 
+/** What a dreadmech leads with: the biggest thing it holds. With nothing at all it still has two fists. */
+export function mightOf(blades: readonly Pick<Gun, 'mount' | 'size'>[]): { style: Giant; lead: number } {
+  const rank = (b: Pick<Gun, 'mount' | 'size'>) => (b.mount.inst.def.kind === 'weapon' ? 100 : 0) + b.size - (b.mount.inst.def.id === 'weapon.pavise' ? 50 : 0);
+  const lead = blades.reduce((best, b, i) => (best < 0 || rank(b) > rank(blades[best]!) ? i : best), -1);
+  return { style: (blades[lead]?.mount.def.style as Giant | undefined) ?? 'crush', lead };
+}
+
 /** Everything a mech does up close: which move comes next, how it gets there, and what it hits. */
 export class Melee {
   readonly set: Moveset;
-  readonly style: Style | Wild;
+  readonly style: School;
   /** What sets this blade apart, and what its hits do besides hurting. */
   readonly kind: Blade;
   private readonly extra: Extra;
@@ -95,18 +107,25 @@ export class Melee {
   private readonly k: number;
   /** Fights with its whole body, which is long, so everything starts further out. */
   private readonly beast: boolean;
+  /** Too heavy to be anywhere in time. Its blows go where the body faces. */
+  private readonly giant: boolean;
+  /** Small enough to pick its spot: whatever weak point a blow can reach, it finds, and it closes in from further away. */
+  private readonly keen: boolean;
+  /** Where the sights are, in this frame. */
+  private readonly mark = new THREE.Vector3();
 
   constructor(private g: Game, private pilot: MechPilot, private by: Shooter, blades: readonly Gun[], armed: ReadonlySet<string>) {
     this.beast = pilot.craft === 'animech';
-    const { style, lead } = this.beast ? natureOf(blades) : schoolOf(blades), gun = blades[lead], arms = pilot.actor.unit.instances.filter((i) => i.limb === i && i.def.kind === 'arm');
-    const id = gun?.mount.inst.def.id, own = (gun?.mount.def.style as Style | Wild | undefined) ?? style;
-    this.style = style; this.kind = bladeOf(id, style); this.set = movesOf(id, style, own); this.k = pilot.craft === 'exo' ? 0.4 : 1;
+    this.giant = pilot.craft === 'dreadmech'; this.keen = pilot.craft === 'exo';
+    const { style, lead }: { style: School; lead: number } = this.beast ? natureOf(blades) : this.giant ? mightOf(blades) : schoolOf(blades), gun = blades[lead], arms = pilot.actor.unit.instances.filter((i) => i.limb === i && i.def.kind === 'arm');
+    const id = gun?.mount.inst.def.id, own = (gun?.mount.def.style as School | undefined) ?? style;
+    this.style = style; this.kind = bladeOf(id, style); this.set = movesOf(id, style, own); this.k = pilot.craft === 'exo' ? 0.4 : this.giant ? GIANT.size : 1;
     // Bare hands: the one that does not hold a gun hits first.
     const arm = gun?.mount.inst.limb ?? arms.find((a) => a.side === 'R' && !armed.has('R')) ?? arms.find((a) => !armed.has(a.side)) ?? arms[0];
     if (this.beast) this.hand = { limb: null, side: 'R', mount: gun?.mount ?? null, len: gun?.size ?? 3.6, color: tame(gun?.color ?? pilot.coat.color('glow')) };
-    else this.hand = arm ? { limb: arm, side: arm.side === 'L' ? 'L' : 'R', mount: gun?.mount ?? null, len: style === 'fist' ? Math.max(2.8, gun?.size ?? 0) : gun!.size, color: tame(gun?.color ?? pilot.coat.color('glow')) } : null;
+    else this.hand = arm ? { limb: arm, side: arm.side === 'L' ? 'L' : 'R', mount: gun?.mount ?? null, len: style === 'fist' || !gun ? Math.max(this.giant ? 1.9 : 2.8, gun?.size ?? 0) : gun.size, color: tame(gun?.color ?? pilot.coat.color('glow')) } : null;
     // An animal is armed from its teeth to its tail. For that it gets nothing extra.
-    this.power = pilot.tuning.damage * EDGE * (this.beast ? CLOSE : 1 + SPARE * Math.min(2, Math.max(0, blades.length - 1)));
+    this.power = pilot.tuning.damage * EDGE * MIGHT[pilot.craft] * (this.beast ? 1 : 1 + SPARE * Math.min(2, Math.max(0, blades.length - 1)));
     this.dashes = pilot.dashes;
     const { crit, shock, burn, chain } = this.kind;
     this.extra = { crit, shock, burn, chain, color: this.hand?.color };
@@ -118,7 +137,7 @@ export class Melee {
 
   update(dt: number, t: Trigger, aim: THREE.Vector3) {
     const { pilot } = this;
-    this.clock += dt;
+    this.clock += dt; this.mark.copy(aim);
     if (this.flair) this.flair.age += dt;
     // A dash gets out of anything, and the run goes on after it.
     if (pilot.dashes !== this.dashes) { this.dashes = pilot.dashes; this.dashed = this.clock; this.drop(); }
@@ -193,7 +212,8 @@ export class Melee {
   /** Off to the target, to be there when the blade comes through. */
   private lunge(m: Move, first: number, aim: THREE.Vector3) {
     const { pilot, by } = this, { lock } = by, c = pilot.center(new THREE.Vector3()), long = this.reach(m.blows[0]!), mark = lock ? this.nearest(lock, c) : null, gap = mark?.gap ?? Infinity;
-    const near = gap < (m.through ? 48 : m.heavy ? 42 : 34) + long * 0.3, dir = new THREE.Vector3().subVectors(near ? mark!.p : aim, c).normalize(), time = Math.min(0.34, Math.max(0.1, first * 0.95));
+    if (this.giant) return this.stride(m, first);
+    const near = gap < (m.through ? 48 : m.heavy ? 42 : 34) * (this.keen || this.beast ? 1 : 0.82) + long * 0.3, dir = new THREE.Vector3().subVectors(near ? mark!.p : aim, c).normalize(), time = Math.min(0.34, Math.max(0.1, first * 0.95));
     pilot.hang = pilot.grounded ? 0.1 : m.next + 0.12;
     if (!by.mine) { pilot.lunge = m.step > 12 ? time : 0; return dir; } // others come with their speed already
     if (!m.step || (near && gap < long * 0.35 && !m.through)) { pilot.vel.multiplyScalar(0.35); return dir; }
@@ -204,6 +224,21 @@ export class Melee {
     if (!pilot.grounded || dir.y * gap > 7) { pilot.vel.y = dir.y * speed * 0.9; pilot.grounded = false; }
     pilot.lunge = time; pilot.stop = near ? 0.18 : run > m.step ? 0.92 : 0.55;
     return dir;
+  }
+
+  /** One step into the blow, straight ahead. Whoever has moved since is lucky. */
+  private stride(m: Move, first: number) {
+    const { pilot } = this, dir = new THREE.Vector3(Math.sin(pilot.heading), 0, Math.cos(pilot.heading)), run = pilot.vel.x * dir.x + pilot.vel.z * dir.z, speed = Math.max(Math.min(GIANT.stride, m.step * 0.6), run * 0.9);
+    pilot.hang = pilot.grounded ? 0.1 : m.next + 0.12;
+    pilot.lunge = m.step ? Math.min(0.65, first * 0.9) : 0;
+    if (this.by.mine) { pilot.vel.x = dir.x * speed; pilot.vel.z = dir.z * speed; pilot.stop = 0.3; }
+    return dir;
+  }
+
+  /** Where a blow of a dreadmech goes: the way its chest points, and as far up or down as what it is after. */
+  private bearing(at: THREE.Vector3, aim: THREE.Vector3) {
+    const { pilot, by: { lock } } = this, goal = lock && lock.center.distanceTo(at) < 90 ? this.nearest(lock, at).p : aim, up = Math.min(GIANT.tip, Math.max(-GIANT.tip, Math.atan2(goal.y - at.y, Math.max(0.1, Math.hypot(goal.x - at.x, goal.z - at.z)))));
+    return new THREE.Vector3(Math.sin(pilot.heading) * Math.cos(up), Math.sin(up), Math.cos(pilot.heading) * Math.cos(up));
   }
 
   private leap(m: Move) {
@@ -221,10 +256,10 @@ export class Melee {
       // A breath at the top, then all of it.
       const fast = d.age < 0.16 ? 4 : -88, near = lock && lock.center.distanceTo(c) < 60 ? lock.center : null, drop = Math.max(0.12, (pilot.pos.y - g.world.height(pilot.pos.x, pilot.pos.z)) / 88);
       pilot.vel.y = fast;
-      const goal = near ? { x: near.x - c.x, z: near.z - c.z } : { x: aim.x - c.x, z: aim.z - c.z }, far = Math.hypot(goal.x, goal.z), go = d.age < 0.16 ? 0 : Math.min(near ? 58 : 26, far / drop);
+      const goal = near ? { x: near.x - c.x, z: near.z - c.z } : { x: aim.x - c.x, z: aim.z - c.z }, far = Math.hypot(goal.x, goal.z), go = d.age < 0.16 ? 0 : Math.min(this.giant ? 26 : near ? 58 : 26, far / drop);
       pilot.vel.x = far > 0.5 ? (goal.x / far) * go : 0; pilot.vel.z = far > 0.5 ? (goal.z / far) * go : 0;
       if (d.age > 0.16) g.view.sprites.emit('beam', c.clone().addScaledVector(scatter(), 2.4 * this.k), { size: 0.12 * this.k, color: this.hand!.color, life: 0.16, axis: { x: 0, y: 7 + Math.random() * 6, z: 0 } });
-      const back = d.age > 0.2 && g.foes.live.some((f) => f.solid && f.balls.some((b) => b.p.distanceTo(pilot.pos) < b.r + 2.2));
+      const back = !this.giant && d.age > 0.2 && g.foes.live.some((f) => f.solid && f.balls.some((b) => b.p.distanceTo(pilot.pos) < b.r + 2.2));
       if (!pilot.grounded && !back && d.age < 2.2) return;
       this.fell = Math.max(0, d.from - pilot.pos.y);
       if (back) { pilot.vel.y = 14; pilot.grounded = false; } else pilot.vel.set(0, 0, 0);
@@ -246,7 +281,7 @@ export class Melee {
   /** The part of somebody big that is closest. A weak spot is worth a small detour. */
   private nearest(foe: Foe, c: THREE.Vector3) {
     let p = foe.center, gap = Math.max(0, p.distanceTo(c) - foe.reach), least = Infinity;
-    for (const b of foe.balls) { const d = b.p.distanceTo(c) - b.r, score = d - (b.weak ? 5 : 0); if (score < least) { least = score; p = b.p; gap = Math.max(0, d); } }
+    for (const b of foe.balls) { const d = b.p.distanceTo(c) - b.r, score = d - (b.weak ? (this.keen ? 9 : 5) : 0); if (score < least) { least = score; p = b.p; gap = Math.max(0, d); } }
     return { p, gap };
   }
 
@@ -257,13 +292,13 @@ export class Melee {
 
   /** Monsters that a blow finds, each with the place where it does. */
   private caught(b: Blow, at: THREE.Vector3, dir: THREE.Vector3, far: number) {
-    const out: { foe: Foe; at: THREE.Vector3; d: number; weak: boolean }[] = [], fine = b.shape === 'thrust' || b.shape === 'punch' || b.shape === 'crack', to = new THREE.Vector3(), wide = b.shape === 'crack' ? 0.6 : b.shape === 'punch' ? 0.85 : 1.4;
+    const out: { foe: Foe; at: THREE.Vector3; d: number; weak: boolean }[] = [], fine = this.keen || b.shape === 'thrust' || b.shape === 'punch' || b.shape === 'crack', to = new THREE.Vector3(), wide = b.shape === 'crack' ? 0.6 : b.shape === 'punch' ? (this.giant ? GIANT.fist : 0.85) : this.giant ? GIANT.arc : 1.4, thick = this.giant ? 5 : 2.4;
     for (const foe of this.g.foes.live) {
       if (!foe.solid || foe.center.distanceTo(at) - foe.reach > far * 1.4) continue;
       let best: { at: THREE.Vector3; d: number; weak: boolean } | null = null, sore = false;
       for (const { p, r, weak } of foe.balls) {
         const d = to.subVectors(p, at).length(), along = to.dot(dir);
-        const hit = b.shape === 'thrust' ? along > -r && along < far * 1.3 + r && Math.sqrt(Math.max(0, d * d - along * along)) < r + 2.4
+        const hit = b.shape === 'thrust' ? along > -r && along < far * 1.3 + r && Math.sqrt(Math.max(0, d * d - along * along)) < r + thick
           : d - r < far && (b.shape === 'spin' || b.shape === 'slam' || d < r + 2.5 || Math.acos(Math.min(1, Math.max(-1, along / d))) - Math.asin(Math.min(1, r / d)) < wide);
         if (hit && weak) sore = true;
         if (hit && (!best || d - r < best.d)) best = { d: d - r, weak: !!weak, at: at.clone().addScaledVector(to, Math.max(0.15, (d - r * 0.6) / Math.max(d, 0.01))) };
@@ -278,7 +313,7 @@ export class Melee {
   private land(m: Move, b: Blow, last: boolean, aim: THREE.Vector3, bite = 0, bites = 1) {
     const { pilot, g, set, by, k: K } = this, hand = this.hand!, { color, len, side } = hand, { sprites } = g.view, { lock } = by, mine = by.mine, low = m === set.land;
     if (m.thrown) { this.hurl(m, aim); return; }
-    const at = pilot.center(new THREE.Vector3()), far = this.reach(b) * (low ? 1 + Math.min(0.5, this.fell / 70) : 1), mark = lock ? this.nearest(lock, at) : null, close = mark && mark.gap < far * 1.3, dir = new THREE.Vector3().subVectors(close ? mark.p : aim, at).normalize();
+    const { giant } = this, at = pilot.center(new THREE.Vector3()), far = this.reach(b) * (low ? 1 + Math.min(0.5, this.fell / 70) : 1), mark = lock ? this.nearest(lock, at) : null, close = mark && mark.gap < far * 1.3, dir = giant ? this.bearing(at, aim) : new THREE.Vector3().subVectors(close ? mark.p : aim, at).normalize();
     const flat = new THREE.Vector3(dir.x, 0, dir.z).normalize(), right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), way = b.way * (side === 'L' ? -1 : 1);
     // Where the blade comes from. A left hand cuts the other way around.
     const from = right.clone().applyAxisAngle(dir, side === 'L' ? -Math.PI - b.tilt : b.tilt).multiplyScalar(b.way), end = m.heavy && last, strong = end || b.share > 0.4 && m.heavy;
@@ -321,7 +356,7 @@ export class Melee {
         break;
       }
       case 'punch': {
-        const fist = at.clone().addScaledVector(dir, Math.min(far, 6.5)).addScaledVector(from, 0.6 * K * b.way), turn = across(dir);
+        const fist = at.clone().addScaledVector(dir, Math.min(far, 6.5 * Math.max(1, K))).addScaledVector(from, 0.6 * K * b.way), turn = across(dir);
         sprites.emit('burst', fist, { size: (strong ? 4.6 : 2.6) * K, color: white, life: 0.1 });
         for (const k of strong ? [1, 1.7, 2.6] : [1, 1.5]) sprites.emit('pulse', fist.clone().addScaledVector(dir, k * 1.6 * K), { size: 1.2 * k * K, grow: 2.4, color, life: 0.13 + k * 0.05, ...turn });
         for (let i = 0; i < (strong ? 14 : 6); i++) sprites.emit('spark', fist, { size: 0.1 * Math.sqrt(K), color, life: 0.2, vel: dir.clone().multiplyScalar(26 + Math.random() * 30).addScaledVector(scatter(), 12), drag: 3 });
@@ -348,7 +383,8 @@ export class Melee {
     if (hand.mount && strong) this.trigger(hand.mount);
     if (m.quirk === 'volley') this.volley(at, dir, whole);
 
-    const hit = this.caught(b, b.shape === 'slam' ? at.clone().addScaledVector(flat, low ? 0 : far * 0.35).setY(at.y - 2) : at, dir, far), ram = m.quirk === 'ram' && strong;
+    // What a dreadmech brings down breaks one patch of ground, and only that.
+    const hit = giant && b.shape === 'slam' ? this.caught(b, new THREE.Vector3(at.x, ground + 3, at.z).addScaledVector(flat, low ? 0 : far * 0.58), dir, far * (low ? 1 : 0.64)) : this.caught(b, b.shape === 'slam' ? at.clone().addScaledVector(flat, low ? 0 : far * 0.35).setY(at.y - 2) : at, dir, far), ram = m.quirk === 'ram' && strong;
     for (const { foe, at: spot, weak } of hit) g.bite(foe, power, spot, dir, b.shape === 'thrust' || b.shape === 'punch' ? dir : from, size * (b.shape === 'punch' ? 0.6 : 1), color, strong, mine, this.extra, weak || ram, strong ? 0.115 : 0.055 * Math.min(1, b.share * 2)); // many small cuts would stop the clock for longer than one big one
     if (m.quirk === 'blast') this.erupt(hit[0]?.at ?? at.clone().addScaledVector(b.shape === 'slam' ? flat : dir, low ? 0 : far * 0.7), whole);
     if (ram && hit[0]) this.stake(hit[0].at, dir);
@@ -357,7 +393,8 @@ export class Melee {
 
     g.view.spark(at.clone().addScaledVector(dir, far * 0.7), 13 * K + size, color.clone().multiplyScalar(0.45), 0.16);
     if (mine) { g.rig.swing(way * (strong ? 1.5 : 0.7), strong ? 1 : 0.35); g.rig.push(b.shape === 'thrust' || b.shape === 'punch' ? dir.clone().multiplyScalar(strong ? 9 : 5) : from.clone().multiplyScalar(strong ? -9 : -4)); }
-    this.shake(strong ? 0.32 : 0.1);
+    this.shake((strong ? 0.32 : 0.1) * (giant ? 1.6 : 1));
+    if (giant) g.sound.boom(at.clone().addScaledVector(dir, far * 0.6), strong ? 3.4 : 2);
     g.sound.play(b.shape === 'punch' ? 'punch' : strong ? 'cleave' : b.shape === 'thrust' ? 'thrust' : 'slash', at, strong ? 1.4 : 0.8 + b.share * 0.3);
   }
 
@@ -416,8 +453,13 @@ export class Melee {
     const { pilot, g, hand, kind: { wave, shock }, extra } = this, { mine } = this.by;
     if (!hand) return;
     const at = pilot.center(new THREE.Vector3()), dir = aim.clone().sub(at).normalize(), flat = new THREE.Vector3(dir.x, 0, dir.z).normalize(), side = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), K = Math.sqrt(this.k), { color } = hand;
-    const { n = 1, gap = 0, fan = 0, tilt = 0, big = 1, fast = 1 } = wave, total = (this.power / EDGE) * SALVO * wave.load, size = (5 + hand.len * 0.8) * K * big, clip = this.beast ? (wave.way === 'cuts' && gap ? 'beast.reel' : HOWLS[wave.way]) : this.style === 'fist' && wave.way !== 'quake' ? 'ram' : wave.way === 'cuts' && gap && n > 2 ? 'flurry' : SENDS[wave.way];
-    const then = (wait: number, act: () => void) => this.later.push({ at: this.clock + wait, act });
+    const { n = 1, gap = 0, fan = 0, tilt = 0, big = 1, fast = 1 } = wave, total = (this.power / EDGE / Math.max(1, MIGHT[pilot.craft])) * SALVO * wave.load, size = (5 + hand.len * 0.8) * K * big, clip: ClipName = this.giant ? HEAVES[wave.way] : this.beast ? (wave.way === 'cuts' && gap ? 'beast.reel' : HOWLS[wave.way]) : this.style === 'fist' && wave.way !== 'quake' ? 'ram' : wave.way === 'cuts' && gap && n > 2 ? 'flurry' : SENDS[wave.way];
+    // The arms of a dreadmech have to come around first, and only then does it know where that went.
+    const lead = this.giant ? clips[clip].time * [clips[clip].hit].flat().at(-1)! : 0, then = (wait: number, act: () => void) => this.later.push({ at: this.clock + lead + wait, act });
+    if (this.giant) {
+      this.due = []; this.wait = clips[clip].time * 0.85; this.free = Math.max(this.free, this.clock + this.wait);
+      then(0, () => { pilot.center(at); dir.copy(this.bearing(at, this.mark)); flat.set(dir.x, 0, dir.z).normalize(); side.set(-flat.z, 0, flat.x); if (mine) g.rig.swing(1.5, 1); this.shake(0.5); g.sound.boom(at, 3); });
+    }
     pilot.actor.unit.act(clips[clip], hand.limb, hand.side);
     g.sound.play('cleave', at, 1.3);
     if (wave.way === 'cuts') for (let i = 0; i < n; i++) then(i * gap, () => {

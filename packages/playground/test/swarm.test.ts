@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolve, totalStats } from '#engine';
 import { hullOf } from '../src/game/hull.ts';
-import { loosen, tune } from '../src/game/pilot.ts';
+import { MIGHT, loosen, tune } from '../src/game/pilot.ts';
 import { formationOf, wayOf } from '../src/game/swarm.ts';
 import { catalogues, type Craft } from '../src/roster.ts';
 
@@ -35,8 +35,8 @@ describe('swarms', () => {
 describe('balance', () => {
   const [mecha, exo, ship, swarm] = (['mecha', 'exo', 'dreadnought', 'swarm'] as const).map(numbers) as [ReturnType<typeof numbers>, ReturnType<typeof numbers>, ReturnType<typeof numbers>, ReturnType<typeof numbers>];
 
-  it('every kind of machine hurts about the same', () => {
-    const all = [mecha, exo, ship, swarm].map((c) => middle(c.map((t) => t.damage)));
+  it('every kind of machine hurts about the same, counting half of it as blade for those that have hands', () => {
+    const both = (c: typeof exo, might: number) => middle(c.map((t) => t.damage)) * (1 + might) / 2, all = [both(mecha, MIGHT.mecha), both(exo, MIGHT.exo), both(ship, 1), both(swarm, 1)];
     expect(Math.max(...all) / Math.min(...all)).toBeLessThan(1.6);
   });
 

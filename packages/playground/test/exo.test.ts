@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { resolve, totalStats, walk, type Blueprint, type BlueprintNode } from '#engine';
 import { ExoPilot } from '../src/game/exo.ts';
 import { hullOf } from '../src/game/hull.ts';
-import { MechPilot, loosen, tune, type Controls } from '../src/game/pilot.ts';
+import { MIGHT, MechPilot, loosen, tune, type Controls } from '../src/game/pilot.ts';
 import { supplyOf } from '../src/game/power.ts';
 import type { View } from '../src/game/view.ts';
 import { World } from '../src/game/world.ts';
@@ -64,10 +64,12 @@ describe('the core', () => {
 describe('an exo next to a mech', () => {
   const mechs = catalogues.mecha.presets.map((bp) => tune('mecha', totalStats(catalogues.mecha.registry, resolve(catalogues.mecha.registry, loosen(bp.root))))), exos = presets.map((bp) => tune('exo', supplyOf(registry, rootOf(bp)).stats));
 
-  it('has far less integrity, clearly less punch and more speed', () => {
+  it('has far less integrity, weak guns, a strong blade and more speed', () => {
     expect(middle(exos.map((t) => t.hp))).toBeLessThan(middle(mechs.map((t) => t.hp)) * 0.65);
     const punch = middle(exos.map((t) => t.damage)) / middle(mechs.map((t) => t.damage));
-    expect(punch).toBeGreaterThan(0.6); expect(punch).toBeLessThan(0.82);
+    // Its guns are weak. What it holds in its hands cuts about as deep as what a mech swings.
+    expect(punch).toBeGreaterThan(0.4); expect(punch).toBeLessThan(0.6);
+    const cut = (punch * MIGHT.exo) / MIGHT.mecha; expect(cut).toBeGreaterThan(0.8); expect(cut).toBeLessThan(1.1);
     expect(middle(exos.map((t) => t.speed))).toBeGreaterThan(middle(mechs.map((t) => t.speed)) * 1.2);
   });
 

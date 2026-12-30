@@ -125,8 +125,8 @@ export const BOW = 1.15;
 
 const PLAIN: Fire = { say: '', worth: 1, range: 70, far: 0.6, speed: 140, stray: 0.007, pellets: 1, burst: 1, gap: 0, clip: 0, load: 0, spin: 0, charge: 0, drop: 0, splash: 0, pierce: false, crit: 2, shock: 1, chain: 0, burn: 0, pull: false, seek: 'aim', stops: false, big: 1, kick: 0 };
 const BY_KIND: Partial<Record<ShotKind, Partial<Fire>>> = { bolt: { speed: 165, say: 'fast light bolts' }, pulse: { speed: 62, pierce: true, say: 'slow rings that pass through targets' }, beam: { say: 'beam, hits instantly' }, shell: { say: 'plain shells' } };
-/** Everything about a ship is further away, and everything about an exo is closer. */
-const BY_CRAFT: Record<Craft, Partial<Fire>> = { mecha: {}, animech: { range: 60, far: 0.5 }, exo: { range: 45 }, dreadnought: { range: 150, stray: 0.008 }, swarm: { range: 46 } };
+/** Everything about a ship is further away, and everything about an exo is closer. A dreadmech has the guns of a ship on legs. */
+const BY_CRAFT: Record<Craft, Partial<Fire>> = { mecha: {}, dreadmech: { range: 120, stray: 0.008 }, animech: { range: 60, far: 0.5 }, exo: { range: 45 }, dreadnought: { range: 150, stray: 0.008 }, swarm: { range: 46 } };
 const TUBES: Rack = { say: 'homing missiles', worth: 1, load: 4.5, rounds: 1, gap: 0.05, path: 'swarm', speed: 30, top: 88, turn: 4.6, splash: 2.6, crit: 2, shock: 1, burn: 0, split: 0 };
 const BALLS: Partial<Rack> = { say: 'homing energy bolts', speed: 48, top: 105, turn: 7, splash: 0 };
 const PROW: Bow = { say: 'one very big beam', worth: 1, load: 14, charge: 0.9, time: 2.4, wide: 1, reach: 420, fan: 1, open: 0, way: 'beam', thrust: -16, keen: false, burn: 0, shock: 1 };
@@ -164,6 +164,20 @@ const FIRES: Record<string, Partial<Fire>> = {
   'weapon.rocket-hammer': { say: 'blast of steam at very short range', worth: 1.35, range: 18, far: 0, rate: 1, pellets: 3, stray: 0.16, speed: 58, big: 1.1, shock: 1.8 },
   /** The two in the head of a mech that has nothing else. */
   vulcan: { say: 'light machine guns in the head', worth: 0.95, range: 40, far: 0.45, stray: 0.012, rate: 6 },
+
+  /* -- on a dreadmech: few shots, and each of them an event -- */
+  'turret.triple': { say: 'three huge shells every 4 seconds, flat path', worth: 1.02, range: 150, far: 0.8, speed: 190, rate: 0.25, stray: 0.007, splash: 5, shock: 2, kick: 1 },
+  'turret.mortar': { say: 'high arc, enormous explosion, very slow', worth: 1.16, range: 300, far: 1, speed: 74, drop: 44, splash: 14, shock: 2.4, look: 'grenade', rate: 0.16, stray: 0.014, big: 0.7 },
+  'turret.railgun': { say: 'long charge, then passes through every target', worth: 0.94, range: 240, far: 1, rate: 0.2, charge: 1.1, pierce: true, crit: 2.6, shock: 2.2, big: 1.7, kick: 3 },
+  'turret.flak': { say: 'aims itself at the closest enemy, small explosions', worth: 0.98, range: 58, far: 0.5, seek: 'near', rate: 1.3, stray: 0.02, speed: 150, splash: 3 },
+  'weapon.howitzer': { say: 'one shell as big as a car every 5 seconds', worth: 1.1, range: 260, far: 1, speed: 150, drop: 10, splash: 12, shock: 3.2, look: 'grenade', rate: 0.2, big: 0.85, kick: 5 },
+  'weapon.rotary': { say: 'very slow spin-up, 40 heavy rounds, long reload', worth: 1.3, range: 80, far: 0.4, spin: 2.4, stray: 0.02, rate: 3.6, clip: 40, load: 5, shock: 1.3, splash: 2 },
+  'weapon.sunlance': { say: 'very long charge, burns through everything in line', worth: 1, range: 170, far: 0.85, rate: 0.16, charge: 1.6, pierce: true, burn: 3, big: 2.6, shock: 2, kick: 4 },
+  'battery.gatehouse': { say: 'heavy bolts in bursts of three', worth: 1.04, range: 90, far: 0.6, burst: 3, gap: 0.16, rate: 0.4, stray: 0.012, speed: 210, shock: 1.4 },
+  'skirt.keep': { say: 'guns at the hip, aim themselves at what is close', worth: 1.05, range: 70, far: 0.5, seek: 'near', rate: 0.5, splash: 2.5, speed: 160 },
+  'arm.broadside': { say: 'an arm of three naval guns, one volley every 6 seconds', worth: 1.06, range: 190, far: 0.9, rate: 0.18, splash: 7, speed: 160, shock: 2.6, kick: 3, stray: 0.006 },
+  /** What a crew bolts under the bridge when there is nothing else to fire. */
+  deck: { say: 'light guns under the bridge', worth: 0.9, range: 60, far: 0.45, stray: 0.014, rate: 1.6, speed: 170 },
 
   /* -- on an animal: enough to get it there, the rest is teeth -- */
   'arm.tyrant': { say: 'small machine guns, 36 rounds, quick reload', worth: 1.12, range: 40, far: 0.35, rate: 9, clip: 36, load: 1.1, stray: 0.02 },
@@ -233,6 +247,9 @@ const RACKS: Record<string, Partial<Rack>> = {
   'pauldron.seraph': { say: 'a stream of homing feathers', path: 'ring', load: 3.2, rounds: 4, gap: 0.09, worth: 0.98, top: 120, turn: 9 },
   'pauldron.missile': { say: 'homing missiles that split into four', path: 'swarm', load: 5.5, rounds: 1, gap: 0.06, worth: 1.08, split: 4, splash: 1.8 },
   'weapon.bazooka': { say: 'one unguided rocket, big explosion', path: 'straight', load: 2.6, rounds: 1, worth: 1.3, speed: 62, top: 125, turn: 0.35, splash: 9, shock: 2.8 },
+  /* -- on a dreadmech -- */
+  'turret.silo': { say: 'big missiles that climb, then drop, 9 second reload', path: 'climb', load: 9, rounds: 2, gap: 0.14, worth: 1.1, speed: 26, top: 92, turn: 5, splash: 8, shock: 2 },
+  'battery.rockets': { say: 'a row of unguided rockets out of the forearm', path: 'straight', load: 7, rounds: 2, gap: 0.1, worth: 1.16, speed: 56, top: 135, turn: 0.5, splash: 6, shock: 1.6 },
   /* -- on an animal -- */
   'pack.missile': { say: 'missiles that climb, then drop on the target', path: 'climb', load: 5.6, rounds: 2, gap: 0.05, worth: 1.1, splash: 3.6, turn: 7 },
   'pack.sail': { say: 'homing bolts that weave, set targets on fire', path: 'snake', load: 4.4, rounds: 3, gap: 0.08, worth: 0.98, turn: 9, burn: 1 },
